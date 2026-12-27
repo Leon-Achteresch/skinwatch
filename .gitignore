@@ -7,3 +7,4 @@ widget/build
 *.log
 test-results
 playwright-report
+mobile/gen/schemas

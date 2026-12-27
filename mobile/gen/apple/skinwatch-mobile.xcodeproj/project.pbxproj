@@ -1,0 +1,466 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0D0636E0E6DB71016D926A44 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 2910937764090F33321AC7D3 /* LaunchScreen.storyboard */; };
+		28F49EB17CA44DFF0ED6687A /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 790F8E3949581D639C0FA8DC /* libapp.a */; };
+		36D2C205ADF21A2E595177A5 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = ED21016AA42A39D9564CFFE1 /* WebKit.framework */; };
+		3A759D3F5E4DBCDEA4EC4238 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C19554FA1E7D51C96394B4A5 /* CoreGraphics.framework */; };
+		4C1331E86C0062E28AB6415A /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 8188A373D701F7E4977BC795 /* assets */; };
+		8160A08ED62395A9B0F981C1 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 359FD9C4F1E53D2DF90A747C /* Metal.framework */; };
+		861F48292BB548DBEF899362 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 52FEFBA3FBB1A989F02B0E58 /* Security.framework */; };
+		952936421B356CD2BD6D54F2 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 701A1C85E874B5AFC1E66742 /* MetalKit.framework */; };
+		A176D4EBD963D6D96ECC94E2 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 59FCD3C455A4123EA284DEEF /* main.mm */; };
+		AAA0AD8FA8B8FF28BCF021F8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F417676D0CDF622AB6F0185D /* Assets.xcassets */; };
+		E8965E400FA76F1E1242A623 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 984FD3D36E7D18AD7D744D5A /* UIKit.framework */; };
+		FEC08E188260B8E78E192CB2 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 600EF17E6A20D277F828D882 /* QuartzCore.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		09C88D3712467370CADCED7F /* keychain.rs */ = {isa = PBXFileReference; path = keychain.rs; sourceTree = "<group>"; };
+		1C4650890E72874BC6738D4F /* skinwatch-mobile_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "skinwatch-mobile_iOS.entitlements"; sourceTree = "<group>"; };
+		28BD5EA6EED5359407C16914 /* skinwatch-mobile_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "skinwatch-mobile_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		2910937764090F33321AC7D3 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		2D5F260233FE91FD3D9F90D0 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		348E71DFB8029DBF77290960 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		359FD9C4F1E53D2DF90A747C /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		3F3B818B1EC1A9C270197613 /* links.rs */ = {isa = PBXFileReference; path = links.rs; sourceTree = "<group>"; };
+		52FEFBA3FBB1A989F02B0E58 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		59FCD3C455A4123EA284DEEF /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		600EF17E6A20D277F828D882 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		701A1C85E874B5AFC1E66742 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		723ACFBDFB06DD6C43B69771 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
+		752EE9C733E3D9F066EC21C8 /* commands.rs */ = {isa = PBXFileReference; path = commands.rs; sourceTree = "<group>"; };
+		790F8E3949581D639C0FA8DC /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
+		8188A373D701F7E4977BC795 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		984FD3D36E7D18AD7D744D5A /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		B0A7C9405E19134C61980A42 /* session.rs */ = {isa = PBXFileReference; path = session.rs; sourceTree = "<group>"; };
+		C19554FA1E7D51C96394B4A5 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		ED21016AA42A39D9564CFFE1 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+		F417676D0CDF622AB6F0185D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		CE9DC1D404190F8333D657ED /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				28F49EB17CA44DFF0ED6687A /* libapp.a in Frameworks */,
+				3A759D3F5E4DBCDEA4EC4238 /* CoreGraphics.framework in Frameworks */,
+				8160A08ED62395A9B0F981C1 /* Metal.framework in Frameworks */,
+				952936421B356CD2BD6D54F2 /* MetalKit.framework in Frameworks */,
+				FEC08E188260B8E78E192CB2 /* QuartzCore.framework in Frameworks */,
+				861F48292BB548DBEF899362 /* Security.framework in Frameworks */,
+				E8965E400FA76F1E1242A623 /* UIKit.framework in Frameworks */,
+				36D2C205ADF21A2E595177A5 /* WebKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1519DDD48D38D63AC75FF87C /* src */ = {
+			isa = PBXGroup;
+			children = (
+				752EE9C733E3D9F066EC21C8 /* commands.rs */,
+				09C88D3712467370CADCED7F /* keychain.rs */,
+				348E71DFB8029DBF77290960 /* lib.rs */,
+				3F3B818B1EC1A9C270197613 /* links.rs */,
+				B0A7C9405E19134C61980A42 /* session.rs */,
+			);
+			name = src;
+			path = ../../src;
+			sourceTree = "<group>";
+		};
+		6D54E2819AA8AF56E417A6CA /* skinwatch-mobile_iOS */ = {
+			isa = PBXGroup;
+			children = (
+				2D5F260233FE91FD3D9F90D0 /* Info.plist */,
+				1C4650890E72874BC6738D4F /* skinwatch-mobile_iOS.entitlements */,
+			);
+			path = "skinwatch-mobile_iOS";
+			sourceTree = "<group>";
+		};
+		71D3D350D9D5C0136B514E74 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				28BD5EA6EED5359407C16914 /* skinwatch-mobile_iOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		9094CF38726163FD09705411 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				C19554FA1E7D51C96394B4A5 /* CoreGraphics.framework */,
+				790F8E3949581D639C0FA8DC /* libapp.a */,
+				359FD9C4F1E53D2DF90A747C /* Metal.framework */,
+				701A1C85E874B5AFC1E66742 /* MetalKit.framework */,
+				600EF17E6A20D277F828D882 /* QuartzCore.framework */,
+				52FEFBA3FBB1A989F02B0E58 /* Security.framework */,
+				984FD3D36E7D18AD7D744D5A /* UIKit.framework */,
+				ED21016AA42A39D9564CFFE1 /* WebKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		955F8AEACACB0E67766239C1 /* Externals */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = Externals;
+			sourceTree = "<group>";
+		};
+		A83950228E5F74EE1A60FBFE /* skinwatch-mobile */ = {
+			isa = PBXGroup;
+			children = (
+				59FCD3C455A4123EA284DEEF /* main.mm */,
+				D3AC75CBCF7441415845F270 /* bindings */,
+			);
+			path = "skinwatch-mobile";
+			sourceTree = "<group>";
+		};
+		C902DE50CC64211AD3090EF7 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				A83950228E5F74EE1A60FBFE /* skinwatch-mobile */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		D3AC75CBCF7441415845F270 /* bindings */ = {
+			isa = PBXGroup;
+			children = (
+				723ACFBDFB06DD6C43B69771 /* bindings.h */,
+			);
+			path = bindings;
+			sourceTree = "<group>";
+		};
+		DB991392385ADD9C9D00738E = {
+			isa = PBXGroup;
+			children = (
+				8188A373D701F7E4977BC795 /* assets */,
+				F417676D0CDF622AB6F0185D /* Assets.xcassets */,
+				2910937764090F33321AC7D3 /* LaunchScreen.storyboard */,
+				955F8AEACACB0E67766239C1 /* Externals */,
+				6D54E2819AA8AF56E417A6CA /* skinwatch-mobile_iOS */,
+				C902DE50CC64211AD3090EF7 /* Sources */,
+				1519DDD48D38D63AC75FF87C /* src */,
+				9094CF38726163FD09705411 /* Frameworks */,
+				71D3D350D9D5C0136B514E74 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		6460ED77FF38AEAB94ED0EE7 /* skinwatch-mobile_iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 68E23130D10639985B2138FC /* Build configuration list for PBXNativeTarget "skinwatch-mobile_iOS" */;
+			buildPhases = (
+				E362D286C937D80DA9005CF7 /* Build Rust Code */,
+				55A898EE87021000E6A8AD76 /* Sources */,
+				0E211FB709A437A6D76BD610 /* Resources */,
+				CE9DC1D404190F8333D657ED /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "skinwatch-mobile_iOS";
+			packageProductDependencies = (
+			);
+			productName = "skinwatch-mobile_iOS";
+			productReference = 28BD5EA6EED5359407C16914 /* skinwatch-mobile_iOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		EFF8116810987C8C91A1702E /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 8024C8CCBD69A0543AF31DF8 /* Build configuration list for PBXProject "skinwatch-mobile" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = DB991392385ADD9C9D00738E;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 71D3D350D9D5C0136B514E74 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				6460ED77FF38AEAB94ED0EE7 /* skinwatch-mobile_iOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0E211FB709A437A6D76BD610 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AAA0AD8FA8B8FF28BCF021F8 /* Assets.xcassets in Resources */,
+				0D0636E0E6DB71016D926A44 /* LaunchScreen.storyboard in Resources */,
+				4C1331E86C0062E28AB6415A /* assets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		E362D286C937D80DA9005CF7 /* Build Rust Code */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust Code";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a",
+				"$(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "TAURI_APP_PATH=\"${SRCROOT:?}/../..\" bun tauri ios xcode-script -v --platform \"${PLATFORM_DISPLAY_NAME:?}\" --sdk-root \"${SDKROOT:?}\" --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration \"${CONFIGURATION:?}\" ${ARCHS:?}\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		55A898EE87021000E6A8AD76 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A176D4EBD963D6D96ECC94E2 /* main.mm in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		3AF426A707C5BB57C67FA7F0 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "skinwatch-mobile_iOS/skinwatch-mobile_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "skinwatch-mobile_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = dev.skinwatch.app;
+				PRODUCT_NAME = "Skinwatch";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = release;
+		};
+		64DDEDEBEDC43C7A700E0C5D /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "skinwatch-mobile_iOS/skinwatch-mobile_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "skinwatch-mobile_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = dev.skinwatch.app;
+				PRODUCT_NAME = "Skinwatch";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = debug;
+		};
+		7E21C211B5A71E2C8AE7F023 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = release;
+		};
+		E1F36CCF8A4DD01F81FBC5A9 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		68E23130D10639985B2138FC /* Build configuration list for PBXNativeTarget "skinwatch-mobile_iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				64DDEDEBEDC43C7A700E0C5D /* debug */,
+				3AF426A707C5BB57C67FA7F0 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		8024C8CCBD69A0543AF31DF8 /* Build configuration list for PBXProject "skinwatch-mobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E1F36CCF8A4DD01F81FBC5A9 /* debug */,
+				7E21C211B5A71E2C8AE7F023 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = EFF8116810987C8C91A1702E /* Project object */;
+}
