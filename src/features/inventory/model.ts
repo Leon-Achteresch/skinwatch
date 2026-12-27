@@ -36,6 +36,13 @@ export function holdText(owned: InventoryItem, now = Date.now()): string | null 
   return owned.tradableAfter > now ? `Handelbar ab ${dayFormat.format(owned.tradableAfter)}` : null
 }
 
+export function lockText(items: InventoryItem[] | undefined, name: string, now = Date.now()): string | null {
+  const owned = items?.filter((candidate) => candidate.item.name === name) ?? []
+  if (!owned.length || owned.some((candidate) => holdText(candidate, now) === null)) return null
+  const days = owned.flatMap(({ tradableAfter }) => tradableAfter ?? [])
+  return days.length ? `Handelbar ab ${dayFormat.format(Math.min(...days))}` : 'Nicht handelbar'
+}
+
 const unknownLast = (a: number | null, b: number | null, direction: 1 | -1) =>
   a === null || b === null ? Number(a === null) - Number(b === null) : (a - b) * direction
 
@@ -79,6 +86,8 @@ export function summarize(items: InventoryItem[], selection: Selection) {
 
 export interface SellChange {
   assetIds: string[]
+  added: number
+  skipped: number
   create?: NewWatchEntry
   update?: WatchEntry
 }
@@ -93,12 +102,13 @@ export function sellChanges(items: InventoryItem[], selection: Selection, entrie
     const wanted = sum(group.map((owned) => amountOf(owned, selection)))
     const listed = entries.filter((entry) => entry.side === 'sell' && entry.item.name === name)
     const [first] = listed
-    if (!first) return { assetIds, create: { side: 'sell', name, quantity: wanted, targetCents: null } }
+    if (!first) return { assetIds, added: wanted, skipped: 0, create: { side: 'sell', name, quantity: wanted, targetCents: null } }
     const owned = countPieces(items.filter((candidate) => candidate.item.name === name))
     const free = owned - sum(listed.map((entry) => entry.quantity))
     const added = Math.max(0, Math.min(free, wanted))
-    if (!added && first.inPlan) return { assetIds }
-    return { assetIds, update: { ...first, quantity: first.quantity + added, inPlan: true } }
+    if (!added && first.inPlan) return { assetIds, added: 0, skipped: wanted }
+    const counted = first.inPlan ? added : wanted
+    return { assetIds, added: counted, skipped: wanted - counted, update: { ...first, quantity: first.quantity + added, inPlan: true } }
   })
 }
 

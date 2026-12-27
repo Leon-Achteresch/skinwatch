@@ -43,7 +43,7 @@ export function ConnectForm({ initialLink, onConnected }: { initialLink: string;
       {connect.isError && (
         <PairingError
           id={errorId}
-          title={expired ? 'Der Link ist abgelaufen oder schon benutzt.' : errorMessage(connect.error)}
+          title={expired ? 'Der Link stimmt nicht oder ist abgelaufen.' : errorMessage(connect.error)}
           text={expired ? 'Hol dir einen neuen und füg ihn hier ein.' : undefined}
         />
       )}

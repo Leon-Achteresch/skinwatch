@@ -14,6 +14,7 @@ import { SettingsView } from './features/settings/SettingsView'
 import { errorCode, on } from './lib/api'
 import { cx } from './lib/cx'
 import { formatAgo } from './lib/format'
+import { useViewInHistory } from './lib/navigation'
 import { shortcut, usePlatform } from './lib/platform'
 import { useAppState, useLiveUpdates } from './lib/queries'
 import { useRefreshPrices } from './lib/refresh'
@@ -34,8 +35,10 @@ const VIEWS: { id: View; label: string; icon: ComponentType; component: Componen
   { id: 'settings', label: 'Einstellungen', icon: Settings2, component: SettingsView },
 ]
 
+const VIEW_IDS = VIEWS.map(({ id }) => id)
+
 export function App() {
-  const [viewId, setViewId] = useState<View>('plan')
+  const [viewId, setViewId] = useViewInHistory(VIEW_IDS, 'plan')
   const [itemName, setItemName] = useState<string | null>(null)
   const [searching, setSearching] = useState(false)
   const state = useAppState()
@@ -62,7 +65,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [refreshPrices])
+  }, [refreshPrices, setViewId])
 
   const data = state.data
   if (data && !data.settings.onboardingDone) return <Onboarding state={data} />
@@ -161,7 +164,7 @@ export function App() {
           )}
         </main>
       </div>
-      <nav aria-label="Hauptnavigation" className="shrink-0 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] max-[359px]:px-1.5 md:hidden">
+      <nav aria-label="Hauptnavigation" className="touch:typing:hidden shrink-0 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] max-[359px]:px-1.5 md:hidden">
         <div className="border-line bg-surface grid grid-cols-5 rounded-full border p-1 max-[359px]:px-0.5">
           {VIEWS.map(({ id, label: text, icon: Icon }) => (
             <button

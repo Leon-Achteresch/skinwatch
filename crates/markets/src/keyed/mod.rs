@@ -250,7 +250,8 @@ mod tests {
             let quotes = market
                 .fetch(&context(&http, &rates, Some(&key)))
                 .await
-                .unwrap();
+                .unwrap()
+                .quotes;
             let cents = find(&quotes, "AK-47 | Redline (Field-Tested)")
                 .ask_cents
                 .unwrap();

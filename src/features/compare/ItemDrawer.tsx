@@ -1,14 +1,14 @@
-import { ArrowUpRight, Check, CloudOff, SearchX, X } from 'lucide-react'
+import { ArrowUpRight, Ban, Check, CloudOff, SearchX, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Side } from '@/bindings/Side'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Controls'
 import { Badge, EmptyState, ItemImage, MarketMark, Skeleton } from '@/components/ui/Display'
-import { Dialog } from '@/components/ui/Overlay'
-import { call, errorMessage } from '@/lib/api'
+import { Dialog, markAsInitialFocus } from '@/components/ui/Overlay'
+import { call, errorCode, errorMessage } from '@/lib/api'
 import { splitName } from '@/lib/format'
-import { useAppState, useCommand, useComparison, useEntries } from '@/lib/queries'
+import { useAppState, useCommand, useComparison, useEntries, useStoredInventory } from '@/lib/queries'
 import { OfferList, type OfferMode } from './OfferList'
 import { PriceHistory } from './PriceHistory'
 import { marketsByRelevance } from './ranking'
@@ -18,8 +18,6 @@ const SIDES = {
   sell: { add: 'Ich verkaufe das', listed: 'Du verkaufst das', short: 'Im Verkauf', remove: 'Nicht mehr verkaufen' },
   buy: { add: 'Ich will das kaufen', listed: 'Du willst das kaufen', short: 'Kaufliste', remove: 'Nicht mehr kaufen' },
 }
-
-const markAsInitialFocus = (element: HTMLElement | null) => element?.setAttribute('autofocus', '')
 
 interface Notice {
   text: string
@@ -67,6 +65,10 @@ function ItemPanel({ name, onClose }: { name: string; onClose: () => void }) {
   }
 
   const { data } = comparison
+  const owned = useStoredInventory().data?.items.filter((candidate) => candidate.item.name === name) ?? []
+  const unsellable = data
+    ? ![data.sell, data.sellNow, data.buy, data.links].some((list) => list.length)
+    : errorCode(comparison.error) === 'not_found' && !owned.some((candidate) => candidate.marketable)
   const { title, subtitle, wear } = splitName(name)
   const rarity = data && rarityName(data.item)
   const nameOf = (id: string) => state.data?.markets.find(({ info }) => info.id === id)?.info.name ?? id
@@ -75,7 +77,7 @@ function ItemPanel({ name, onClose }: { name: string; onClose: () => void }) {
     <div className="flex h-full flex-col">
       <header className="border-line shrink-0 border-b p-4">
         <div className="flex items-start gap-3">
-          {data ? <ItemImage src={data.item.imageUrl} className="size-16" /> : <Skeleton className="size-16 shrink-0" />}
+          {data || comparison.isError ? <ItemImage src={(data ?? owned[0])?.item.imageUrl ?? null} className="size-16" /> : <Skeleton className="size-16 shrink-0" />}
           <div className="min-w-0 flex-1">
             <h2
               ref={markAsInitialFocus}
@@ -101,7 +103,7 @@ function ItemPanel({ name, onClose }: { name: string; onClose: () => void }) {
             <X />
           </IconButton>
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="mt-3 grid grid-cols-2 gap-2 empty:hidden">
           {(['sell', 'buy'] as const).map((target) => {
             const entry = entryFor(target)
             const busy = add.isPending || remove.isPending
@@ -116,8 +118,8 @@ function ItemPanel({ name, onClose }: { name: string; onClose: () => void }) {
                   <X />
                 </IconButton>
               </div>
-            ) : (
-              <Button key={target} className="max-md:px-2" disabled={!entries.data || busy} onClick={() => addEntry(target)}>
+            ) : unsellable ? null : (
+              <Button key={target} className="max-md:px-2" disabled={!entries.data || busy || comparison.isPending} onClick={() => addEntry(target)}>
                 {SIDES[target].add}
               </Button>
             )
@@ -148,66 +150,70 @@ function ItemPanel({ name, onClose }: { name: string; onClose: () => void }) {
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
-        <section aria-label="Angebote">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="border-line inline-flex rounded-full border">
-              <Segmented
-                label="Was hast du vor?"
-                value={side}
-                onChange={setChosen}
-                options={[
-                  { value: 'sell', label: 'Verkaufen' },
-                  { value: 'buy', label: 'Kaufen' },
-                ]}
-              />
-            </div>
-            {side === 'sell' && (
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+        {unsellable ? (
+          <EmptyState icon={<Ban />} title="Nicht verkaufbar" text="Für diesen Gegenstand gibt es keinen Markt." />
+        ) : (
+          <section aria-label="Angebote">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div className="border-line inline-flex rounded-full border">
                 <Segmented
-                  label="Wie schnell verkaufen?"
-                  value={sellMode}
-                  onChange={setSellMode}
+                  label="Was hast du vor?"
+                  value={side}
+                  onChange={setChosen}
                   options={[
-                    { value: 'sell', label: 'Warten' },
-                    { value: 'sellNow', label: 'Sofort verkaufen' },
+                    { value: 'sell', label: 'Verkaufen' },
+                    { value: 'buy', label: 'Kaufen' },
                   ]}
                 />
               </div>
-            )}
-          </div>
-          {data ? (
-            data[mode].length > 0 ? (
-              <OfferList offers={data[mode]} mode={mode} onOpen={open} />
-            ) : mode === 'sellNow' ? (
-              <EmptyState
-                icon={<SearchX />}
-                title="Keine Kaufangebote bekannt"
-                text="Skinwatch kennt gerade niemanden, der diesen Skin sofort kauft."
-              >
-                <Button onClick={() => setSellMode('sell')}>Preise mit Warten zeigen</Button>
-              </EmptyState>
-            ) : (
-              <EmptyState
-                icon={<SearchX />}
-                title={side === 'sell' ? 'Kein Verkaufspreis bekannt' : 'Kein Kaufpreis bekannt'}
-                text="Keine deiner Seiten hat gerade einen Preis für diesen Skin."
-              >
-                <Button busy={refresh.isPending || state.data?.refreshing} onClick={() => refresh.mutate(undefined, { onError: showError })}>
-                  Preise neu laden
-                </Button>
-              </EmptyState>
-            )
-          ) : comparison.isError ? (
-            <div role="alert">
-              <EmptyState icon={<CloudOff />} title="Vergleich nicht geladen" text={errorMessage(comparison.error)}>
-                <Button onClick={() => void comparison.refetch()}>Erneut versuchen</Button>
-              </EmptyState>
+              {side === 'sell' && (
+                <div className="border-line inline-flex rounded-full border">
+                  <Segmented
+                    label="Wie schnell verkaufen?"
+                    value={sellMode}
+                    onChange={setSellMode}
+                    options={[
+                      { value: 'sell', label: 'Warten' },
+                      { value: 'sellNow', label: 'Sofort verkaufen' },
+                    ]}
+                  />
+                </div>
+              )}
             </div>
-          ) : (
-            <OffersSkeleton />
-          )}
-        </section>
+            {data ? (
+              data[mode].length > 0 ? (
+                <OfferList offers={data[mode]} mode={mode} onOpen={open} />
+              ) : mode === 'sellNow' ? (
+                <EmptyState
+                  icon={<SearchX />}
+                  title="Keine Kaufangebote bekannt"
+                  text="Skinwatch kennt gerade niemanden, der diesen Skin sofort kauft."
+                >
+                  <Button onClick={() => setSellMode('sell')}>Preise mit Warten zeigen</Button>
+                </EmptyState>
+              ) : (
+                <EmptyState
+                  icon={<SearchX />}
+                  title={side === 'sell' ? 'Kein Verkaufspreis bekannt' : 'Kein Kaufpreis bekannt'}
+                  text="Keine deiner Seiten hat gerade einen Preis für diesen Skin."
+                >
+                  <Button busy={refresh.isPending || state.data?.refreshing} onClick={() => refresh.mutate(undefined, { onError: showError })}>
+                    Preise neu laden
+                  </Button>
+                </EmptyState>
+              )
+            ) : comparison.isError ? (
+              <div role="alert">
+                <EmptyState icon={<CloudOff />} title="Vergleich nicht geladen" text={errorMessage(comparison.error)}>
+                  <Button onClick={() => void comparison.refetch()}>Erneut versuchen</Button>
+                </EmptyState>
+              </div>
+            ) : (
+              <OffersSkeleton />
+            )}
+          </section>
+        )}
 
         {data && data.links.length > 0 && (
           <section aria-label="Selbst nachsehen" className="border-line border-t pt-4">
@@ -227,7 +233,7 @@ function ItemPanel({ name, onClose }: { name: string; onClose: () => void }) {
           </section>
         )}
 
-        {data && (
+        {data && !unsellable && (
           <div className="border-line border-t pt-4">
             <PriceHistory name={name} relevance={marketsByRelevance(data)} nameOf={nameOf} />
           </div>

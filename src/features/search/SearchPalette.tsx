@@ -1,4 +1,4 @@
-import { Check, CloudOff, CornerDownLeft, Plus, Search, SearchX, X } from 'lucide-react'
+import { Check, CloudOff, CornerDownLeft, LoaderCircle, Plus, Search, SearchX, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { Side } from '@/bindings/Side'
@@ -17,6 +17,7 @@ const LISTS: Record<Side, { button: string; list: string }> = {
   buy: { button: 'Kaufen', list: 'Kaufliste' },
 }
 const MAX_RESULTS = 30
+export const CATALOG_LOADING = { title: 'Die Skin-Liste lädt noch', text: 'Das passiert nur beim ersten Start. Deine Suche läuft gleich von selbst weiter.' }
 
 function useDebounced<T>(value: T, delay: number): T {
   const [settled, setSettled] = useState(value)
@@ -117,7 +118,7 @@ function Palette({ onClose, openItem }: PaletteProps) {
     : null
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="compact:h-full flex flex-col">
       <div className="border-line flex h-12 shrink-0 items-center gap-2.5 border-b px-4 max-md:h-14 max-md:pr-2">
         <Search className="text-dim size-4 shrink-0" aria-hidden />
         <input
@@ -138,15 +139,17 @@ function Palette({ onClose, openItem }: PaletteProps) {
           onKeyDown={onKeyDown}
           className="placeholder:text-dim h-full min-w-0 flex-1 bg-transparent text-sm outline-none select-text"
         />
-        <span className="flex max-md:hidden">
+        <span className="compact:hidden flex">
           <Kbd>Esc</Kbd>
         </span>
-        <IconButton label="Suche schließen" className="md:hidden" onClick={onClose}>
-          <X />
-        </IconButton>
+        <span className="compact:flex hidden">
+          <IconButton label="Suche schließen" onClick={onClose}>
+            <X />
+          </IconButton>
+        </span>
       </div>
 
-      <div className="h-[400px] overflow-y-auto p-2 max-md:h-auto max-md:min-h-0 max-md:flex-1">
+      <div className="compact:h-auto compact:min-h-0 compact:flex-1 h-[min(400px,calc(88vh-7rem))] overflow-y-auto p-2">
         {items.length > 0 ? (
           <>
             {!term && <p className="label-mono px-2 pt-1 pb-1.5">Zuletzt angesehen</p>}
@@ -184,6 +187,10 @@ function Palette({ onClose, openItem }: PaletteProps) {
               </Button>
             </EmptyState>
           </div>
+        ) : searching && !outdated && results === null ? (
+          <div role="status">
+            <EmptyState icon={<LoaderCircle className="animate-spin" />} title={CATALOG_LOADING.title} text={CATALOG_LOADING.text} />
+          </div>
         ) : searching && (outdated || !results) ? (
           <div role="status" aria-label="Suche läuft">
             {Array.from({ length: 7 }, (_, row) => (
@@ -216,7 +223,7 @@ function Palette({ onClose, openItem }: PaletteProps) {
         )}
       </div>
 
-      <footer className="border-line flex h-10 shrink-0 items-center gap-4 border-t px-4">
+      <footer className="border-line flex h-10 shrink-0 items-center gap-4 border-t px-4 [@media(height<15rem)]:sr-only">
         <p role="status" className="text-soft min-w-0 flex-1 truncate text-xs">
           {message ?? summary}
         </p>
@@ -264,7 +271,7 @@ function ResultRow({ id, item, active, listed, onHover, onOpen, onAdd }: {
     >
       <ItemImage src={item.imageUrl} className="size-10" />
       <span className="min-w-0 flex-1">
-        <ItemName name={item.name} rarityColor={item.rarityColor} />
+        <ItemName item={item} />
       </span>
       <span className="text-soft max-w-44 shrink-0 truncate text-[11px] max-md:hidden">{details}</span>
       <span aria-hidden className="flex shrink-0 gap-1 max-md:basis-full max-md:gap-2 max-md:pl-13">

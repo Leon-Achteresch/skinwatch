@@ -5,6 +5,8 @@ import { call, type Commands, errorCode, on } from './api'
 import type { PhonePairing } from './phone'
 import { host, setOnline } from './platform'
 
+const ANY_ITEM = 'ak-47'
+
 export const createQueryClient = () =>
   new QueryClient({
     defaultOptions: {
@@ -26,6 +28,8 @@ export const useInventory = (enabled = true) =>
     retry: (count, error) => errorCode(error) === 'busy' && count < 30,
     retryDelay: 1_500,
   })
+export const useStoredInventory = () =>
+  useQuery({ queryKey: ['inventory', 'stored'], queryFn: () => call('get_inventory') })
 export const useAlerts = () => useQuery({ queryKey: ['alerts'], queryFn: () => call('list_alerts') })
 export const usePlan = (options: PlanOptions) =>
   useQuery({
@@ -44,7 +48,13 @@ export const useHistory = (name: string, days: number) =>
 export const useSearch = (query: string) =>
   useQuery({
     queryKey: ['search', query],
-    queryFn: () => call('search_items', { query, limit: 30 }),
+    queryFn: async () => {
+      const items = await call('search_items', { query, limit: 30 })
+      if (items.length) return items
+      const [anyItem] = await call('search_items', { query: ANY_ITEM, limit: 1 })
+      return anyItem ? items : null
+    },
+    refetchInterval: ({ state }) => state.data === null && 2_000,
     enabled: query.trim().length >= 2,
     placeholderData: (previous) => previous,
   })
@@ -57,6 +67,7 @@ export const usePhone = (pairing: PhonePairing | undefined, knownIds: string[]) 
       pairing && Date.now() < pairing.expiresAt && state.data?.devices.every(({ id }) => knownIds.includes(id)) ? 2_000 : false,
   })
 
+const RELOADS_ONLY_ON_SUCCESS: (keyof Commands)[] = ['refresh_inventory', 'import_inventory']
 const AFFECTED: Partial<Record<keyof Commands, string[]>> = {
   add_entry: ['entries', 'plan'],
   update_entry: ['entries', 'plan'],
@@ -79,7 +90,10 @@ export function useCommand<K extends keyof Commands>(name: K) {
   const client = useQueryClient()
   return useMutation<Commands[K]['result'], unknown, Commands[K]['args']>({
     mutationFn: (args) => (call as (name: K, args?: unknown) => Promise<Commands[K]['result']>)(name, args),
-    onSettled: () => Promise.all((AFFECTED[name] ?? []).map((key) => client.invalidateQueries({ queryKey: [key] }))),
+    onSettled: (_, error) => {
+      if (error && RELOADS_ONLY_ON_SUCCESS.includes(name)) return
+      return Promise.all((AFFECTED[name] ?? []).map((key) => client.invalidateQueries({ queryKey: [key] })))
+    },
   })
 }
 
@@ -110,7 +124,10 @@ export function useLiveUpdates() {
     const subscriptions = [
       connection,
       on('state-changed', (state) => client.setQueryData(['state'], state)),
-      on('prices-updated', () => invalidate('plan', 'comparison', 'inventory', 'history', 'search')),
+      on('prices-updated', () => {
+        invalidate('plan', 'comparison', 'history', 'search')
+        void client.invalidateQueries({ queryKey: ['inventory'], predicate: ({ state }) => state.status !== 'error' })
+      }),
       on('inventory-updated', () => invalidate('inventory')),
       on('entries-updated', () => invalidate('entries', 'plan')),
       on('alert', () => invalidate('alerts', 'state')),

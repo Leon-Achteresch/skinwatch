@@ -7,7 +7,7 @@ use skinwatch_core::types::{Confidence, FeeProfile, MarketAccess, MarketInfo, Ma
 
 use super::{Row, ask, valid, with_plain_names};
 use crate::{
-    FetchContext, Market, MarketError, MarketQuote, encode, market_info, merge_cheapest,
+    FetchContext, Fetched, Market, MarketError, MarketQuote, encode, market_info, merge_cheapest,
     unknown_fees,
 };
 
@@ -127,8 +127,14 @@ impl Market for MarketCsgo {
         )
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        load(context.http, context.rates, PRICES_URL).await
+    fn merges_phases(&self) -> bool {
+        true
+    }
+
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        load(context.http, context.rates, PRICES_URL)
+            .await
+            .map(Fetched::from)
     }
 }
 

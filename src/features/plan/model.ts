@@ -7,7 +7,9 @@ import type { Side } from '@/bindings/Side'
 import type { UnplacedReason } from '@/bindings/UnplacedReason'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { formatMoney } from '@/lib/format'
+import { isTrustworthy } from '@/lib/labels'
 import { useComparison } from '@/lib/queries'
+import { planMoney } from './money'
 
 export const REASON_TEXT: Record<UnplacedReason, string> = {
   noOffer: 'Kein passendes Angebot',
@@ -25,18 +27,13 @@ export function netResult(netCents: number): { label: string; cents: number } {
   return { label: 'Geht genau auf', cents: 0 }
 }
 
-const isBalanceOnly = (side: Side, offer: Offer) => side === 'sell' && offer.warnings.includes('noPayoutToGermany')
-
-export const isBalanceOnlyStep = (step: PlanStep) => isBalanceOnly(step.side, step.offer)
-
-export const balanceLeft = (flow: MarketCashFlow) => Math.max(0, flow.proceedsCents - flow.purchasesCents)
+const isBalanceOnlyStep = ({ side, offer }: PlanStep) => side === 'sell' && offer.warnings.includes('noPayoutToGermany')
 
 export function planWarnings(plan: Plan): string[] {
   const missing = new Set(plan.unplaced.map((unplaced) => unplaced.entryId)).size
   const balanceMarkets = new Set(plan.steps.filter(isBalanceOnlyStep).map((step) => step.offer.marketId))
-  const balanceCents = plan.cashFlows
-    .filter((flow) => balanceMarkets.has(flow.marketId))
-    .reduce((total, flow) => total + balanceLeft(flow), 0)
+  const money = planMoney(plan)
+  const balanceCents = [...balanceMarkets].reduce((total, id) => total + (money.site(id)?.creditCents ?? 0), 0)
   const belowMinimumCents = plan.stuckCents - balanceCents
   const unsure = plan.steps.filter(({ side, offer }) => side === 'sell' && offer.warnings.includes('askingPriceOnly')).length
   return [
@@ -48,7 +45,7 @@ export function planWarnings(plan: Plan): string[] {
 }
 
 const matches = (side: Side, options: PlanOptions) => (offer: Offer) =>
-  !isBalanceOnly(side, offer) && (!options.confirmedFeesOnly || !offer.warnings.includes('feesUnconfirmed'))
+  isTrustworthy(side, offer) && (!options.confirmedFeesOnly || !offer.warnings.includes('feesUnconfirmed'))
 
 const reaches = (entry: WatchEntry, target: number) => (offer: Offer) =>
   entry.side === 'sell' ? offer.totalCents >= target : offer.totalCents <= target
@@ -63,16 +60,18 @@ export function useEntryStatus(entry: WatchEntry, plan: Plan | undefined, option
   const best = searchBest ? comparison.data?.[list].find(matches(entry.side, options)) : undefined
   const offers = placed ? steps.map((step) => step.offer) : best ? [best] : []
   const balanceOnly = steps.some(isBalanceOnlyStep)
-  const known = entry.targetCents !== null && offers.length > 0 && !balanceOnly
+  const money = plan && placed ? steps.map(planMoney(plan).step) : []
+  const creditCents = money.reduce((total, step) => total + step.creditCents, 0)
+  const known = entry.targetCents !== null && offers.length > 0 && !balanceOnly && !creditCents
   return {
     loading: searchBest && comparison.isPending,
     muted: !placed || balanceOnly,
     reason,
     placed,
     offers,
-    cents: placed
-      ? steps.reduce((total, step) => total + step.offer.totalCents * step.quantity, 0)
-      : (best?.totalCents ?? 0) * entry.quantity,
+    cents: placed ? money.reduce((total, step) => total + step.cents, 0) : (best?.totalCents ?? 0) * entry.quantity,
+    creditCents,
+    units: placed ? steps.reduce((total, step) => total + step.quantity, 0) : entry.quantity,
     reached: known ? offers.every(reaches(entry, entry.targetCents ?? 0)) : null,
     gapCents: best && entry.targetCents !== null ? Math.abs(best.totalCents - entry.targetCents) : 0,
   }

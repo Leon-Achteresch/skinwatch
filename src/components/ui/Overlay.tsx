@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import { createContext, type ReactNode, type RefObject, type TouchEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '@/lib/cx'
+import { openLayer } from '@/lib/navigation'
 import { IconButton } from './Button'
 
 export function Dialog({ open, onClose, label, side, className, children }: {
@@ -15,6 +16,7 @@ export function Dialog({ open, onClose, label, side, className, children }: {
   const ref = useRef<HTMLDialogElement>(null)
   const swipe = useSwipeDown(ref, onClose, side !== 'top')
   const { attachHost } = useContext(ToastContext)
+  const centered = !side || side === 'center'
   useEffect(() => {
     const dialog = ref.current
     if (!open || !dialog) return
@@ -26,6 +28,11 @@ export function Dialog({ open, onClose, label, side, className, children }: {
       if (opener instanceof HTMLElement) opener.focus()
     }
   }, [open, attachHost])
+  const latestClose = useRef(onClose)
+  useEffect(() => {
+    latestClose.current = onClose
+  })
+  useEffect(() => (open ? openLayer(() => latestClose.current()) : undefined), [open])
   if (!open) return null
   return (
     <dialog
@@ -40,18 +47,18 @@ export function Dialog({ open, onClose, label, side, className, children }: {
       }}
       {...swipe}
       className={cx(
-        'text-ink border-line bg-surface fixed m-0 max-h-none max-w-none border p-0 shadow-2xl shadow-black/40 backdrop:bg-black/50',
+        'text-ink border-line bg-surface fixed m-0 max-w-none border p-0 shadow-2xl shadow-black/40 backdrop:bg-black/50',
         side === 'right'
-          ? 'animate-slide-in top-0 right-0 left-auto h-full w-[420px] rounded-none border-y-0 border-r-0 pr-[env(safe-area-inset-right)]'
+          ? 'animate-slide-in top-0 right-0 left-auto h-full max-h-none w-[420px] rounded-none border-y-0 border-r-0 pr-[env(safe-area-inset-right)]'
           : 'animate-rise left-1/2 -translate-x-1/2 rounded-2xl',
-        side === 'top' && 'top-[12vh]',
-        (!side || side === 'center') && 'top-1/2 -translate-y-1/2',
+        side === 'top' && 'top-[12vh] max-h-none',
+        centered && 'top-1/2 max-h-[90%] -translate-y-1/2 overflow-y-auto',
         className,
         side === 'top'
-          ? 'max-md:bg-canvas max-md:inset-0 max-md:h-full max-md:w-full! max-md:translate-none max-md:rounded-none max-md:border-0 max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)]'
-          : 'max-md:animate-sheet max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-full! max-md:translate-none max-md:rounded-t-2xl max-md:rounded-b-none max-md:border-x-0 max-md:border-t max-md:border-b-0 max-md:pr-0 max-md:pb-[env(safe-area-inset-bottom)]',
+          ? 'compact:bg-canvas compact:inset-0 compact:h-full compact:w-full! compact:translate-none compact:rounded-none compact:border-0 compact:pt-[env(safe-area-inset-top)] compact:pr-[env(safe-area-inset-right)] compact:pb-[env(safe-area-inset-bottom)] compact:pl-[env(safe-area-inset-left)]'
+          : 'max-md:animate-sheet max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-full! max-md:translate-none max-md:rounded-t-2xl max-md:rounded-b-none max-md:border-x-0 max-md:border-t max-md:border-b-0 max-md:pr-0',
         side === 'right' && 'max-md:bg-canvas max-md:h-[calc(100%-env(safe-area-inset-top)-0.75rem)]',
-        (!side || side === 'center') && 'max-md:max-h-[90%] max-md:overflow-y-auto',
+        centered && 'max-md:pb-[env(safe-area-inset-bottom)]',
       )}
     >
       {side !== 'top' && (
@@ -61,6 +68,8 @@ export function Dialog({ open, onClose, label, side, className, children }: {
     </dialog>
   )
 }
+
+export const markAsInitialFocus = (element: HTMLElement | null) => element?.setAttribute('autofocus', '')
 
 const HANDLE_HEIGHT = 72
 const CLOSE_DISTANCE = 90
@@ -93,7 +102,9 @@ function useSwipeDown(ref: RefObject<HTMLDialogElement | null>, onClose: () => v
 export function DialogHeader({ title, onClose, children }: { title: ReactNode; onClose: () => void; children?: ReactNode }) {
   return (
     <header className="border-line flex h-12 shrink-0 items-center gap-2 border-b px-4 max-md:h-14 max-md:pr-2">
-      <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
+      <h2 ref={markAsInitialFocus} tabIndex={-1} className="min-w-0 flex-1 truncate text-sm font-semibold outline-none">
+        {title}
+      </h2>
       {children}
       <IconButton label="Schließen" onClick={onClose}>
         <X />

@@ -8,7 +8,7 @@ export const WARNING_TEXT: Record<PriceWarning, string> = {
   priceOutlier: 'Auffälliger Preis',
   stale: 'Preis veraltet',
   noPayoutToGermany: 'Keine Auszahlung nach Deutschland',
-  askingPriceOnly: 'Unsicher: keine Verkäufe bekannt',
+  askingPriceOnly: 'Unsicher: keine Verkaufsdaten',
   rarelySold: 'Selten verkauft, kann dauern',
   anyPhase: 'Preis gilt nicht für diese Phase allein',
   tradeValue: 'Tauschwert, kein Geldpreis',

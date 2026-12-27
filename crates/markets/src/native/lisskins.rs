@@ -5,7 +5,9 @@ use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{Confidence, FeeProfile, MarketAccess, MarketInfo, MarketKind};
 
 use super::{Row, ask, valid, with_plain_names};
-use crate::{FetchContext, Market, MarketError, MarketQuote, encode, market_info, unknown_fees};
+use crate::{
+    FetchContext, Fetched, Market, MarketError, MarketQuote, encode, market_info, unknown_fees,
+};
 
 const PRICES_URL: &str = "https://lis-skins.com/market_export_json/csgo.json";
 const MARKET_URL: &str = "https://lis-skins.com/market/csgo/";
@@ -72,11 +74,9 @@ impl Market for LisSkins {
         format!("{MARKET_URL}{}/", encode(&words.join("-")))
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        parse(
-            &context.http.get(PRICES_URL, &[]).await?.body,
-            context.rates,
-        )
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        let response = context.http.get(PRICES_URL, &[]).await?;
+        parse(&response.body, context.rates).map(Fetched::from)
     }
 }
 

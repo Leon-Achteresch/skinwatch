@@ -7,6 +7,7 @@ import type { InventoryItem } from '@/bindings/InventoryItem'
 import type { MarketStatus } from '@/bindings/MarketStatus'
 import type { Offer } from '@/bindings/Offer'
 import type { Plan } from '@/bindings/Plan'
+import type { PlanStep } from '@/bindings/PlanStep'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import type { Backend, Commands, Events } from './api'
 import type { PhoneDevice, PhoneStatus } from './phone'
@@ -79,6 +80,7 @@ const ITEMS: [string, string, string, number][] = [
   ['Kilowatt Case', '#b0c3d9', 'Behälter', 31],
   ['Sticker | Crown (Foil)', '#d32ce6', 'Sticker', 64_000],
   ['P250 | Sand Dune (Field-Tested)', '#b0c3d9', 'Pistole', 3],
+  ['★ Butterfly Knife', '#eb4b4b', 'Messer', 105_200],
 ]
 
 function mockQr() {
@@ -90,13 +92,47 @@ function mockQr() {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29"><path fill-rule="evenodd" d="${[...finders, ...cells].join('')}"/></svg>`
 }
 
+const percentage = (cents: number, bps: number) => Math.ceil((cents * bps) / 10_000)
+
+export function cashFlowOf(steps: PlanStep[], fees: FeeProfile) {
+  const total = (side: PlanStep['side'], cents: (priceCents: number) => number) =>
+    steps.filter((step) => step.side === side).reduce((sum, { offer, quantity }) => sum + cents(offer.priceCents) * quantity, 0)
+  const sellBps = (priceCents: number) => fees.sellTiers.findLast((tier) => priceCents >= tier.fromCents)?.bps ?? fees.sellBps
+  const proceedsCents = total('sell', (cents) => cents - percentage(cents, sellBps(cents)))
+  const purchasesCents = total('buy', (cents) => cents)
+  const surplus = fees.balanceReusable ? Math.max(0, proceedsCents - purchasesCents) : proceedsCents
+  const shortfall = fees.balanceReusable ? Math.max(0, purchasesCents - proceedsCents) : purchasesCents
+  const payable = fees.payoutPossible && surplus >= fees.payoutMinCents
+  const payoutCents = payable ? Math.max(0, surplus - percentage(surplus, fees.payoutBps) - fees.payoutFixedCents) : 0
+  const depositCents = shortfall ? shortfall + percentage(shortfall, fees.depositBps) + fees.depositFixedCents : 0
+  const stuckCents = payoutCents ? 0 : surplus
+  return {
+    marketId: steps[0]!.offer.marketId,
+    marketName: steps[0]!.offer.marketName,
+    proceedsCents,
+    purchasesCents,
+    depositCents,
+    payoutCents,
+    feesCents:
+      total('sell', (cents) => cents) - proceedsCents + (proceedsCents - purchasesCents - stuckCents + depositCents - payoutCents),
+    stuckCents,
+  }
+}
+
+function inServerKeyOrder<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(inServerKeyOrder) as T
+  if (typeof value !== 'object' || value === null) return value
+  const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))
+  return Object.fromEntries(entries.map(([key, inner]) => [key, inServerKeyOrder(inner)])) as T
+}
+
 export function createMockBackend(): Backend {
   const items: CatalogItem[] = ITEMS.map(([name, rarityColor, category]) => ({ name, rarityColor, category, imageUrl: null }))
   const base = new Map(ITEMS.map(([name, , , cents]) => [name, cents]))
   const byName = (name: string) => items.find((item) => item.name === name) ?? { name, imageUrl: null, category: null, rarityColor: null }
   const handlers = new Map<string, Set<(payload: never) => void>>()
   const emit = <K extends keyof Events>(name: K, payload: Events[K]) => {
-    for (const handler of handlers.get(name) ?? []) handler(payload as never)
+    for (const handler of handlers.get(name) ?? []) handler(inServerKeyOrder(payload) as never)
   }
 
   const state: AppState = {
@@ -169,6 +205,14 @@ export function createMockBackend(): Backend {
     bestSellCents: null,
     bestSellMarket: null,
   }))
+  inventory.push({
+    ...inventory[0]!,
+    assetId: '2000',
+    item: byName('5 Year Veteran Coin'),
+    marketable: false,
+    tradable: false,
+    floatValue: null,
+  })
   let alerts: AlertEvent[] = [
     {
       id: 1,
@@ -281,35 +325,27 @@ export function createMockBackend(): Backend {
         )
         return offer ? [{ side: candidate.side, entryId: candidate.id, item: candidate.item, quantity: candidate.quantity, offer }] : []
       })
-    const sum = (side: 'sell' | 'buy') =>
-      steps.filter((step) => step.side === side).reduce((total, step) => total + step.offer.totalCents * step.quantity, 0)
-    const marketIds = [...new Set(steps.map((step) => step.offer.marketId))]
+    const cashFlows = [...new Set(steps.map((step) => step.offer.marketId))].map((marketId) =>
+      cashFlowOf(
+        steps.filter((step) => step.offer.marketId === marketId),
+        state.markets.find((market) => market.info.id === marketId)!.fees,
+      ),
+    )
+    const total = (key: 'proceedsCents' | 'purchasesCents' | 'feesCents' | 'payoutCents' | 'depositCents' | 'stuckCents') =>
+      cashFlows.reduce((value, flow) => value + flow[key], 0)
     return {
       steps,
-      cashFlows: marketIds.map((marketId) => {
-        const own = steps.filter((step) => step.offer.marketId === marketId)
-        const total = (side: 'sell' | 'buy') =>
-          own.filter((step) => step.side === side).reduce((value, step) => value + step.offer.totalCents * step.quantity, 0)
-        return {
-          marketId,
-          marketName: own[0]!.offer.marketName,
-          proceedsCents: total('sell'),
-          purchasesCents: total('buy'),
-          depositCents: Math.max(0, total('buy') - total('sell')),
-          payoutCents: Math.max(0, total('sell') - total('buy')),
-          feesCents: own.reduce((value, step) => value + step.offer.feeCents, 0),
-        }
-      }),
+      cashFlows: cashFlows.map(({ stuckCents: _, ...flow }) => flow),
       unplaced: [],
-      proceedsCents: sum('sell'),
-      purchasesCents: sum('buy'),
-      feesCents: steps.reduce((total, step) => total + step.offer.feeCents, 0),
-      netCents: sum('sell') - sum('buy'),
-      upfrontCents: sum('buy'),
+      proceedsCents: total('proceedsCents'),
+      purchasesCents: total('purchasesCents'),
+      feesCents: total('feesCents'),
+      netCents: total('payoutCents') - total('depositCents'),
+      upfrontCents: total('depositCents'),
       savedVsSingleMarketCents: steps.length > 1 ? 6_420 : null,
       provenOptimal: true,
       gapCents: 0,
-      stuckCents: 0,
+      stuckCents: total('stuckCents'),
       computedAt: Date.now(),
     }
   }
@@ -328,11 +364,15 @@ export function createMockBackend(): Backend {
       return null
     },
     search_items: ({ query, limit }) => {
+      if (location.search.includes('loading') && performance.now() < 8_000) return []
       const words = query.toLowerCase().split(/\s+/)
       return items.filter((item) => words.every((word) => item.name.toLowerCase().includes(word))).slice(0, limit)
     },
     open_item: () => null,
-    compare_item: ({ name }) => compare(name),
+    compare_item: ({ name }) => {
+      if (!base.has(name)) throw { code: 'not_found', message: 'Diesen Skin kennt Skinwatch nicht.' }
+      return compare(name)
+    },
     item_history: ({ name, days }) => {
       const cents = base.get(name) ?? 1000
       return {
@@ -479,7 +519,7 @@ export function createMockBackend(): Backend {
         if (unpaired) throw { code: 'unpaired', message: 'Dieses Gerät ist nicht gekoppelt.' }
         if (!connection.online) throw { code: 'offline', message: 'Der Server ist nicht erreichbar.' }
       }
-      return structuredClone(implementation[name](args[0] as never))
+      return structuredClone(inServerKeyOrder(implementation[name](args[0] as never)))
     },
     on: async (name, handler) => {
       const set = handlers.get(name) ?? new Set()

@@ -7,7 +7,7 @@ use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{FeeProfile, MarketInfo, MarketKind};
 
 use super::{asks, field, finish, key, keyed_info};
-use crate::{FetchContext, Market, MarketError, MarketQuote, encode, unknown_fees};
+use crate::{FetchContext, Fetched, Market, MarketError, MarketQuote, encode, unknown_fees};
 
 const API: &str = "https://api.rapidskins.com/api/v1";
 
@@ -49,8 +49,8 @@ impl Market for RapidSkins {
         )
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        load(API, context).await
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        load(API, context).await.map(Fetched::from)
     }
 }
 
@@ -113,7 +113,7 @@ mod tests {
             MarketQuote::ask(
                 "★ StatTrak™ Butterfly Knife | Gamma Doppler (Factory New)",
                 160_000,
-                Some(3)
+                Some(2)
             )
         );
     }

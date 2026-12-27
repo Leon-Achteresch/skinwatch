@@ -9,7 +9,7 @@ import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { formatMoney } from '@/lib/format'
 import { rankOffers } from '@/features/compare/ranking'
-import { isTrustworthy, WARNING_TEXT, warningTone } from '@/lib/labels'
+import { WARNING_TEXT, warningTone } from '@/lib/labels'
 import { useCommand, useComparison } from '@/lib/queries'
 import { goalProgress, hasGoal, ROW_BUTTON } from './logic'
 
@@ -47,20 +47,20 @@ export function GoalRow({ entry, onOpen }: { entry: WatchEntry; onOpen: () => vo
       <div className="flex min-w-0 items-center gap-3 max-desk:col-span-2">
         <ItemImage src={item.imageUrl} className="size-11" />
         <button type="button" onClick={onOpen} className={ROW_BUTTON}>
-          <ItemName name={item.name} rarityColor={item.rarityColor} />
+          <ItemName item={item} />
         </button>
       </div>
 
       {comparison.isPending ? (
         <Skeleton className="h-9 w-24 max-desk:row-start-2" />
       ) : comparison.data ? (
-        <div className="min-w-0 text-right max-desk:row-start-2 max-desk:text-left">
+        <div className="min-w-0 text-right max-[359px]:col-span-full! max-desk:row-start-2 max-desk:text-left">
           <p className={cx('money', best ? 'text-lg leading-6 font-medium' : 'text-dim')}>
             <span className="sr-only">{side === 'sell' ? 'Du bekommst gerade: ' : 'Du zahlst gerade: '}</span>
             {best ? formatMoney(best.totalCents) : 'unbekannt'}
           </p>
-          <p className="text-dim truncate text-[11px] leading-4" title={best?.marketName}>
-            {best?.marketName ?? 'Kein Angebot'}
+          <p className={cx('text-dim text-[11px] leading-4', best && 'truncate')} title={best?.marketName}>
+            {best?.marketName ?? (comparison.data[side].length ? 'Kein verlässliches Angebot' : 'Kein Angebot')}
           </p>
         </div>
       ) : (
@@ -78,9 +78,9 @@ export function GoalRow({ entry, onOpen }: { entry: WatchEntry; onOpen: () => vo
         </div>
       )}
 
-      <Goal entry={entry} bestCents={best && isTrustworthy(entry.side, best) ? best.totalCents : null} loading={comparison.isPending} />
+      <Goal entry={entry} bestCents={best?.totalCents ?? null} loading={comparison.isPending} />
 
-      <div className="relative z-10 max-desk:col-span-2 max-desk:col-start-2 max-desk:row-start-2 max-desk:flex max-desk:flex-wrap max-desk:items-center max-desk:gap-x-2">
+      <div className="relative z-10 max-desk:col-span-2 max-desk:col-start-2 max-desk:row-start-2 max-desk:flex max-desk:flex-wrap max-desk:items-center max-desk:gap-x-2 max-[359px]:col-span-full! max-[359px]:row-start-3!">
         <span aria-hidden className="text-dim text-xs desk:hidden">
           Ziel
         </span>

@@ -54,11 +54,11 @@ pub struct Phone {
 }
 
 impl Phone {
-    pub fn new(app: &AppHandle, data_dir: PathBuf, engine: Arc<Engine>) -> Self {
+    pub fn new(assets: Assets, data_dir: PathBuf, engine: Arc<Engine>) -> Self {
         Self {
             data_dir,
             engine,
-            assets: assets(app.clone()),
+            assets,
             events: broadcast::Sender::new(WAITING_EVENTS),
             server: Mutex::default(),
         }
@@ -69,10 +69,14 @@ impl Phone {
     }
 
     pub async fn resume(&self) {
-        if PhoneSettings::load(&self.file()).enabled
-            && let Err(error) = self.switch(true).await
-        {
-            eprintln!("phone access: {error}");
+        let mut server = self.server.lock().await;
+        let settings = PhoneSettings::load(&self.file());
+        if !settings.enabled || server.is_some() {
+            return;
+        }
+        match self.start(settings.port).await {
+            Ok(started) => *server = Some(started),
+            Err(error) => eprintln!("phone access: {error}"),
         }
     }
 
@@ -161,7 +165,7 @@ fn status(server: Option<&Server>) -> Value {
     })
 }
 
-fn assets(app: AppHandle) -> Assets {
+pub fn assets(app: AppHandle) -> Assets {
     Arc::new(move |path| {
         let asset = app.asset_resolver().get(path.to_owned())?;
         let is_fallback_page = asset.csp_header.is_some() && path != "index.html";
@@ -174,7 +178,48 @@ fn assets(app: AppHandle) -> Assets {
 
 #[cfg(test)]
 mod tests {
+    use std::net::TcpListener;
+
+    use skinwatch_engine::EngineConfig;
+    use tokio::sync::mpsc::unbounded_channel;
+
     use super::*;
+    use crate::secrets::Keychain;
+
+    #[tokio::test]
+    async fn a_port_that_is_busy_once_is_used_again_after_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+        let port = other.local_addr().unwrap().port();
+        let config = EngineConfig {
+            markets: vec![],
+            ..EngineConfig::new(dir.path().into())
+        };
+        let keychain = Keychain {
+            service: "dev.skinwatch.app.test",
+        };
+        let engine = Engine::open(config, Arc::new(keychain), unbounded_channel().0).unwrap();
+        let phone = Phone::new(Arc::new(|_| None), dir.path().into(), engine);
+        let settings = PhoneSettings {
+            enabled: true,
+            port,
+        };
+        settings.save(&phone.file()).unwrap();
+        let used = async || {
+            let server = phone.server.lock().await;
+            server.as_ref().map(|server| server.address().port())
+        };
+
+        phone.resume().await;
+        assert!(used().await.is_some_and(|used| used != port));
+        assert_eq!(PhoneSettings::load(&phone.file()), settings);
+
+        phone.stop().await;
+        drop(other);
+        phone.resume().await;
+        assert_eq!(used().await, Some(port));
+        phone.stop().await;
+    }
 
     #[test]
     fn phone_access_is_off_until_it_was_switched_on() {

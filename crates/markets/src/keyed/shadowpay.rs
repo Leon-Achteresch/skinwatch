@@ -7,7 +7,7 @@ use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{Confidence, FeeProfile, MarketInfo, MarketKind};
 
 use super::{asks, finish, key, keyed_info, rows};
-use crate::{FetchContext, Market, MarketError, MarketQuote, encode, unknown_fees};
+use crate::{FetchContext, Fetched, Market, MarketError, MarketQuote, encode, unknown_fees};
 
 const API: &str = "https://api.shadowpay.com/api/v2";
 
@@ -61,8 +61,8 @@ impl Market for ShadowPay {
         Duration::from_secs(600)
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        load(API, context).await
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        load(API, context).await.map(Fetched::from)
     }
 }
 
@@ -112,7 +112,7 @@ mod tests {
         );
         assert_eq!(
             find(&quotes, "★ Karambit | Doppler (Factory New)"),
-            MarketQuote::ask("★ Karambit | Doppler (Factory New)", 96_000, Some(4))
+            MarketQuote::ask("★ Karambit | Doppler (Factory New)", 96_000, Some(3))
         );
     }
 

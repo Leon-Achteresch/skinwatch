@@ -9,10 +9,9 @@ use skinwatch_core::names::market_hash_name;
 use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{FeeProfile, MarketAccess, MarketInfo, MarketKind};
 
-use super::{one_by_one, plain_names};
 use crate::{
-    Coverage, FetchContext, Market, MarketError, MarketQuote, encode, market_info, merge_cheapest,
-    unknown_fees,
+    Coverage, FetchContext, Fetched, Market, MarketError, MarketQuote, encode, market_info,
+    merge_cheapest, one_by_one, unknown_fees,
 };
 
 const STOCK: &str = "https://tradeit.gg/api/v2/inventory/data?gameId=730&offset=0&limit=100";
@@ -82,11 +81,15 @@ impl Market for Tradeit {
         Duration::from_secs(15 * 60)
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        let names = plain_names(context.wanted, MAX_ITEMS);
-        let url = |name: &str| format!("{STOCK}&searchValue={}", encode(name));
-        let parse = |name: &str, body: &[u8]| parse(name, body, context.rates);
-        one_by_one(context.http, &names, PAUSE, url, parse).await
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        let url = |name: &str| {
+            let name = encode(&market_hash_name(name));
+            vec![format!("{STOCK}&searchValue={name}")]
+        };
+        one_by_one(context, MAX_ITEMS, PAUSE, url, |name, answer| {
+            parse(&market_hash_name(name), &answer?.body, context.rates)
+        })
+        .await
     }
 }
 
@@ -170,7 +173,7 @@ mod tests {
         for (name, cents, count) in [
             ("★ Karambit | Doppler Ruby (Factory New)", 569_710, 1),
             ("★ Karambit | Doppler Phase 3 (Factory New)", 87_682, 8),
-            (doppler, 87_682, 23),
+            (doppler, 87_682, 8),
         ] {
             assert_eq!(
                 *find(&quotes, name),

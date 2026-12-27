@@ -84,6 +84,13 @@ impl<'m> Relaxation<'m> {
         for item in 0..model.demands.len() {
             choices.push(choices_of(model, region, item)?);
         }
+        for (wallet, terms) in model.wallets.iter().enumerate() {
+            let is_impossible = terms.smallest_order > 0
+                && largest_order(model, &choices, wallet) < terms.smallest_order;
+            if is_impossible && !close_purchases(model, region, &mut choices, wallet) {
+                return None;
+            }
+        }
         let mut relaxation = Self {
             model,
             modes: region.modes.clone(),
@@ -396,7 +403,10 @@ impl<'m> Relaxation<'m> {
                 let least = terms.smallest_payable.unwrap_or(0.0);
                 -terms.payout_fixed - (weight - terms.payout_slope) * least - penalty
             }
-            Mode::PaysIn => -terms.deposit_fixed - (terms.deposit_slope - weight) - penalty,
+            Mode::PaysIn => {
+                let least = terms.smallest_shortfall();
+                -terms.deposit_fixed - (terms.deposit_slope - weight) * least - penalty
+            }
             Mode::Even => -penalty,
         }
     }
@@ -404,7 +414,7 @@ impl<'m> Relaxation<'m> {
     fn constant_slope(&self, wallet: usize) -> f64 {
         match self.modes[wallet] {
             Mode::PaysOut => -self.model.wallets[wallet].smallest_payable.unwrap_or(0.0),
-            Mode::PaysIn => 1.0,
+            Mode::PaysIn => self.model.wallets[wallet].smallest_shortfall(),
             Mode::Undecided | Mode::Closed | Mode::Even => 0.0,
         }
     }
@@ -466,6 +476,45 @@ fn choices_of(model: &Model, region: &Region, item: usize) -> Option<Vec<Choice>
         }
     }
     (forced_units <= demand.quantity).then_some(choices)
+}
+
+fn largest_order(model: &Model, choices: &[Vec<Choice>], wallet: usize) -> Cents {
+    let purchases = model.demands.iter().zip(choices);
+    purchases
+        .filter(|(demand, _)| demand.side == Side::Buy)
+        .map(|(demand, choices)| {
+            let (here, elsewhere): (Vec<&Choice>, Vec<&Choice>) =
+                choices.iter().partition(|choice| choice.wallet == wallet);
+            let forced = elsewhere.iter().filter(|choice| choice.forced);
+            let mut open = demand.quantity - forced.map(|choice| choice.units).sum::<u32>();
+            let mut spent = 0;
+            for choice in here.iter().rev() {
+                let units = choice.units.min(open);
+                open -= units;
+                spent += model.lots[choice.lot].unit_cents * Cents::from(units);
+            }
+            spent
+        })
+        .sum()
+}
+
+fn close_purchases(
+    model: &Model,
+    region: &Region,
+    choices: &mut [Vec<Choice>],
+    wallet: usize,
+) -> bool {
+    let must_buy = region.modes[wallet] == Mode::PaysIn && !model.wallets[wallet].sells;
+    let mut can_close = !must_buy;
+    for (demand, choices) in model.demands.iter().zip(choices) {
+        if demand.side == Side::Buy {
+            can_close &= !choices
+                .iter()
+                .any(|choice| choice.wallet == wallet && choice.forced);
+            choices.retain(|choice| choice.wallet != wallet);
+        }
+    }
+    can_close
 }
 
 fn rank(choices: &mut [Choice], weights: &[f64]) {

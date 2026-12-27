@@ -59,11 +59,10 @@ fn is_doubtful(offer: &Offer) -> bool {
     })
 }
 
-pub fn is_usable(side: Side, item_name: &str, offer: &Offer) -> bool {
+pub fn is_usable(item_name: &str, offer: &Offer) -> bool {
     offer.warnings.iter().all(|warning| match warning {
         PriceWarning::PriceOutlier | PriceWarning::Stale | PriceWarning::TradeValue => false,
         PriceWarning::AnyPhase => offer.instant || split_phase(item_name).1.is_none(),
-        PriceWarning::BelowMinimum => side == Side::Sell,
         _ => true,
     })
 }
@@ -72,14 +71,23 @@ pub fn is_real_money(side: Side, offer: &Offer) -> bool {
     side == Side::Buy || !offer.warnings.contains(&PriceWarning::NoPayoutToGermany)
 }
 
-pub fn best_offer(side: Side, comparison: &Comparison) -> Option<&Offer> {
-    let best_first = match side {
-        Side::Sell => &comparison.sell,
-        Side::Buy => &comparison.buy,
-    };
-    best_first
-        .iter()
-        .find(|offer| is_usable(side, &comparison.item.name, offer) && is_real_money(side, offer))
+pub fn best_offer(side: Side, comparison: &Comparison, quantity: u32) -> Option<&Offer> {
+    let trusted =
+        |offer: &&Offer| is_usable(&comparison.item.name, offer) && is_real_money(side, offer);
+    match side {
+        Side::Sell => {
+            let covers_all = |offer: &&Offer| known_units(offer.count, quantity) == quantity;
+            let instant = comparison.sell_now.iter().filter(covers_all).find(trusted);
+            let listed = comparison.sell.iter().find(trusted);
+            let rank = |offer: &&Offer| (!is_doubtful(offer), offer.total_cents);
+            instant.into_iter().chain(listed).max_by_key(rank)
+        }
+        Side::Buy => comparison
+            .buy
+            .iter()
+            .filter(trusted)
+            .find(|offer| !offer.warnings.contains(&PriceWarning::BelowMinimum)),
+    }
 }
 
 pub fn fees_confirmed(fees: &FeeProfile) -> bool {
@@ -154,14 +162,14 @@ impl<'a> Pricing<'a> {
         let money = quotes
             .iter()
             .filter(|(market, priced)| !market.trade_value && !priced.any_phase);
-        let asks: Vec<Cents> = money
-            .clone()
-            .filter_map(|(_, priced)| ask_of(priced))
-            .collect();
+        let (stale, fresh): (Vec<_>, Vec<_>) = money
+            .filter_map(|(_, priced)| Some((is_stale(priced, now), ask_of(priced)?)))
+            .partition(|(is_stale, _)| *is_stale);
+        let newest = if fresh.is_empty() { stale } else { fresh };
+        let asks: Vec<Cents> = newest.into_iter().map(|(_, ask)| ask).collect();
         let reference = Reference::new(&asks, median_of(sales, 7));
-        let lowest_ask = money
-            .filter(|(_, priced)| !is_stale(priced, now))
-            .filter_map(|(_, priced)| ask_of(priced))
+        let lowest_ask = asks
+            .into_iter()
             .filter(|ask| !reference.makes_too_cheap(*ask))
             .min();
         let is_outdated = |median: Cents| {
@@ -197,7 +205,7 @@ impl<'a> Pricing<'a> {
             }
             market.can_sell.then(|| Draft {
                 price,
-                total: sale_total(price, false, &market.fees),
+                total: sale_total(price, false, self.quantity, &market.fees),
                 count: priced.quote.ask_count.filter(|_| ask.is_some()),
                 instant: false,
                 warnings,
@@ -215,7 +223,7 @@ impl<'a> Pricing<'a> {
             }
             market.can_sell.then(|| Draft {
                 price: bid,
-                total: sale_total(bid, true, &market.fees),
+                total: sale_total(bid, true, units, &market.fees),
                 count: priced.quote.bid_count,
                 instant: true,
                 warnings,
@@ -236,7 +244,7 @@ impl<'a> Pricing<'a> {
             }
             market.can_buy.then(|| Draft {
                 price: ask,
-                total: deposit(ask, &market.fees),
+                total: purchase_total(ask, units, &market.fees),
                 count: priced.quote.ask_count,
                 instant: false,
                 warnings,
@@ -296,8 +304,10 @@ impl<'a> Pricing<'a> {
             Some(ask) => listing_price(ask, self.recent_median.or(self.lowest_ask)),
             None => self.recent_median.filter(|_| market.id == HISTORY_MARKET)?,
         };
-        let takes_all = known_units(priced.quote.bid_count, self.quantity) == self.quantity;
-        let bid = bid_of(priced).filter(|bid| takes_all && !self.is_doubtful_bid(priced, *bid));
+        let sells_all_at_the_listing_fee = market.fees.instant_sell_bps.is_none()
+            && known_units(priced.quote.bid_count, self.quantity) == self.quantity;
+        let bid = bid_of(priced)
+            .filter(|bid| sells_all_at_the_listing_fee && !self.is_doubtful_bid(priced, *bid));
         Some(estimate).max(bid)
     }
 }
@@ -329,13 +339,19 @@ pub fn known_units(count: Option<u32>, quantity: u32) -> u32 {
     count.unwrap_or(1).min(quantity)
 }
 
-fn sale_total(price: Cents, instant: bool, fees: &FeeProfile) -> Cents {
+fn sale_total(price: Cents, instant: bool, units: u32, fees: &FeeProfile) -> Cents {
     let credit = sale_credit(price, instant, fees);
+    let units = Cents::from(units.max(1));
     if fees.payout_possible {
-        after_payout_fee(credit, fees)
+        after_payout_fee(credit * units, fees) / units
     } else {
         credit
     }
+}
+
+fn purchase_total(price: Cents, units: u32, fees: &FeeProfile) -> Cents {
+    let units = Cents::from(units.max(1));
+    (deposit(price * units, fees) + units - 1) / units
 }
 
 fn usable_price(price: Option<Cents>, count: Option<u32>) -> Option<Cents> {

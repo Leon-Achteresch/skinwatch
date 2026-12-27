@@ -6,7 +6,9 @@ use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{Confidence, FeeProfile, MarketAccess, MarketInfo, MarketKind};
 
 use super::{Row, ask, valid, with_plain_names};
-use crate::{FetchContext, Market, MarketError, MarketQuote, encode, market_info, unknown_fees};
+use crate::{
+    FetchContext, Fetched, Market, MarketError, MarketQuote, encode, market_info, unknown_fees,
+};
 
 const PRICES_URL: &str = "https://csfloat.com/api/v1/listings/price-list";
 
@@ -71,11 +73,13 @@ impl Market for CsFloat {
         )
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        parse(
-            &context.http.get(PRICES_URL, &[]).await?.body,
-            context.rates,
-        )
+    fn merges_phases(&self) -> bool {
+        true
+    }
+
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        let response = context.http.get(PRICES_URL, &[]).await?;
+        parse(&response.body, context.rates).map(Fetched::from)
     }
 }
 

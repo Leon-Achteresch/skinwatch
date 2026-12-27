@@ -9,13 +9,13 @@ use serde::{Deserialize, Serialize};
 use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{Cents, MarketAccess, UnixMs};
 use skinwatch_markets::native::skinport;
-use skinwatch_markets::{FetchContext, MarketError, MarketQuote};
+use skinwatch_markets::{FetchContext, Fetched, MarketError};
 use skinwatch_steam::catalog::Catalog;
 use tokio::time::{sleep, timeout};
 
 use crate::db::{self, Db, Point};
 use crate::schedule::{DAY, Failure, HOUR, MINUTE, Schedule};
-use crate::state::{Job, MarketState, Price, Prices, State, StoredRates};
+use crate::state::{Job, MarketState, Price, Prices, State, StoredRates, StoredSales};
 use crate::{Engine, EngineError};
 
 const TICK: Duration = Duration::from_secs(15);
@@ -103,7 +103,8 @@ pub fn load_market(
 ) -> rusqlite::Result<()> {
     let market = &mut state.markets[index];
     let id = &market.info.id;
-    market.schedule = db::get(connection, &format!("next:{id}"))?.unwrap_or_default();
+    (market.schedule, market.failure) =
+        db::get(connection, &format!("next:{id}"))?.unwrap_or_default();
     let Some(stored) = db::get::<StoredPrices>(connection, &format!("quotes:{id}"))? else {
         return Ok(());
     };
@@ -249,25 +250,23 @@ impl Engine {
     }
 
     async fn fetch(&self, job: Job, rates: &Rates) {
-        let result = self.request(&job, rates).await;
+        let (fetched, failure) = match self.request(&job, rates).await {
+            Ok((fetched, failure)) => (Some(fetched), failure),
+            Err(failure) => (None, Some(failure)),
+        };
         let now = self.now();
-        let succeeded = result.is_ok();
-        let (id, schedule, unsaved, points) = {
+        let complete = failure.is_none();
+        let (id, next, unsaved, priced_at, points) = {
             let mut state = self.state();
-            match &result {
-                Ok(quotes) => state.store_prices(&job, quotes, now),
-                Err(_) => state.dirty.state = true,
-            }
-            let tracked = state.tracked();
+            let priced_at = fetched
+                .as_ref()
+                .map(|fetched| state.store_prices(&job, fetched, now));
             let prices = &state.markets[job.index].prices;
-            let points: Vec<_> = tracked
+            let points: Vec<_> = state
+                .tracked()
                 .into_iter()
-                .filter_map(|name| {
-                    Some((
-                        name,
-                        prices.get(name).filter(|price| price.fetched_at == now)?,
-                    ))
-                })
+                .filter_map(|name| Some((name, prices.get(name)?)))
+                .filter(|(_, price)| Some(price.fetched_at) == priced_at)
                 .map(|(name, price)| Point {
                     name: name.to_owned(),
                     ask_cents: price.ask_cents,
@@ -278,44 +277,53 @@ impl Engine {
             market.fetching = false;
             market.finished_at = now;
             let interval = market.pause();
-            market.schedule = match result {
-                Ok(_) if market.asks_per_item() => Schedule::success(now, 0),
-                Ok(_) => Schedule::success(now, interval),
-                Err(failure) => {
-                    let schedule = market.schedule.failure(now, interval, &failure);
+            let is_cut = fetched
+                .as_ref()
+                .is_some_and(|fetched| !fetched.not_asked.is_empty());
+            market.schedule = match &failure {
+                Some(failure) => {
                     market.queue.clear();
-                    market.failure = Some(failure);
-                    schedule
+                    market.schedule.failure(now, interval, failure)
                 }
+                None if is_cut => Schedule::success(now, market.min_interval),
+                None if market.asks_per_item() => Schedule::success(now, 0),
+                None => Schedule::success(now, interval),
             };
-            let save = succeeded
+            market.failure = failure;
+            let save = fetched.is_some()
                 && (market.asks_per_item() || now - market.saved_at >= PRICES_SAVE_INTERVAL);
             let unsaved = if save { Unsaved::take(market) } else { None };
-            (market.info.id.clone(), market.schedule, unsaved, points)
+            let next = db::json(&(market.schedule, &market.failure));
+            let id = market.info.id.clone();
+            state.prices_changed();
+            (id, next, unsaved, priced_at, points)
         };
         let is_sales_market = id == SALES_MARKET;
         let _ = self
             .db
             .call(move |connection| {
                 let transaction = connection.transaction()?;
-                db::put(&transaction, &format!("next:{id}"), &db::json(&schedule))?;
+                db::put(&transaction, &format!("next:{id}"), &next)?;
                 if let Some(unsaved) = unsaved {
                     unsaved.save(&transaction)?;
                 }
-                db::insert_points(&transaction, &id, now, &points)?;
+                if let Some(at) = priced_at {
+                    db::insert_points(&transaction, &id, at, &points)?;
+                }
                 transaction.commit()
             })
             .await;
-        if succeeded && is_sales_market {
+        if complete && is_sales_market {
             self.load_sales(job.index, rates).await;
         }
     }
 
-    async fn request(&self, job: &Job, rates: &Rates) -> Result<Vec<MarketQuote>, Failure> {
-        let wait = job.not_before - self.now();
-        if let Ok(wait @ 1..) = u64::try_from(wait) {
-            sleep(Duration::from_millis(wait)).await;
-        }
+    async fn request(
+        &self,
+        job: &Job,
+        rates: &Rates,
+    ) -> Result<(Fetched, Option<Failure>), Failure> {
+        sleep(job.wait).await;
         let _permit = self.requests.acquire().await;
         let key = match job.key_id.clone() {
             Some(key_id) => self
@@ -338,13 +346,16 @@ impl Engine {
             key: key.as_deref(),
             wanted: &job.wanted,
         };
+        let failed = |error: &MarketError| Failure::of_market(error, job.access, key.as_deref());
         match guarded(job.market.fetch(&context)).await? {
-            Ok(quotes) if quotes.is_empty() && job.wanted.is_empty() => {
-                Err(Failure::new(MarketError::Empty.to_string()))
+            Ok(fetched) if fetched.quotes.is_empty() && job.wanted.is_empty() => {
+                Err(failed(&MarketError::Empty))
             }
-            Err(MarketError::Empty) if !job.wanted.is_empty() => Ok(Vec::new()),
-            Ok(quotes) => Ok(quotes),
-            Err(error) => Err(Failure::of_market(&error, job.access, key.as_deref())),
+            Ok(mut fetched) => {
+                let failure = fetched.failure.take().map(|error| failed(&error));
+                Ok((fetched, failure))
+            }
+            Err(error) => Err(failed(&error)),
         }
     }
 
@@ -373,11 +384,15 @@ impl Engine {
             }
         };
         let now = self.now();
-        let save = {
+        let (next_sales, next_market, stored) = {
             let mut state = self.state();
+            let mut next_market = None;
             match result {
                 Ok(sales) => {
-                    state.sales = Arc::new(sales);
+                    state.sales = StoredSales {
+                        fetched_at: now,
+                        sales: Arc::new(sales),
+                    };
                     state.sales_schedule = Schedule::success(now, SALES_INTERVAL);
                     state.prices_changed();
                 }
@@ -385,10 +400,13 @@ impl Engine {
                     state.sales_schedule =
                         state.sales_schedule.failure(now, SALES_INTERVAL, &failure);
                     if failure.retry_after.is_some() {
-                        let schedule = &mut state.markets[market].schedule;
-                        schedule.next_at = schedule
-                            .next_at
-                            .max(now + failure.demanded_pause().max(5 * MINUTE));
+                        let pause = failure.demanded_pause().max(5 * MINUTE);
+                        let market = &mut state.markets[market];
+                        if now + pause > market.schedule.next_at {
+                            market.schedule = Schedule::success(now, pause);
+                        }
+                        let key = format!("next:{}", market.info.id);
+                        next_market = Some((key, db::json(&(market.schedule, &market.failure))));
                     }
                 }
             }
@@ -397,36 +415,48 @@ impl Engine {
             if due {
                 state.sales_saved_at = now;
             }
-            due.then(|| state.sales.clone())
+            (
+                state.sales_schedule,
+                next_market,
+                due.then(|| state.sales.clone()),
+            )
         };
-        if let Some(sales) = save {
-            let stored = move |connection: &mut rusqlite::Connection| {
-                db::put(connection, "sales", &db::json(&*sales))
-            };
-            let _ = self.db.call(stored).await;
-        }
+        let save = move |connection: &mut rusqlite::Connection| {
+            let transaction = connection.transaction()?;
+            db::put(&transaction, "next:sales", &db::json(&next_sales))?;
+            if let Some((key, next)) = next_market {
+                db::put(&transaction, &key, &next)?;
+            }
+            if let Some(sales) = stored {
+                db::put(&transaction, "sales", &db::json(&sales))?;
+            }
+            transaction.commit()
+        };
+        let _ = self.db.call(save).await;
     }
 
     pub(crate) async fn daily_loop(&self) {
         loop {
             self.load_catalog().await;
             let now = self.now();
-            let thin = {
-                let mut state = self.state();
-                let due = now - state.thinned_at >= DAY;
-                if due {
-                    state.thinned_at = now;
+            if now - self.state().thinned_at >= DAY {
+                self.state().thinned_at = now;
+                if let Err(error) = self.thin_history(now).await {
+                    eprintln!("Preisverlauf nicht aufgeräumt: {}", error.message);
                 }
-                due
-            };
-            if thin {
-                let thinned = move |connection: &mut rusqlite::Connection| {
-                    db::thin_points(connection, now - 14 * DAY, now - 400 * DAY)
-                };
-                let _ = self.db.call(thinned).await;
             }
             sleep(4 * TICK).await;
         }
+    }
+
+    async fn thin_history(&self, now: UnixMs) -> Result<(), EngineError> {
+        for item in self.db.call(|connection| db::item_ids(connection)).await? {
+            let thin = move |connection: &mut _| db::thin_points(connection, item, now);
+            while self.db.call(thin).await? > 0 {}
+        }
+        self.db
+            .call(move |connection| db::put(connection, "thinned", &db::json(&now)))
+            .await
     }
 
     async fn load_catalog(&self) {
@@ -482,6 +512,8 @@ pub fn load_all(db: &Db, state: &mut State) -> Result<(), EngineError> {
             state.rates_schedule = Schedule::success(rates.fetched_at, RATES_INTERVAL);
         }
         state.sales = db::get(connection, "sales")?.unwrap_or_default();
+        state.sales_schedule = db::get(connection, "next:sales")?.unwrap_or_default();
+        state.thinned_at = db::get(connection, "thinned")?.unwrap_or_default();
         state.inventory = db::get(connection, "inventory")?;
         state.inventory_schedule = db::get(connection, "next:inventory")?.unwrap_or_default();
         state.catalog_schedule = db::get(connection, "next:catalog")?.unwrap_or_default();

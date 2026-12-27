@@ -3,7 +3,7 @@ use std::cmp::Reverse;
 use skinwatch_core::types::{Cents, Side};
 
 use super::model::{Assignment, Model};
-use crate::fees::settle;
+use crate::fees::{is_order_too_small, settle};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Score {
@@ -15,6 +15,7 @@ pub struct Score {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Rating {
     pub sites_over_limit: Reverse<usize>,
+    pub small_orders: Reverse<usize>,
     pub score: Score,
 }
 
@@ -85,7 +86,12 @@ impl<'m> Ledger<'m> {
         }
     }
 
+    pub fn has_small_order(&self, site: usize) -> bool {
+        is_order_too_small(self.totals[site].purchases, &self.model.sites[site])
+    }
+
     pub fn rating(&self) -> Rating {
+        let small_orders = (0..self.totals.len()).filter(|&site| self.has_small_order(site));
         let (mut sites_used, mut cash, mut stuck) = (0usize, 0, 0);
         for (totals, fees) in self.totals.iter().zip(self.model.sites) {
             if totals.units > 0 {
@@ -98,6 +104,7 @@ impl<'m> Ledger<'m> {
         let penalty = self.model.site_penalty * sites_used.max(1) as Cents;
         Rating {
             sites_over_limit: Reverse(sites_used.saturating_sub(self.model.max_sites)),
+            small_orders: Reverse(small_orders.count()),
             score: Score {
                 missing_purchases: Reverse(self.missing_purchases),
                 value: cash - penalty,

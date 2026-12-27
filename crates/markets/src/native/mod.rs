@@ -109,7 +109,7 @@ mod testing {
             key: None,
             wanted: &[],
         };
-        let quotes = market.fetch(&context).await.unwrap();
+        let quotes = market.fetch(&context).await.unwrap().quotes;
         let redline = ask_of(&quotes, REDLINE).unwrap();
         println!(
             "{}: {} Preise, Redline {redline:?}",
@@ -135,7 +135,7 @@ mod tests {
         let plain = "★ Karambit | Doppler (Factory New)";
 
         let added = with_plain_names(phased.to_vec()).unwrap();
-        assert_eq!(testing::ask_of(&added, plain), Some((300, 3)));
+        assert_eq!(testing::ask_of(&added, plain), Some((300, 2)));
         assert_eq!(added.len(), 3);
 
         let given = with_plain_names([&phased[..], &[quote(plain, 290, 9)]].concat()).unwrap();

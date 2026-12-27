@@ -51,7 +51,7 @@ export function PairingScreen({ initialCode, onPaired }: { initialCode: string |
         {pair.isError && (
           <PairingError
             id={errorId}
-            title={rejected ? 'Der Code ist abgelaufen oder schon benutzt.' : errorMessage(pair.error)}
+            title={rejected ? 'Der Code stimmt nicht oder ist abgelaufen.' : errorMessage(pair.error)}
             text={rejected ? 'Lass dir am Computer unter Einstellungen einen neuen zeigen.' : undefined}
           />
         )}

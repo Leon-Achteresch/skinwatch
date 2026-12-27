@@ -12,7 +12,7 @@ use tokio::sync::mpsc::unbounded_channel;
 
 use crate::commands::arg;
 use crate::events::Events;
-use crate::phone::Phone;
+use crate::phone::{Phone, assets};
 use crate::secrets::Keychain;
 
 const DEVICE: &str = if cfg!(target_os = "macos") {
@@ -59,7 +59,7 @@ impl Service {
         let work = Arc::clone(&engine);
         let service = Self::Local {
             running: Mutex::new(Some(async_runtime::spawn(async move { work.run().await }))),
-            phone: Phone::new(app, data_dir.into(), Arc::clone(&engine)),
+            phone: Phone::new(assets(app.clone()), data_dir.into(), Arc::clone(&engine)),
             engine,
         };
         Ok((service, Events::Engine(receiver)))

@@ -1,5 +1,6 @@
 import { ImageOff } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import type { CatalogItem } from '@/bindings/CatalogItem'
 import { cx } from '@/lib/cx'
 import { splitName } from '@/lib/format'
 
@@ -86,7 +87,7 @@ export function ItemImage({ src, className }: { src: string | null; className?: 
   )
 }
 
-export function ItemName({ name, rarityColor }: { name: string; rarityColor?: string | null }) {
+export function ItemName({ item: { name, rarityColor, category } }: { item: CatalogItem }) {
   const { title, subtitle, wear } = splitName(name)
   return (
     <span className="flex min-w-0 flex-col" title={name}>
@@ -95,7 +96,7 @@ export function ItemName({ name, rarityColor }: { name: string; rarityColor?: st
         {rarityColor && (
           <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: rarityColor }} />
         )}
-        <span className="truncate">{subtitle ?? 'CS2'}</span>
+        <span className="truncate">{subtitle ?? category}</span>
         {wear && <span className="font-mono">{wear}</span>}
       </span>
     </span>

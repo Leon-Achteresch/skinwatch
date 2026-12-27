@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { renderWithBackend } from '@/features/settings/testing'
@@ -24,6 +24,12 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(2000)
 })
 
+test('names what a knife without a finish is', async () => {
+  renderWithBackend(<InventoryView {...props} />)
+  expect(await screen.findByRole('button', { name: '★ Butterfly Knife vergleichen' })).toHaveTextContent('Messer, ohne Lackierung')
+  expect(screen.getByRole('button', { name: 'Kilowatt Case vergleichen' })).toHaveTextContent('Behälter')
+})
+
 test('adds selected items and part of a stack to the sell list', async () => {
   const { mock } = renderWithBackend(<InventoryView {...props} />)
   await userEvent.click(await screen.findByRole('checkbox', { name: 'Kilowatt Case auswählen' }))
@@ -35,7 +41,7 @@ test('adds selected items and part of a stack to the sell list', async () => {
   expect(bar).toHaveTextContent('6 ausgewählt')
 
   await userEvent.click(within(bar).getByRole('button', { name: 'In den Verkauf übernehmen' }))
-  expect(await screen.findByText('1 im Verkauf, 1 schon dabei')).toBeInTheDocument()
+  expect(await screen.findByText('5 Items im Verkauf, 1 schon dabei')).toBeInTheDocument()
   expect(screen.queryByRole('region', { name: 'Auswahl' })).not.toBeInTheDocument()
   const sells = (await mock.call('list_entries')).filter((entry) => entry.side === 'sell')
   expect(sells.filter((entry) => entry.item.name === 'Kilowatt Case')).toMatchObject([{ quantity: 5 }])
@@ -66,7 +72,7 @@ test('filters in the table and resets the filter', async () => {
   expect(screen.getAllByRole('row')).toHaveLength(4)
   await userEvent.type(screen.getByRole('searchbox'), 'gibt es nicht')
   await userEvent.click(screen.getByRole('button', { name: 'Filter zurücksetzen' }))
-  expect(screen.getAllByRole('row')).toHaveLength(13)
+  expect(screen.getAllByRole('row')).toHaveLength(15)
 })
 
 test('explains how to open a private inventory', async () => {
@@ -79,7 +85,7 @@ test('keeps the last inventory when Steam limits the refresh', async () => {
   renderWithBackend(<InventoryView {...props} />, { refresh_inventory: failWith('rate_limited') })
   await userEvent.click(await screen.findByRole('button', { name: 'Neu laden' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Steam bremst gerade')
-  expect(screen.getAllByRole('listitem')).toHaveLength(12)
+  expect(screen.getAllByRole('listitem')).toHaveLength(14)
 })
 
 test('shows the way out at once when Steam refuses the load after the login', async () => {
@@ -130,10 +136,13 @@ test('imports pasted inventory text when Steam refuses the first load', async ()
   expect(call).toHaveBeenCalledWith('open_inventory_page', undefined)
   const field = screen.getByRole('textbox', { name: 'Kopierten Text einfügen' })
   expect(field).toHaveFocus()
+  call.mockClear()
   await userEvent.paste('null')
   expect(await screen.findByRole('alert')).toHaveTextContent('Das ist kein Steam-Inventar')
+  expect(field).toHaveValue('null')
+  expect(call.mock.calls.map(([name]) => name)).toEqual(['import_inventory'])
   await userEvent.paste('{"assets":[]}')
-  await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(12))
+  await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(14))
   expect(await screen.findByText('Inventar importiert')).toBeInTheDocument()
 })
 
@@ -162,7 +171,27 @@ test('recovers from a failed first load', async () => {
   expect(await screen.findByText('Steam bremst gerade')).toBeInTheDocument()
   blocked = false
   await userEvent.click(screen.getByRole('button', { name: 'Noch einmal versuchen' }))
-  await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(12))
+  await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(14))
+})
+
+test('names a problem at Steam and offers the way around it', async () => {
+  const fail = () => Promise.reject({ code: 'steam_unavailable', message: 'Steam ist gestört.' })
+  let stored = true
+  renderWithBackend(<InventoryView {...props} />, {
+    get_inventory: async () => (stored ? createMockBackend().call('get_inventory') : fail()),
+    refresh_inventory: fail,
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Neu laden' }))
+  const banner = await screen.findByRole('alert')
+  expect(banner).toHaveTextContent('Steam antwortet nicht. Steam ist gestört. Du siehst den letzten Stand.')
+  expect(within(banner).getByRole('button', { name: 'Selbst importieren' })).toBeEnabled()
+
+  stored = false
+  cleanup()
+  renderWithBackend(<InventoryView {...props} />, { get_inventory: fail })
+  expect(await screen.findByText(/^Steam ist gestört\. Hol dein Inventar kurz selbst oder versuch es/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Im Browser öffnen' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Noch einmal versuchen' })).toBeEnabled()
 })
 
 test('says unknown instead of a zero total', async () => {

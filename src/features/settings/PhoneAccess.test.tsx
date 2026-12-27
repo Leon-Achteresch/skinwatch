@@ -75,7 +75,8 @@ test('hides everything on the phone that only the computer can do', async () => 
       <SteamConnect />
     </>,
   )
-  expect(await screen.findByRole('switch', { name: 'Mitteilungen' })).toBeInTheDocument()
+  expect(await screen.findByRole('radio', { name: '30' })).toBeInTheDocument()
+  expect(screen.queryByText('Mitteilungen')).not.toBeInTheDocument()
   expect(screen.queryByRole('switch', { name: 'Beim Anmelden starten' })).not.toBeInTheDocument()
   expect(screen.queryByRole('switch', { name: 'Handy verbinden' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Mit Steam anmelden' })).not.toBeInTheDocument()

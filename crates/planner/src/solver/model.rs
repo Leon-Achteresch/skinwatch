@@ -16,6 +16,7 @@ pub struct Wallet {
     pub deposit_slope: f64,
     pub deposit_fixed: f64,
     pub smallest_payable: Option<f64>,
+    pub smallest_order: Cents,
     pub undecided_weights: (f64, f64),
 }
 
@@ -26,6 +27,16 @@ pub struct WalletLot {
     pub unit_cents: Cents,
     pub units: u32,
     source: usize,
+}
+
+impl Wallet {
+    pub fn smallest_shortfall(&self) -> f64 {
+        if self.sells {
+            1.0
+        } else {
+            self.smallest_order.max(1) as f64
+        }
+    }
 }
 
 pub struct Demand {
@@ -133,6 +144,7 @@ fn wallet_of(site: usize, fees: &FeeProfile, sells: bool, buys: bool) -> Wallet 
         deposit_slope: 1.0 + share(fees.deposit_bps),
         deposit_fixed: fixed(fees.deposit_fixed_cents) as f64,
         smallest_payable: payable.map(|cents| cents as f64),
+        smallest_order: fixed(fees.purchase_min_cents),
         undecided_weights: (0.0, 0.0),
     }
 }

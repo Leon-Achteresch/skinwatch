@@ -41,7 +41,7 @@ export function FeeEditor({ market }: { market: MarketStatus }) {
   }
 
   const parsed = parseDraft(draft, fees)
-  const changed = JSON.stringify(parsed) !== JSON.stringify({ ...fees, confidence: 'user' })
+  const changed = JSON.stringify(parsed) !== JSON.stringify(parseDraft(toDraft(fees), fees))
   const unconfirmed = fees.confidence === 'unknown' || fees.confidence === 'thirdParty'
   const saved = command.isSuccess && !changed
   const error = command.error ?? openUrl.error
@@ -204,7 +204,7 @@ export function FeeEditor({ market }: { market: MarketStatus }) {
           )}
         </div>
 
-        <footer className="border-line bg-surface sticky bottom-0 z-10 border-t px-4 py-3">
+        <footer className="border-line bg-surface sticky bottom-0 z-10 border-t px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
           {error != null && (
             <p role="alert" className="mb-2 text-red-300">
               {errorMessage(error)}

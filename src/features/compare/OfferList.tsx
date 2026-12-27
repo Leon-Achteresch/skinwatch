@@ -108,7 +108,7 @@ function BestOffer({ offer, mode, onOpen }: OfferProps) {
   )
 }
 
-function OfferRow({ offer, mode, onOpen, bestCents, barShare }: OfferProps & { bestCents: number; barShare?: number }) {
+function OfferRow({ offer, mode, onOpen, bestCents, barShare }: OfferProps & { bestCents: number | undefined; barShare?: number }) {
   return (
     <button
       type="button"
@@ -134,10 +134,12 @@ function OfferRow({ offer, mode, onOpen, bestCents, barShare }: OfferProps & { b
             style={{ width: `calc((100% - 84px) * ${barShare})` }}
           />
         )}
-        <span className="text-soft money text-xs whitespace-nowrap">
-          {formatSignedMoney(offer.totalCents - bestCents)}
-          {barShare === undefined && ' zum besten Angebot'}
-        </span>
+        {bestCents !== undefined && (
+          <span className="text-soft money text-xs whitespace-nowrap">
+            {formatSignedMoney(offer.totalCents - bestCents)}
+            {barShare === undefined && ' zum besten Angebot'}
+          </span>
+        )}
       </span>
       <span className="col-span-2 col-start-2">
         <Warnings warnings={offer.warnings} />
@@ -154,13 +156,14 @@ function headline(offerCount: number, spreadCents: number) {
 
 export function OfferList({ offers, mode, onOpen }: { offers: Offer[]; mode: OfferMode; onOpen: (url: string) => void }) {
   const { best, others, risky, spreadCents } = rankOffers(offers, mode === 'buy' ? 'buy' : 'sell')
-  if (!best) return null
   return (
     <div>
-      <h3 className="text-[15px] font-semibold tracking-tight">{headline(others.length + 1, spreadCents)}</h3>
+      <h3 className="text-[15px] font-semibold tracking-tight">
+        {best ? headline(others.length + 1, spreadCents) : 'Gerade kein verlässliches Angebot'}
+      </h3>
       <p className="text-soft mt-0.5 mb-3">Alle Beträge nach Gebühren.</p>
-      <BestOffer offer={best} mode={mode} onOpen={onOpen} />
-      {others.length > 0 && (
+      {best && <BestOffer offer={best} mode={mode} onOpen={onOpen} />}
+      {best && others.length > 0 && (
         <>
           <p className="label-mono mt-4 mb-1 px-2">{TEXTS[mode].scale}</p>
           <ol aria-label="Weitere Angebote" className="divide-line divide-y">
@@ -181,11 +184,11 @@ export function OfferList({ offers, mode, onOpen }: { offers: Offer[]; mode: Off
       {risky.length > 0 && (
         <>
           <h4 className="mt-4 px-2 font-semibold">Mit Vorsicht</h4>
-          <p className="text-soft mb-1 px-2">Zählt oben nicht mit, der Hinweis sagt warum.</p>
+          <p className="text-soft mb-1 px-2">{best ? 'Zählt oben nicht mit, der Hinweis sagt warum.' : 'Der Hinweis sagt jeweils warum.'}</p>
           <ol aria-label="Angebote mit Vorsicht" className="divide-line divide-y">
             {risky.map((offer) => (
               <li key={offerKey(offer)}>
-                <OfferRow offer={offer} mode={mode} onOpen={onOpen} bestCents={best.totalCents} />
+                <OfferRow offer={offer} mode={mode} onOpen={onOpen} bestCents={best?.totalCents} />
               </li>
             ))}
           </ol>

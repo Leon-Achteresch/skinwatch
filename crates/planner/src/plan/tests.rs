@@ -423,6 +423,7 @@ fn any_fees() -> impl Strategy<Value = FeeProfile> {
         prop::bool::weighted(0.8),
         prop::bool::weighted(0.8),
         select(vec![Confidence::Official, Confidence::Unknown]),
+        select(vec![None, None, Some(1_000)]),
     )
         .prop_map(
             |(
@@ -431,6 +432,7 @@ fn any_fees() -> impl Strategy<Value = FeeProfile> {
                 reusable,
                 possible,
                 confidence,
+                instant_sell_bps,
             )| {
                 FeeProfile {
                     sell_bps: sell,
@@ -442,6 +444,7 @@ fn any_fees() -> impl Strategy<Value = FeeProfile> {
                     balance_reusable: reusable,
                     payout_possible: possible,
                     confidence,
+                    instant_sell_bps,
                     ..free_market()
                 }
             },
@@ -611,10 +614,109 @@ fn purchases_below_the_minimum_of_a_site_are_not_planned() {
     let enough = case(13, vec![many("skinport", 40, 100)]);
     assert_eq!(steps(&enough), [(1, "skinport", 13)]);
     assert!(enough.steps[0].offer.warnings.is_empty() && enough.proven_optimal);
-    let rest = case(20, vec![many("other", 39, 19), many("skinport", 50, 100)]);
-    assert_eq!(steps(&rest), [(1, "other", 19)]);
-    assert_eq!(reasons(&rest), [(1, UnplacedReason::NotEnoughSupply)]);
-    assert!(!rest.proven_optimal);
+    let split = case(20, vec![many("other", 39, 19), many("skinport", 50, 100)]);
+    assert_eq!(steps(&split), [(1, "other", 10), (1, "skinport", 10)]);
+    assert!(split.proven_optimal);
+}
+
+#[test]
+fn the_minimum_order_counts_everything_bought_on_the_site() {
+    let skinport = FeeProfile {
+        purchase_min_cents: 500,
+        balance_reusable: false,
+        ..free_market()
+    };
+    let markets = [market("other", free_market()), market("skinport", skinport)];
+    let bought = |skins: i64| {
+        let wanted: Vec<PlanEntry> = (1..=skins)
+            .map(|id| entry(id, Side::Buy, asks(&[("other", 290), ("skinport", 200)])))
+            .collect();
+        plan(&wanted, &ANY, &markets, NOW)
+    };
+    let three = bought(3);
+    assert_eq!((three.net_cents, three.proven_optimal), (-600, true));
+    assert!(
+        three
+            .steps
+            .iter()
+            .all(|step| { step.offer.market_id == "skinport" && step.offer.warnings.is_empty() })
+    );
+    let two = bought(2);
+    assert_eq!((two.net_cents, two.proven_optimal), (-580, true));
+    assert!(two.steps.iter().all(|step| step.offer.market_id == "other"));
+}
+
+fn dmarket() -> MarketTerms {
+    market(
+        "dmarket",
+        FeeProfile {
+            sell_bps: 200,
+            instant_sell_bps: Some(1_000),
+            payout_fixed_cents: 94,
+            payout_min_cents: 470,
+            ..free_market()
+        },
+    )
+}
+
+#[test]
+fn a_hundred_cases_pay_the_payout_fee_once() {
+    let cases = |target_cents| PlanEntry {
+        quantity: 100,
+        target_cents,
+        ..entry(1, Side::Sell, asks(&[("dmarket", 47)]))
+    };
+    for target in [None, Some(40), Some(44)] {
+        let result = plan(&[cases(target)], &ANY, &[dmarket()], NOW);
+        assert_eq!(
+            (steps(&result), result.net_cents),
+            (vec![(1, "dmarket", 100)], 4_406)
+        );
+        assert_eq!(result.steps[0].offer.total_cents, 44);
+    }
+    let result = plan(&[cases(Some(45))], &ANY, &[dmarket()], NOW);
+    assert_eq!(reasons(&result), [(1, UnplacedReason::TargetNotReached)]);
+}
+
+#[test]
+fn an_instant_sale_is_never_planned_at_the_listing_fee() {
+    let sold = entry(
+        1,
+        Side::Sell,
+        vec![quote("dmarket", 1_935, Some((1_909, 5)))],
+    );
+    let sold = PlanEntry {
+        prices: ItemPrices {
+            skinport_sales: vec![sales(7, 1_700, 9)],
+            ..sold.prices
+        },
+        ..sold
+    };
+    let result = plan(&[sold], &ANY, &[dmarket()], NOW);
+    assert!(result.steps[0].offer.instant);
+    assert_eq!((result.proceeds_cents, result.net_cents), (1_718, 1_624));
+}
+
+#[test]
+fn an_unknown_count_is_one_unit() {
+    let mut unknown = quote("a", 1_000, Some((950, 1)));
+    (unknown.quote.ask_count, unknown.quote.bid_count) = (None, None);
+    let markets = [market("a", free_market())];
+    let instant = PlanOptions {
+        instant_only: true,
+        ..ANY
+    };
+    for (side, options) in [(Side::Buy, &ANY), (Side::Sell, &instant)] {
+        let three = PlanEntry {
+            quantity: 3,
+            ..entry(1, side, vec![unknown.clone()])
+        };
+        let result = plan(&[three], options, &markets, NOW);
+        assert_eq!(steps(&result), [(1, "a", 1)]);
+        assert_eq!(reasons(&result), [(1, UnplacedReason::NotEnoughSupply)]);
+    }
+    let result = crate::compare(&prices("A", vec![unknown]), Vec::new(), &markets, 3, NOW);
+    assert_eq!(result.sell[0].price_cents, 999);
 }
 
 #[test]
@@ -687,7 +789,12 @@ proptest! {
     ) {
         markets[0].fees.purchase_min_cents = minimum;
         markets[0].trade_value = trade_value;
+        let planned = plan(&entries, &options, &markets, NOW);
+        let mut really_paid = vec![(0, 0); markets.len()];
         for entry in &entries {
+            let mut without_bids = entry.prices.clone();
+            without_bids.quotes.iter_mut().for_each(|priced| priced.quote.bid_cents = None);
+            let without_bids = crate::compare(&without_bids, Vec::new(), &markets, 1, NOW);
             let result = crate::compare(&entry.prices, Vec::new(), &markets, 1, NOW);
             let is_risky = |offer: &Offer| offer.warnings.iter().any(|warning| {
                 matches!(warning, PriceWarning::PriceOutlier | PriceWarning::Stale | PriceWarning::TradeValue)
@@ -696,13 +803,19 @@ proptest! {
             let honest_bids = || result.sell_now.iter().filter(|offer| !offer.warnings.contains(&PriceWarning::PriceOutlier));
             let lowest_ask = result.buy.iter().filter(|offer| !is_risky(offer)).map(|offer| offer.price_cents).min();
             for offer in &result.sell {
-                let own_bid = honest_bids().find(|bid| bid.market_id == offer.market_id).map(|bid| bid.price_cents);
+                let has_own_rate = |bid: &&Offer| {
+                    let market = markets.iter().find(|market| market.id == bid.market_id);
+                    market.is_some_and(|market| market.fees.instant_sell_bps.is_some())
+                };
+                let own_bid = honest_bids()
+                    .find(|bid| bid.market_id == offer.market_id && !has_own_rate(bid))
+                    .map(|bid| bid.price_cents);
                 prop_assert!(own_bid.is_none_or(|bid| offer.price_cents >= bid));
                 if offer.warnings.contains(&PriceWarning::AskingPriceOnly) && own_bid != Some(offer.price_cents) {
                     prop_assert!(lowest_ask.is_none_or(|lowest| offer.price_cents <= lowest));
                 }
             }
-            for step in plan(&entries, &options, &markets, NOW).steps.iter().filter(|step| step.entry_id == entry.id) {
+            for step in planned.steps.iter().filter(|step| step.entry_id == entry.id) {
                 let shown = match (step.side, step.offer.instant) {
                     (Side::Sell, true) => &result.sell_now,
                     (Side::Sell, false) => &result.sell,
@@ -710,10 +823,24 @@ proptest! {
                 };
                 let shown = shown.iter().find(|offer| offer.market_id == step.offer.market_id).unwrap();
                 prop_assert!(!is_risky(shown) && step.offer.price_cents <= shown.price_cents);
-                let least = if step.side == Side::Buy && shown.market_id == "0" { minimum } else { 0 };
-                prop_assert!(step.offer.price_cents * Cents::from(step.quantity) >= least);
+                let site = markets.iter().position(|market| market.id == shown.market_id).unwrap();
+                let (sold, bought) = &mut really_paid[site];
+                let units = Cents::from(step.quantity);
+                if step.side == Side::Buy {
+                    *bought += step.offer.price_cents * units;
+                    continue;
+                }
+                let listing = without_bids.sell.iter().find(|offer| offer.market_id == shown.market_id);
+                let needs_bid = listing.is_none_or(|listing| step.offer.price_cents > listing.price_cents);
+                let is_instant = step.offer.instant || needs_bid;
+                *sold += sale_credit(step.offer.price_cents, is_instant, &markets[site].fees) * units;
             }
         }
+        let paid = really_paid.iter().zip(&markets).map(|((sold, bought), market)| {
+            settle(*sold, *bought, &market.fees)
+        });
+        prop_assert!(planned.net_cents <= paid.map(|paid| paid.payout - paid.deposit).sum::<Cents>());
+        prop_assert!(really_paid[0].1 == 0 || really_paid[0].1 >= minimum);
     }
 
     #[test]

@@ -303,13 +303,13 @@ fn a_ruby_is_measured_only_by_ruby_prices() {
     for id in ["a", "b", "c"] {
         assert_eq!(seen(&result.buy, id).1, []);
     }
-    assert_eq!(best_offer(Side::Buy, &result).unwrap().market_id, "a");
-    assert_eq!(best_offer(Side::Sell, &result).unwrap().market_id, "b");
+    assert_eq!(best_offer(Side::Buy, &result, 1).unwrap().market_id, "a");
+    assert_eq!(best_offer(Side::Sell, &result, 1).unwrap().market_id, "b");
     let only_plain = prices(RUBY, item.quotes[3..].to_vec());
     let result = compared(&only_plain, &markets);
     assert_eq!((result.sell.len(), result.buy.len()), (2, 2));
-    assert!(best_offer(Side::Sell, &result).is_none());
-    assert!(best_offer(Side::Buy, &result).is_none());
+    assert!(best_offer(Side::Sell, &result, 1).is_none());
+    assert!(best_offer(Side::Buy, &result, 1).is_none());
 }
 
 #[test]
@@ -324,7 +324,7 @@ fn a_bid_for_any_phase_needs_an_exact_reference() {
                 .warnings
                 .contains(&PriceWarning::AnyPhase)
         );
-        is_usable(Side::Sell, PHASE, &result.sell_now[0])
+        is_usable(PHASE, &result.sell_now[0])
     };
     assert!(is_usable_at(60_000, 3));
     assert!(!is_usable_at(59_999, 3));
@@ -422,6 +422,45 @@ fn a_listing_is_worth_at_least_the_buy_order_on_the_same_site() {
 }
 
 #[test]
+fn old_asks_only_count_when_there_are_no_fresh_ones() {
+    let stale = |id, ask| {
+        let mut quote = quote(id, ask, None);
+        quote.quote.fetched_at = 0;
+        quote
+    };
+    let item = prices("AK", vec![stale("a", 1_000), quote("b", 1_600, None)]);
+    let result = compared(&item, &abc());
+    assert_eq!(seen(&result.buy, "b").1, []);
+    assert_eq!(seen(&result.sell, "b").0, 1_599);
+    assert_eq!(best_offer(Side::Buy, &result, 1).unwrap().market_id, "b");
+    let item = prices("AK", vec![stale("a", 1_000), stale("b", 1_600)]);
+    let result = compared(&item, &abc());
+    assert!(
+        seen(&result.buy, "b")
+            .1
+            .contains(&PriceWarning::PriceOutlier)
+    );
+    assert_eq!(seen(&result.sell, "b").0, 1_000);
+}
+
+#[test]
+fn fixed_fees_are_shared_by_all_units() {
+    let fees = FeeProfile {
+        payout_fixed_cents: 94,
+        deposit_fixed_cents: 30,
+        ..free_market()
+    };
+    let markets = [market("a", fees)];
+    let item = prices("Case", vec![quote("a", 47, Some((40, 4)))]);
+    let totals = |quantity| {
+        let result = compare(&item, Vec::new(), &markets, quantity, NOW);
+        [&result.sell, &result.sell_now, &result.buy].map(|offers| offers[0].total_cents)
+    };
+    assert_eq!(totals(1), [0, 0, 77]);
+    assert_eq!(totals(100), [45, 16, 50]);
+}
+
+#[test]
 fn an_instant_sale_can_have_its_own_fee() {
     let fees = FeeProfile {
         sell_bps: 200,
@@ -432,6 +471,21 @@ fn an_instant_sale_can_have_its_own_fee() {
     let result = compared(&item, &[market("a", fees)]);
     assert_eq!(result.sell[0].total_cents, 980);
     assert_eq!(result.sell_now[0].total_cents, 900);
+    let item = ItemPrices {
+        skinport_sales: vec![sales(7, 900, 9)],
+        ..item
+    };
+    let result = compared(
+        &item,
+        &[market(
+            "a",
+            FeeProfile {
+                instant_sell_bps: Some(1_000),
+                ..free_market()
+            },
+        )],
+    );
+    assert_eq!(result.sell[0].price_cents, 900);
 }
 
 #[test]
@@ -474,9 +528,9 @@ fn amounts_below_the_minimum_of_a_site_are_marked_and_come_last() {
         (ids(&result.buy), ids(&result.sell)),
         (vec!["b", "a"], vec!["b", "a"])
     );
-    assert_eq!(best_offer(Side::Buy, &result).unwrap().market_id, "b");
+    assert_eq!(best_offer(Side::Buy, &result, 1).unwrap().market_id, "b");
     let enough = compare(&case(50), Vec::new(), &markets, 10, NOW);
-    assert_eq!(best_offer(Side::Buy, &enough).unwrap().market_id, "a");
+    assert_eq!(best_offer(Side::Buy, &enough, 1).unwrap().market_id, "a");
     let markets = [market(
         "a",
         FeeProfile {
@@ -491,5 +545,30 @@ fn amounts_below_the_minimum_of_a_site_are_marked_and_come_last() {
             .warnings
             .contains(&PriceWarning::BelowMinimum)
     );
-    assert!(best_offer(Side::Sell, &result).is_none());
+    assert!(best_offer(Side::Sell, &result, 1).is_none());
+}
+
+#[test]
+fn a_buy_order_for_all_units_can_be_the_best_sale() {
+    let instant_fee = FeeProfile {
+        instant_sell_bps: Some(1_000),
+        ..free_market()
+    };
+    let markets = [market("a", free_market()), market("bids", instant_fee)];
+    let best = |bid, units, quantity| {
+        let item = prices(
+            "AK",
+            vec![
+                quote("a", 1_000, None),
+                quote("bids", None, Some((bid, units))),
+            ],
+        );
+        let result = compare(&item, Vec::new(), &markets, quantity, NOW);
+        let offer = best_offer(Side::Sell, &result, quantity).unwrap();
+        (offer.market_id.clone(), offer.instant, offer.total_cents)
+    };
+    assert_eq!(best(1_200, 3, 3), ("bids".into(), true, 1_080));
+    assert_eq!(best(1_200, 2, 3), ("a".into(), false, 999));
+    assert_eq!(best(1_100, 3, 3), ("a".into(), false, 999));
+    assert_eq!(best(9_000, 3, 3), ("a".into(), false, 999));
 }

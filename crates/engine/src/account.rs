@@ -26,7 +26,7 @@ impl From<SteamError> for EngineError {
             SteamError::LoginCancelled => "login_cancelled",
             SteamError::LoginTimeout => "login_timeout",
             SteamError::LoginRejected => "login_rejected",
-            SteamError::Listener | SteamError::Http(_) => "offline",
+            SteamError::Listener | SteamError::Http(_) => "steam_unavailable",
         };
         Self::new(code, error.to_string())
     }
@@ -138,7 +138,7 @@ impl Engine {
                     .then(|| view.compare(&owned.name, owned.quantity, now));
                 let best = comparison
                     .as_ref()
-                    .and_then(|comparison| best_offer(Side::Sell, comparison));
+                    .and_then(|comparison| best_offer(Side::Sell, comparison, owned.quantity));
                 let mut item = view.item(&owned.name);
                 item.image_url = item.image_url.or_else(|| owned.image_url.clone());
                 InventoryItem {

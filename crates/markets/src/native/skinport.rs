@@ -10,7 +10,7 @@ use skinwatch_core::types::{
 };
 
 use super::{Row, ask, slug, valid, with_plain_names};
-use crate::{FetchContext, Market, MarketError, MarketQuote, market_info, unknown_fees};
+use crate::{FetchContext, Fetched, Market, MarketError, MarketQuote, market_info, unknown_fees};
 
 const ITEMS_URL: &str = "https://api.skinport.com/v1/items?app_id=730&currency=EUR";
 const SALES_URL: &str = "https://api.skinport.com/v1/sales/history?app_id=730&currency=EUR";
@@ -144,8 +144,9 @@ impl Market for Skinport {
         format!("https://skinport.com/item/{}{version}", slug(&plain))
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        parse(&context.http.get(ITEMS_URL, &[]).await?.body, context.rates)
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        let response = context.http.get(ITEMS_URL, &[]).await?;
+        parse(&response.body, context.rates).map(Fetched::from)
     }
 }
 
@@ -178,7 +179,7 @@ mod tests {
         );
         assert_eq!(
             ask_of(&quotes, "★ Karambit | Doppler (Factory New)"),
-            Some((102_500, 51))
+            Some((102_500, 9))
         );
         assert_eq!(
             ask_of(&quotes, "★ Karambit | Doppler Black Pearl (Factory New)"),

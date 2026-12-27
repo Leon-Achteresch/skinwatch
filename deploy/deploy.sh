@@ -34,7 +34,7 @@ host=$(on_server bash -s -- "$domain" <deploy/prepare.sh)
 
 echo "2/4 Baue Skinwatch auf dem Server. Das dauert beim ersten Mal 5 bis 20 Minuten …"
 COPYFILE_DISABLE=1 tar -cz --no-xattrs --exclude .DS_Store -f - Cargo.toml Cargo.lock crates \
-  package.json bun.lock index.html tsconfig.json vite.config.ts public src deploy/Dockerfile |
+  package.json bun.lock index.html tsconfig.json vite.config.ts public src deploy/Dockerfile deploy/backup.sh |
   on_server docker build --quiet --pull -t skinwatch -f deploy/Dockerfile - >/dev/null
 
 echo "3/4 Starte Skinwatch …"
@@ -47,6 +47,7 @@ on_server $compose up -d --force-recreate --remove-orphans ||
 echo "4/4 Warte auf https://$host …"
 for _ in {1..40}; do
   if answer=$(curl -fsS -o /dev/null --max-time 10 "https://$host/" 2>&1); then
+    on_server docker image prune --force --filter label=app=skinwatch >/dev/null
     echo
     echo "Fertig. Dein Kopplungslink (gilt 5 Minuten und nur einmal):"
     on_server $compose exec -T server skinwatch-server pair

@@ -13,8 +13,7 @@ const REDLINE = 'AK-47 | Redline (Field-Tested)'
 const STATTRAK = 'StatTrak™ AK-47 | Redline (Field-Tested)'
 const item = (name: string) => ({ name, imageUrl: null, category: null, rarityColor: null })
 
-function show(failSearch: () => boolean = () => false) {
-  const mock = createMockBackend()
+function show(failSearch: () => boolean = () => false, mock = createMockBackend()) {
   const calls = vi.fn()
   const backend: Backend = {
     on: mock.on,
@@ -88,6 +87,19 @@ describe('SearchPalette', () => {
     expect(input).toHaveValue('')
     expect(input).toHaveFocus()
     expect(calls).not.toHaveBeenCalledWith('search_items', { query: 'a', limit: 30 })
+  })
+
+  it('waits for the skin list on the first start and then finds the skin by itself', async () => {
+    let loaded = false
+    const mock = createMockBackend()
+    const { call } = mock
+    mock.call = async (command, ...args) => (command === 'search_items' && !loaded ? ([] as never) : call(command, ...args))
+    show(undefined, mock)
+    await userEvent.type(screen.getByRole('combobox'), 'redline')
+    expect(await screen.findByText('Die Skin-Liste lädt noch')).toBeInTheDocument()
+    expect(screen.queryByText('Kein Skin gefunden')).not.toBeInTheDocument()
+    loaded = true
+    expect(await screen.findAllByRole('option', {}, { timeout: 4_000 })).not.toHaveLength(0)
   })
 
   it('recovers when the catalogue was not loaded yet', async () => {

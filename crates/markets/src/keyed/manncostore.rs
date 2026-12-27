@@ -9,7 +9,7 @@ use skinwatch_core::types::{Confidence, FeeProfile, MarketInfo, MarketKind};
 use tokio::sync::Mutex;
 
 use super::{asks, finish, key, keyed_info, rows};
-use crate::{FetchContext, Market, MarketError, MarketQuote, unknown_fees};
+use crate::{FetchContext, Fetched, Market, MarketError, MarketQuote, unknown_fees};
 
 const API: &str = "https://api.mannco.store";
 
@@ -62,8 +62,12 @@ impl Market for ManncoStore {
         Duration::from_secs(330)
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        self.load(API, context).await
+    fn merges_phases(&self) -> bool {
+        true
+    }
+
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        self.load(API, context).await.map(Fetched::from)
     }
 }
 

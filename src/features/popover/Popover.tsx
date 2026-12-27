@@ -53,7 +53,7 @@ function OfferRow({ entry, plan, planPending, options }: {
     <li className="px-3.5 py-1">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <ItemName name={entry.item.name} rarityColor={entry.item.rarityColor} />
+          <ItemName item={entry.item} />
         </div>
         {offers[0] ? (
           <span className="flex shrink-0 flex-col items-end">

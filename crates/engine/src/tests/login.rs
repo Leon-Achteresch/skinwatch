@@ -171,6 +171,22 @@ async fn an_answer_that_steam_does_not_confirm_is_refused() {
 }
 
 #[tokio::test]
+async fn trouble_at_steam_is_not_reported_as_being_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = MockServer::start().await;
+    let failing = Mock::given(wiremock::matchers::any());
+    let failing = failing.respond_with(ResponseTemplate::new(503));
+    failing.mount(&steam).await;
+    let app = open_with(dir.path(), &steam);
+    let (id, return_to) = app.begin().await;
+    let query = answer(&return_to, "id_res");
+    assert_eq!(app.finish(&query).await, Err("steam_unavailable"));
+    assert_eq!(app.wait(&id).await, Err("steam_unavailable"));
+    let profile = app.engine.steam_set_profile(STEAM_ID).await;
+    assert_eq!(profile.unwrap_err().code, "steam_unavailable");
+}
+
+#[tokio::test]
 async fn a_newer_login_or_a_cancel_ends_the_older_one() {
     let dir = tempfile::tempdir().unwrap();
     let steam = steam(true, Duration::from_secs(5), 1).await;

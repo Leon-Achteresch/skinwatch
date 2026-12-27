@@ -6,7 +6,7 @@ use skinwatch_core::types::MarketKind::{PeerToPeer, Shop, TradeBot};
 use skinwatch_core::types::{Confidence, FeeProfile, MarketAccess, MarketInfo, MarketKind};
 
 use crate::{
-    FetchContext, Market, MarketError, MarketQuote, SharedMarket, encode, market_info, unknown_fees,
+    FetchContext, Fetched, Market, MarketError, SharedMarket, encode, market_info, unknown_fees,
 };
 
 #[derive(Clone, Copy)]
@@ -297,7 +297,7 @@ impl Market for Link {
         )
     }
 
-    async fn fetch(&self, _context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
+    async fn fetch(&self, _context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
         Err(MarketError::LinkOnly)
     }
 }

@@ -218,7 +218,7 @@ async fn one_key_opens_all_markets_that_share_it_and_never_leaks() {
     assert_eq!(first.calls()[0].key.as_deref(), Some(KEY));
     assert_eq!(
         app.market("first").await.error.as_deref(),
-        Some("Keine Verbindung: Anfrage mit … fehlgeschlagen")
+        Some("Keine Verbindung: Anfrage mit … fehlgeschlagen, neuer Versuch in 5 Min.")
     );
     let refused = app.market("second").await;
     assert!(refused.has_key);
@@ -262,6 +262,10 @@ async fn a_new_key_ends_the_long_pause_after_a_refused_one() {
         .set_market_key("keyed", Some("neu".into()))
         .await
         .unwrap();
+    let waiting = app.market("keyed").await;
+    assert_eq!(waiting.health, MarketHealth::Failed);
+    let error = waiting.error.unwrap();
+    assert!(error.starts_with("Neuer Schlüssel noch nicht geprüft, neuer Versuch"));
     app.settle().await;
     assert_eq!(market.calls().len(), calls + 1);
     assert_eq!(app.health("keyed").await, MarketHealth::Ok);

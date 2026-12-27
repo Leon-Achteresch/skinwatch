@@ -19,6 +19,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::UnixListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{broadcast, mpsc};
+use tokio::task::JoinHandle;
 use url::Url;
 
 const USAGE: &str = "\
@@ -160,20 +161,39 @@ async fn run(options: Options) -> Result<(), Failure> {
             "Achtung: Ohne https in --public-url ist die Verbindung unverschlüsselt. Nur im Heimnetz nutzen."
         );
     }
-    let running = {
+    let mut running = {
         let engine = Arc::clone(&engine);
         tokio::spawn(async move { engine.run().await })
     };
-    tokio::select! {
-        _ = interrupted.recv() => {}
-        _ = terminated.recv() => {}
-        () = answer_link_requests(&links, &server) => {}
-    }
+    let stop = async {
+        tokio::select! {
+            _ = interrupted.recv() => {}
+            _ = terminated.recv() => {}
+            () = answer_link_requests(&links, &server) => {}
+        }
+    };
+    let ended = until_stopped(&mut running, stop).await;
     server.stop().await;
     engine.shutdown();
-    let _ = tokio::time::timeout(ENGINE_GRACE, running).await;
+    if ended.is_ok() {
+        let _ = tokio::time::timeout(ENGINE_GRACE, running).await;
+    }
     let _ = fs::remove_file(socket);
-    Ok(())
+    ended
+}
+
+async fn until_stopped(
+    engine: &mut JoinHandle<()>,
+    stop: impl Future<Output = ()>,
+) -> Result<(), Failure> {
+    tokio::select! {
+        () = stop => Ok(()),
+        ended = engine => Err(match ended {
+            Ok(()) => "Fehler: Der Preisdienst hat sich von selbst beendet.",
+            Err(_) => "Fehler: Der Preisdienst ist abgestürzt.",
+        }
+        .into()),
+    }
 }
 
 fn open_socket(path: &Path) -> Result<UnixListener, Failure> {
@@ -454,6 +474,18 @@ mod tests {
         for path in ["link.txt", "../geheim.txt", "assets", ""] {
             assert!(assets(path).is_none());
         }
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_ends_or_crashes_ends_the_server_with_an_error() {
+        let mut crashed = tokio::spawn(async { panic!("kaputt") });
+        let error = until_stopped(&mut crashed, std::future::pending()).await;
+        assert!(error.unwrap_err().to_string().contains("abgestürzt"));
+        let mut ended = tokio::spawn(async {});
+        let error = until_stopped(&mut ended, std::future::pending()).await;
+        assert!(error.unwrap_err().to_string().contains("beendet"));
+        let mut running = tokio::spawn(std::future::pending());
+        assert!(until_stopped(&mut running, async {}).await.is_ok());
     }
 
     #[tokio::test(flavor = "multi_thread")]

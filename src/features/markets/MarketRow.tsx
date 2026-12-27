@@ -24,10 +24,11 @@ export function useMarketToggle(market: MarketStatus) {
 }
 
 export function statusDetail(market: MarketStatus): string | null {
+  if (market.health === 'stale' && market.error) return market.error
   if (market.health === 'failed') return market.error ?? 'Grund unbekannt'
   if (['disabled', 'linkOnly', 'missingKey'].includes(market.health)) return null
   if (market.updatedAt === null) return 'Noch keine Preise'
-  return `${formatCount(market.itemCount)} Skins, ${formatAgo(market.updatedAt).replace(/Minuten?/, 'Min.')}`
+  return `${formatCount(market.itemCount)} ${market.itemCount === 1 ? 'Skin' : 'Skins'}, ${formatAgo(market.updatedAt).replace(/Minuten?/, 'Min.')}`
 }
 
 export function MarketRow({ market, onOpen }: { market: MarketStatus; onOpen: () => void }) {

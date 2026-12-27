@@ -11,6 +11,7 @@ import { usePlatform } from '@/lib/platform'
 import { useAppState, useCommand } from '@/lib/queries'
 import { version } from '../../../package.json'
 import { PhoneAccess } from './PhoneAccess'
+import { NotificationsRow } from './NotificationsRow'
 import { RefreshInterval } from './RefreshInterval'
 import { Row } from './Row'
 import { ServerConnection } from './ServerConnection'
@@ -79,9 +80,7 @@ function EngineSettings({ state }: { state: AppState }) {
         <Row label="Preise laden" hint="Abstand in Minuten">
           <RefreshInterval minutes={settings.refreshMinutes} onChange={(refreshMinutes) => save({ refreshMinutes })} />
         </Row>
-        <Row label="Mitteilungen" hint="Wenn ein Zielpreis erreicht ist">
-          <Toggle label="Mitteilungen" checked={settings.notifications} onChange={(notifications) => save({ notifications })} />
-        </Row>
+        <NotificationsRow checked={settings.notifications} onChange={(notifications) => save({ notifications })} />
         {desktop && (
           <Row label="Beim Anmelden starten" hint="Läuft dann im Hintergrund mit">
             <Toggle label="Beim Anmelden starten" checked={settings.autostart} onChange={(autostart) => save({ autostart })} />

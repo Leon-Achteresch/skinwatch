@@ -1,11 +1,14 @@
 mod commands;
+mod faults;
 mod login;
 mod prices;
+mod soak;
 mod storage;
 mod watching;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,8 +20,8 @@ use skinwatch_core::types::{
     Side, UnixMs, WatchEntry,
 };
 use skinwatch_markets::{
-    Coverage, FetchContext, Market, MarketError, MarketQuote, SharedMarket, Trigger, market_info,
-    unknown_fees,
+    Coverage, FetchContext, Fetched, Market, MarketError, MarketQuote, SharedMarket, Trigger,
+    market_info, unknown_fees,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::Instant;
@@ -31,7 +34,7 @@ const START: UnixMs = 1_798_400_000_000;
 const REDLINE: &str = "AK-47 | Redline (Field-Tested)";
 const ASIIMOV: &str = "AWP | Asiimov (Field-Tested)";
 
-type Answer = Result<Vec<MarketQuote>, MarketError>;
+type Answer = Result<Fetched, MarketError>;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Call {
@@ -48,6 +51,7 @@ struct Fake {
     key_id: String,
     interval: Duration,
     delay: Duration,
+    merges_phases: bool,
     answers: Mutex<VecDeque<Answer>>,
     default: Mutex<Vec<MarketQuote>>,
     panics: bool,
@@ -71,6 +75,7 @@ fn fake(id: &str, prices: &[(&str, i64)]) -> Fake {
         key_id: id.into(),
         interval: Duration::from_secs(300),
         delay: Duration::ZERO,
+        merges_phases: false,
         answers: Mutex::default(),
         default: Mutex::new(asks(prices)),
         panics: false,
@@ -138,6 +143,10 @@ impl Market for Fake {
         self.key_id.clone()
     }
 
+    fn merges_phases(&self) -> bool {
+        self.merges_phases
+    }
+
     async fn fetch(&self, context: &FetchContext<'_>) -> Answer {
         let started = *self
             .started
@@ -158,11 +167,7 @@ impl Market for Fake {
         if self.coverage != Coverage::Everything {
             quotes.retain(|quote| context.wanted.contains(&quote.name));
         }
-        if quotes.is_empty() {
-            Err(MarketError::Empty)
-        } else {
-            Ok(quotes)
-        }
+        Ok(quotes.into())
     }
 }
 
@@ -187,6 +192,7 @@ impl Secrets for Vault {
 
 struct App {
     engine: Arc<Engine>,
+    clock_error: Arc<AtomicI64>,
     events: UnboundedReceiver<EngineEvent>,
 }
 
@@ -205,7 +211,12 @@ fn config(dir: &Path, markets: &[&Arc<Fake>]) -> EngineConfig {
 fn open_at(config: EngineConfig, vault: Arc<Vault>, start: UnixMs) -> Result<App, EngineError> {
     let (sender, events) = unbounded_channel();
     let opened = Instant::now();
-    let clock = Box::new(move || start + i64::try_from(opened.elapsed().as_millis()).unwrap());
+    let clock_error = Arc::new(AtomicI64::new(0));
+    let error = clock_error.clone();
+    let clock = Box::new(move || {
+        let elapsed = i64::try_from(opened.elapsed().as_millis()).unwrap();
+        start + elapsed + error.load(Ordering::Relaxed)
+    });
     let engine = Engine::open_with_clock(config, vault, sender, clock)?;
     {
         let mut state = engine.state();
@@ -217,10 +228,14 @@ fn open_at(config: EngineConfig, vault: Arc<Vault>, start: UnixMs) -> Result<App
             fetched_at: start,
             rates: Arc::new(rates),
         });
-        state.rates_schedule = Schedule::success(start, DAY);
-        state.catalog_schedule = Schedule::success(start, DAY);
+        state.rates_schedule = Schedule::success(start, 400 * DAY);
+        state.catalog_schedule = Schedule::success(start, 400 * DAY);
     }
-    Ok(App { engine, events })
+    Ok(App {
+        engine,
+        clock_error,
+        events,
+    })
 }
 
 fn open(dir: &Path, markets: &[&Arc<Fake>]) -> App {

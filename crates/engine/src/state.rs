@@ -1,15 +1,16 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use skinwatch_core::names::{PHASES, split_phase, with_phase};
+use skinwatch_core::names::market_hash_name;
 use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{
     AppState, CatalogItem, Cents, Comparison, FeeProfile, MarketAccess, MarketHealth, MarketInfo,
     MarketLink, MarketStatus, Offer, Plan, PlanOptions, Quote, SalesWindow, Settings, Side,
     SteamAccount, UnixMs, WatchEntry,
 };
-use skinwatch_markets::{Coverage, MarketQuote, SharedMarket, Trigger};
+use skinwatch_markets::{Coverage, Fetched, MarketQuote, SharedMarket, Trigger};
 pub use skinwatch_planner::best_offer;
 use skinwatch_planner::{ItemPrices, MarketTerms, PlanEntry, PricedQuote};
 use skinwatch_steam::catalog::Catalog;
@@ -19,6 +20,12 @@ use crate::schedule::{DAY, Failure, HOUR, MINUTE, Schedule};
 
 const ITEM_PAUSE: i64 = 3_000;
 const PAUSE_AFTER_ITEM_ERROR: i64 = 5 * MINUTE;
+const SALES_LIFETIME: i64 = 3 * DAY;
+const OUTAGE_REMEMBERED: i64 = DAY;
+
+fn is_current(at: UnixMs, now: UnixMs, max_age: i64) -> bool {
+    (-MINUTE..=max_age).contains(&(now - at))
+}
 
 pub type Sales = HashMap<String, Vec<SalesWindow>>;
 pub type Prices = HashMap<Arc<str>, Price>;
@@ -65,6 +72,12 @@ pub struct StoredRates {
     pub rates: Arc<Rates>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct StoredSales {
+    pub fetched_at: UnixMs,
+    pub sales: Arc<Sales>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoredInventory {
     pub steam_id: String,
@@ -80,6 +93,8 @@ pub struct MarketState {
     pub trigger: Trigger,
     pub key_id: String,
     pub min_interval: i64,
+    pub source_delay: i64,
+    pub merges_phases: bool,
     pub has_key: bool,
     pub prices: Arc<Prices>,
     pub updated_at: Option<UnixMs>,
@@ -95,13 +110,16 @@ pub struct MarketState {
 
 impl MarketState {
     pub fn new(market: SharedMarket) -> Self {
+        let millis = |time: Duration| i64::try_from(time.as_millis()).unwrap_or(DAY);
         Self {
             info: market.info(),
             built_in_fees: market.fees(),
             coverage: market.coverage(),
             trigger: market.trigger(),
             key_id: market.key_id(),
-            min_interval: i64::try_from(market.min_interval().as_millis()).unwrap_or(DAY),
+            min_interval: millis(market.min_interval()),
+            source_delay: millis(market.source_delay()),
+            merges_phases: market.merges_phases(),
             market,
             has_key: false,
             prices: Arc::default(),
@@ -143,7 +161,7 @@ impl MarketState {
         let pause = pause.max(self.min_interval);
         self.asked
             .get(name)
-            .is_none_or(|asked| now >= asked + pause || *asked > now)
+            .is_none_or(|asked| now >= asked + pause)
     }
 
     pub fn pause(&self) -> i64 {
@@ -154,8 +172,29 @@ impl MarketState {
         }
     }
 
-    fn max_age(&self, refresh: i64) -> i64 {
-        refresh.max(self.min_interval) + HOUR
+    fn max_age(&self, refresh: i64, wanted: usize) -> i64 {
+        let rounds = match self.coverage {
+            Coverage::Everything => 1,
+            Coverage::WantedOnly { max_items } => wanted.div_ceil(max_items.max(1)).max(1),
+        };
+        let rounds = i64::try_from(rounds).unwrap_or(i64::MAX);
+        let last_answer = refresh.max(self.min_interval.saturating_mul(rounds));
+        last_answer.saturating_add(self.source_delay + HOUR)
+    }
+
+    fn error(&self, now: UnixMs) -> Option<String> {
+        let failure = self.failure.as_ref()?;
+        if failure.key_refused {
+            return Some(failure.message.clone());
+        }
+        let minutes = (self.schedule.next_at - now + MINUTE - 1) / MINUTE;
+        let retry = match minutes {
+            _ if self.fetching => "neuer Versuch läuft".into(),
+            ..=0 => "neuer Versuch gleich".into(),
+            1..=90 => format!("neuer Versuch in {minutes} Min."),
+            _ => format!("neuer Versuch in {} Std.", (minutes + 59) / 60),
+        };
+        Some(format!("{}, {retry}", failure.message))
     }
 
     fn items_left(&self, now: UnixMs) -> usize {
@@ -164,22 +203,18 @@ impl MarketState {
         self.max_items().saturating_sub(used)
     }
 
-    fn health(&self, enabled: bool, refresh: i64, wanted: bool, now: UnixMs) -> MarketHealth {
-        let outdated =
-            |at: UnixMs| self.trigger == Trigger::Automatic && now - at > self.max_age(refresh);
+    fn health(&self, enabled: bool, refresh: i64, wanted: usize, now: UnixMs) -> MarketHealth {
+        let asks_itself =
+            self.trigger == Trigger::Automatic && (wanted > 0 || !self.asks_per_item());
+        let max_age = self.max_age(refresh, wanted);
         match (&self.failure, self.updated_at) {
             _ if !enabled => MarketHealth::Disabled,
             _ if self.info.access == MarketAccess::LinkOnly => MarketHealth::LinkOnly,
             _ if self.lacks_key() => MarketHealth::MissingKey,
             (Some(failure), Some(_)) if !failure.key_refused => MarketHealth::Stale,
             (Some(_), _) => MarketHealth::Failed,
-            (None, Some(at)) if outdated(at) && (wanted || !self.asks_per_item()) => {
-                MarketHealth::Stale
-            }
-            (None, None)
-                if self.fetching
-                    || self.trigger == Trigger::Automatic && (wanted || !self.asks_per_item()) =>
-            {
+            (None, Some(at)) if asks_itself && !is_current(at, now, max_age) => MarketHealth::Stale,
+            (None, None) if self.fetching || asks_itself && self.schedule.ready(now) => {
                 MarketHealth::Loading
             }
             _ => MarketHealth::Ok,
@@ -201,7 +236,7 @@ pub struct Job {
     pub access: MarketAccess,
     pub key_id: Option<String>,
     pub wanted: Vec<String>,
-    pub not_before: UnixMs,
+    pub wait: Duration,
 }
 
 #[derive(Default)]
@@ -214,7 +249,7 @@ pub struct State {
     pub fees: BTreeMap<String, FeeProfile>,
     pub catalog: Arc<Catalog>,
     pub catalog_schedule: Schedule,
-    pub sales: Arc<Sales>,
+    pub sales: StoredSales,
     pub sales_schedule: Schedule,
     pub sales_saved_at: UnixMs,
     pub rates: Option<StoredRates>,
@@ -240,6 +275,42 @@ impl State {
     pub fn entries_changed(&mut self) {
         self.revision += 1;
         self.dirty.entries = true;
+    }
+
+    pub fn follow_clock(&mut self, now: UnixMs) {
+        for market in &mut self.markets {
+            market.schedule.follow_clock(now);
+            let times = [
+                &mut market.started_at,
+                &mut market.finished_at,
+                &mut market.saved_at,
+            ];
+            for at in market.asked.values_mut().chain(times) {
+                *at = now.min(*at);
+            }
+        }
+        for schedule in [
+            &mut self.catalog_schedule,
+            &mut self.sales_schedule,
+            &mut self.rates_schedule,
+            &mut self.inventory_schedule,
+        ] {
+            schedule.follow_clock(now);
+        }
+        for at in [
+            &mut self.sales.fetched_at,
+            &mut self.sales_saved_at,
+            &mut self.thinned_at,
+        ] {
+            *at = now.min(*at);
+        }
+        if let Some(rates) = &mut self.rates {
+            rates.fetched_at = now.min(rates.fetched_at);
+        }
+        if !self.sales.sales.is_empty() && now - self.sales.fetched_at > SALES_LIFETIME {
+            self.sales = StoredSales::default();
+            self.prices_changed();
+        }
     }
 
     pub fn is_enabled(&self, market: &MarketState) -> bool {
@@ -301,6 +372,7 @@ impl State {
     }
 
     pub fn claim(&mut self, now: UnixMs) -> Vec<Job> {
+        self.follow_clock(now);
         let manual = std::mem::take(&mut self.manual_refresh);
         self.dirty.state |= manual;
         let refresh = i64::from(self.settings.refresh_minutes) * MINUTE;
@@ -340,7 +412,7 @@ impl State {
                     continue;
                 }
             } else {
-                let round_is_over = now >= market.started_at + refresh || market.started_at > now;
+                let round_is_over = now >= market.started_at + refresh;
                 let automatic = market.trigger == Trigger::Automatic
                     && (market.schedule.failures > 0 || round_is_over);
                 if market.fetching || !(manual || automatic) {
@@ -357,20 +429,22 @@ impl State {
                 access: market.info.access,
                 key_id: (market.takes_key() && market.has_key).then(|| market.key_id.clone()),
                 wanted: names,
-                not_before: if market.asks_per_item() {
-                    market.finished_at + ITEM_PAUSE
+                wait: if market.asks_per_item() {
+                    let left = market.finished_at + ITEM_PAUSE - now;
+                    Duration::from_millis(u64::try_from(left).unwrap_or_default())
                 } else {
-                    0
+                    Duration::ZERO
                 },
             });
         }
         jobs
     }
 
-    pub fn store_prices(&mut self, job: &Job, quotes: &[MarketQuote], now: UnixMs) {
+    pub fn store_prices(&mut self, job: &Job, fetched: &Fetched, now: UnixMs) -> UnixMs {
+        let at = fetched.priced_at.map_or(now, |at| now.min(at));
         let market = &mut self.markets[job.index];
-        let fresh = quotes.iter().filter_map(|quote| {
-            let price = Price::new(quote, now)?;
+        let fresh = fetched.quotes.iter().filter_map(|quote| {
+            let price = Price::new(quote, at)?;
             let name = self
                 .names
                 .get(quote.name.as_str())
@@ -383,27 +457,39 @@ impl State {
             Some((name, price))
         });
         if market.asks_per_item() {
+            let asked = job.wanted.iter();
+            let asked: Vec<_> = asked
+                .filter(|name| !fetched.not_asked.contains(name))
+                .collect();
+            let answered = asked.iter().filter(|name| !fetched.failed.contains(name));
+            let answered: HashSet<_> = answered
+                .map(|name| {
+                    if market.merges_phases {
+                        market_hash_name(name)
+                    } else {
+                        name.to_string()
+                    }
+                })
+                .collect();
             let prices = Arc::make_mut(&mut market.prices);
             prices.retain(|name, price| {
-                now - price.fetched_at < 7 * DAY
-                    && !job.wanted.iter().any(|asked| **asked == **name)
+                (now - price.fetched_at).abs() < 7 * DAY && !answered.contains(&**name)
             });
             prices.extend(fresh);
             market.asked.retain(|_, asked| now - *asked < 7 * DAY);
             market
                 .asked
-                .extend(job.wanted.iter().map(|name| (name.clone(), now)));
+                .extend(asked.into_iter().map(|name| (name.clone(), now)));
         } else {
             market.prices = Arc::new(fresh.collect());
         }
-        market.updated_at = Some(now);
-        market.failure = None;
-        self.prices_changed();
+        market.updated_at = Some(at);
+        at
     }
 
     pub fn app_state(&self, now: UnixMs) -> AppState {
         let refresh = i64::from(self.settings.refresh_minutes) * MINUTE;
-        let wanted = self.open_item.is_some() || !self.entries.is_empty();
+        let wanted = self.wanted().len();
         let markets = self.markets.iter().map(|market| {
             let enabled = self.is_enabled(market);
             let health = market.health(enabled, refresh, wanted, now);
@@ -415,10 +501,8 @@ impl State {
                 enabled,
                 has_key: market.has_key,
                 error: market
-                    .failure
-                    .as_ref()
-                    .filter(|_| matches!(health, MarketHealth::Failed | MarketHealth::Stale))
-                    .map(|failure| failure.message.clone()),
+                    .error(now)
+                    .filter(|_| matches!(health, MarketHealth::Failed | MarketHealth::Stale)),
                 health,
                 item_count: u32::try_from(market.prices.len()).unwrap_or(u32::MAX),
                 updated_at: market.updated_at,
@@ -439,6 +523,7 @@ impl State {
     }
 
     pub fn view(&self) -> View {
+        let wanted = self.wanted().len();
         let refresh = i64::from(self.settings.refresh_minutes) * MINUTE;
         let enabled = self.markets.iter().filter(|market| self.is_enabled(market));
         let (links, priced): (Vec<_>, Vec<_>) =
@@ -451,9 +536,9 @@ impl State {
                     id: market.info.id.clone(),
                     market: market.market.clone(),
                     prices: market.prices.clone(),
-                    max_age: market.max_age(refresh),
-                    failed: market.failure.is_some(),
-                    everything: !market.asks_per_item(),
+                    max_age: market.max_age(refresh, wanted),
+                    failed_at: market.failure.as_ref().map(|_| market.schedule.since),
+                    merges_phases: market.merges_phases,
                 })
                 .collect(),
             terms: priced
@@ -481,7 +566,7 @@ impl State {
                 })
                 .collect(),
             catalog: self.catalog.clone(),
-            sales: self.sales.clone(),
+            sales: self.sales.sales.clone(),
         }
     }
 }
@@ -491,8 +576,8 @@ struct ViewMarket {
     market: SharedMarket,
     prices: Arc<Prices>,
     max_age: i64,
-    failed: bool,
-    everything: bool,
+    failed_at: Option<UnixMs>,
+    merges_phases: bool,
 }
 
 pub struct View {
@@ -503,7 +588,19 @@ pub struct View {
     sales: Arc<Sales>,
 }
 
+impl ViewMarket {
+    fn is_stale(&self, fetched_at: UnixMs, now: UnixMs) -> bool {
+        self.failed_at.is_some_and(|at| fetched_at < at)
+            || !is_current(fetched_at, now, self.max_age)
+    }
+
+    fn is_forgotten(&self, fetched_at: UnixMs, now: UnixMs) -> bool {
+        now - fetched_at > self.max_age.saturating_add(OUTAGE_REMEMBERED)
+    }
+}
+
 type FetchTimes = HashMap<String, UnixMs>;
+type Outdated = fn(&ViewMarket, UnixMs, UnixMs) -> bool;
 
 fn show_fetch_time(offer: &mut Offer, times: &FetchTimes) {
     if let Some(at) = times.get(&offer.market_id) {
@@ -534,35 +631,20 @@ impl View {
         }
     }
 
-    fn prices(&self, name: &str, now: UnixMs) -> (ItemPrices, FetchTimes) {
-        let (plain, phase) = split_phase(name);
-        let siblings: Vec<_> = phase
-            .iter()
-            .flat_map(|_| PHASES)
-            .map(|phase| with_phase(&plain, Some(phase)))
-            .collect();
+    fn prices(&self, name: &str, now: UnixMs, outdated: Outdated) -> (ItemPrices, FetchTimes) {
+        let plain = market_hash_name(name);
         let mut quotes = Vec::new();
         let mut times = FetchTimes::new();
         for market in &self.markets {
-            let merges_phases = || {
-                market.everything
-                    && !siblings.is_empty()
-                    && !siblings
-                        .iter()
-                        .any(|name| market.prices.contains_key(name.as_str()))
-            };
             let exact = market.prices.get(name).map(|price| (price, name));
             let found = exact.or_else(|| {
-                market
-                    .prices
-                    .get(plain.as_str())
-                    .filter(|_| merges_phases())
-                    .map(|price| (price, plain.as_str()))
+                let price = market.prices.get(plain.as_str());
+                let price = price.filter(|_| market.merges_phases);
+                price.map(|price| (price, plain.as_str()))
             });
             let Some((price, listed_name)) = found else {
                 continue;
             };
-            let stale = market.failed || now - price.fetched_at > market.max_age;
             quotes.push(PricedQuote {
                 quote: Quote {
                     market_id: market.id.clone(),
@@ -570,7 +652,11 @@ impl View {
                     ask_count: price.ask_count,
                     bid_cents: price.bid_cents,
                     bid_count: price.bid_count,
-                    fetched_at: if stale { 0 } else { now },
+                    fetched_at: if outdated(market, price.fetched_at, now) {
+                        0
+                    } else {
+                        now
+                    },
                 },
                 url: market.market.item_url(listed_name),
                 any_phase: listed_name != name,
@@ -589,7 +675,15 @@ impl View {
     }
 
     pub fn compare(&self, name: &str, quantity: u32, now: UnixMs) -> Comparison {
-        let (prices, times) = self.prices(name, now);
+        self.compared(name, quantity, now, ViewMarket::is_stale)
+    }
+
+    pub fn compare_through_outages(&self, name: &str, quantity: u32, now: UnixMs) -> Comparison {
+        self.compared(name, quantity, now, ViewMarket::is_forgotten)
+    }
+
+    fn compared(&self, name: &str, quantity: u32, now: UnixMs, outdated: Outdated) -> Comparison {
+        let (prices, times) = self.prices(name, now, outdated);
         let links = self.links.iter().map(|(id, title, market)| MarketLink {
             market_id: id.clone(),
             market_name: title.clone(),
@@ -616,7 +710,7 @@ impl View {
             .iter()
             .filter(|entry| entry.in_plan)
             .map(|entry| {
-                let (prices, entry_times) = self.prices(&entry.name, now);
+                let (prices, entry_times) = self.prices(&entry.name, now, ViewMarket::is_stale);
                 times.insert(entry.id, entry_times);
                 PlanEntry {
                     id: entry.id,

@@ -10,10 +10,12 @@ use skinwatch_core::now_ms;
 use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{Bps, Confidence, FeeProfile, MarketAccess, MarketInfo, MarketKind};
 
-use crate::{FetchContext, Market, MarketError, MarketQuote, encode, market_info, unknown_fees};
+use crate::{
+    FetchContext, Fetched, Market, MarketError, MarketQuote, encode, market_info, unknown_fees,
+};
 
 pub(crate) const FILES: &str = "https://prices.csgotrader.app/latest";
-const MAX_AGE_HOURS: i64 = 24;
+pub(crate) const MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Clone, Copy)]
 pub struct CsgoTrader {
@@ -81,7 +83,11 @@ impl Market for CsgoTrader {
         Duration::from_secs(60 * 60)
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
+    fn source_delay(&self) -> Duration {
+        MAX_AGE
+    }
+
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
         load(
             context.http,
             context.rates,
@@ -91,19 +97,19 @@ impl Market for CsgoTrader {
     }
 }
 
-pub(crate) async fn load(
-    http: &Http,
-    rates: &Rates,
-    url: &str,
-) -> Result<Vec<MarketQuote>, MarketError> {
+pub(crate) async fn load(http: &Http, rates: &Rates, url: &str) -> Result<Fetched, MarketError> {
     let response = http.get(url, &[]).await?;
     let modified = response
         .last_modified
         .ok_or_else(|| HttpError::Decode("Datum der Preisdatei fehlt".into()))?;
-    if now_ms() - modified.timestamp_millis() > MAX_AGE_HOURS * 60 * 60 * 1000 {
-        return Err(MarketError::Outdated(MAX_AGE_HOURS));
+    let age = now_ms() - modified.timestamp_millis();
+    if u128::try_from(age).is_ok_and(|age| age > MAX_AGE.as_millis()) {
+        return Err(MarketError::Outdated(24));
     }
-    parse(&response.body, rates)
+    Ok(Fetched {
+        priced_at: Some(modified.timestamp_millis()),
+        ..parse(&response.body, rates)?.into()
+    })
 }
 
 #[derive(Default, Deserialize)]
@@ -302,7 +308,7 @@ mod tests {
         ));
     }
 
-    async fn load_with_date(last_modified: Option<&str>) -> Result<Vec<MarketQuote>, MarketError> {
+    async fn load_with_date(last_modified: Option<&str>) -> Result<Fetched, MarketError> {
         let server = MockServer::start().await;
         let mut response = ResponseTemplate::new(200).set_body_bytes(FIXTURE);
         if let Some(date) = last_modified {
@@ -325,11 +331,10 @@ mod tests {
             load_with_date(None).await,
             Err(MarketError::Http(HttpError::Decode(_)))
         ));
-        assert!(
-            load_with_date(Some("Fri, 01 Jan 2100 00:00:00 GMT"))
-                .await
-                .is_ok()
-        );
+        let fetched = load_with_date(Some("Fri, 01 Jan 2100 00:00:00 GMT"))
+            .await
+            .unwrap();
+        assert_eq!(fetched.priced_at, Some(4_102_444_800_000));
     }
 
     #[test]
@@ -354,7 +359,7 @@ mod tests {
             wanted: &[],
         };
         for market in MARKETS {
-            let quotes = market.fetch(&context).await.unwrap();
+            let quotes = market.fetch(&context).await.unwrap().quotes;
             let redline = prices(&quotes, "AK-47 | Redline (Field-Tested)").unwrap();
             println!(
                 "{}: {} Preise, Redline {redline:?}",

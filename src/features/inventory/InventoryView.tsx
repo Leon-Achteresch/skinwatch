@@ -155,7 +155,7 @@ function LoadedInventory({ inventory, markets, problem, reloading, onReload, onI
         toast({
           tone: 'info',
           text: added
-            ? `${formatCount(added)} im Verkauf${skipped ? `, ${formatCount(skipped)} schon dabei` : ''}`
+            ? `${formatCount(added)} ${added === 1 ? 'Item' : 'Items'} im Verkauf${skipped ? `, ${formatCount(skipped)} schon dabei` : ''}`
             : 'Steht schon alles im Verkauf',
           action: { label: 'Zum Plan', run: () => goTo('plan') },
         })

@@ -67,7 +67,7 @@ test('says what to do with an expired link', async () => {
   setConnection(status({ mode: 'none', server: null }))
   renderGate({ connection_open: () => Promise.reject({ code: 'invalid_code', message: 'Falsch' }) })
   await userEvent.type(screen.getByRole('textbox', { name: 'Link vom Server' }), `${LINK}{Enter}`)
-  expect(await screen.findByRole('alert')).toHaveTextContent('abgelaufen oder schon benutzt.Hol dir einen neuen')
+  expect(await screen.findByRole('alert')).toHaveTextContent('stimmt nicht oder ist abgelaufen.Hol dir einen neuen')
   expect(screen.getByRole('button', { name: 'Verbinden' })).toBeEnabled()
 })
 

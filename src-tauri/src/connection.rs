@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::{fs, io};
@@ -9,10 +8,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use skinwatch_client::{Client, ClientError, Connection};
 use skinwatch_core::types::{NewWatchEntry, WatchEntry};
-use skinwatch_engine::{Engine, EngineConfig, EngineError, Secrets};
+use skinwatch_engine::{EngineError, Secrets};
 use tauri::{AppHandle, Manager};
 use tokio::sync::MutexGuard;
-use tokio::sync::mpsc::unbounded_channel;
 use tokio::time::{sleep, timeout};
 use url::Url;
 
@@ -28,7 +26,7 @@ const COPY_LIMIT: Duration = Duration::from_secs(20);
 const LOGOUT_LIMIT: Duration = Duration::from_secs(5);
 const ANSWER_REACHES_THE_PAGE: Duration = Duration::from_millis(300);
 
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 struct Stored {
     server: Url,
     copy: Option<Lists>,
@@ -37,29 +35,24 @@ struct Stored {
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Lists {
     begun: bool,
+    adding: bool,
     entries: Vec<WatchEntry>,
     steam_id: Option<String>,
 }
 
 impl Stored {
-    fn next_entry(&mut self) -> Option<WatchEntry> {
-        let entries = &mut self.copy.as_mut()?.entries;
-        (!entries.is_empty()).then(|| entries.remove(0))
-    }
-
     fn load(dir: &Path) -> Option<Self> {
         serde_json::from_slice(&fs::read(dir.join(FILE)).ok()?).ok()
     }
+}
 
-    fn save(&self, dir: &Path) -> Result<(), ClientError> {
-        let file = dir.join(FILE);
-        let temporary = file.with_extension("tmp");
-        serde_json::to_vec(self)
-            .map_err(io::Error::from)
-            .and_then(|bytes| fs::write(&temporary, bytes))
-            .and_then(|()| fs::rename(&temporary, &file))
-            .map_err(|_| not_stored())
-    }
+fn save(dir: &Path, server: &Url, copy: Option<&Lists>) -> Result<(), ClientError> {
+    let file = dir.join(FILE);
+    let temporary = file.with_extension("tmp");
+    let content = json!({ "server": server, "copy": copy }).to_string();
+    fs::write(&temporary, content)
+        .and_then(|()| fs::rename(&temporary, &file))
+        .map_err(|_| not_stored())
 }
 
 fn not_stored() -> ClientError {
@@ -105,10 +98,10 @@ fn restart(app: &AppHandle, shell: &Shell) {
 pub async fn open(app: &AppHandle, link: &str, device_name: &str) -> Result<Value, ClientError> {
     let shell = app.state::<Shell>();
     let _changing = change(&shell).await?;
-    let lists = local_lists(&shell).await?;
+    let lists = local_lists(&shell.service).await?;
     let connection = skinwatch_client::pair(link, device_name).await?;
     let client = Client::new(connection.clone())?;
-    if let Err(error) = remember(&shell, connection, lists) {
+    if let Err(error) = remember(&shell.data_dir, &shell.keychain, connection, lists) {
         let _ = timeout(LOGOUT_LIMIT, client.logout()).await;
         return Err(error);
     }
@@ -129,10 +122,12 @@ pub async fn close(app: &AppHandle) -> Result<Value, ClientError> {
         return Ok(shell.service.status());
     };
     let _changing = change(&shell).await?;
-    shell.keychain.delete(TOKEN).map_err(failure)?;
     match fs::remove_file(shell.data_dir.join(FILE)) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(not_stored()),
         _ => {}
+    }
+    if let Err(error) = shell.keychain.delete(TOKEN) {
+        eprintln!("the old token stays in the keychain: {}", error.code);
     }
     shell.leaving.store(true, Ordering::Relaxed);
     let _ = timeout(LOGOUT_LIMIT, client.logout()).await;
@@ -140,42 +135,40 @@ pub async fn close(app: &AppHandle) -> Result<Value, ClientError> {
     Ok(status("local", None, true))
 }
 
-async fn local_lists(shell: &Shell) -> Result<Option<Lists>, ClientError> {
-    let engine = match &shell.service {
-        Service::Local { engine, .. } => Arc::clone(engine),
-        Service::Remote { .. } => Engine::open(
-            EngineConfig::new(shell.data_dir.clone()),
-            Arc::new(shell.keychain),
-            unbounded_channel().0,
-        )
-        .map_err(failure)?,
+async fn local_lists(service: &Service) -> Result<Option<Lists>, ClientError> {
+    let Service::Local { engine, .. } = service else {
+        return Ok(None);
     };
     let account = engine.get_state().await.map_err(failure)?.account;
     let lists = Lists {
-        begun: false,
         entries: engine.list_entries().await.map_err(failure)?,
         steam_id: account.map(|account| account.steam_id),
+        ..Lists::default()
     };
     Ok(Some(lists).filter(|lists| !lists.entries.is_empty() || lists.steam_id.is_some()))
 }
 
 fn remember(
-    shell: &Shell,
+    dir: &Path,
+    secrets: &impl Secrets,
     connection: Connection,
     lists: Option<Lists>,
 ) -> Result<(), ClientError> {
-    let unfinished = Stored::load(&shell.data_dir)
+    let unfinished = Stored::load(dir)
         .filter(|stored| stored.server == connection.server)
         .and_then(|stored| stored.copy);
-    shell
-        .keychain
-        .set(TOKEN, &connection.token)
-        .map_err(failure)?;
-    let stored = Stored {
-        server: connection.server,
-        copy: unfinished.or(lists),
-    };
-    stored.save(&shell.data_dir)
+    let copy = unfinished.or(lists);
+    let old = secrets.get(TOKEN).map_err(failure)?;
+    secrets.set(TOKEN, &connection.token).map_err(failure)?;
+    save(dir, &connection.server, copy.as_ref()).inspect_err(|_| {
+        let restored = match old {
+            Some(old) => secrets.set(TOKEN, &old),
+            None => secrets.delete(TOKEN),
+        };
+        if let Err(error) = restored {
+            eprintln!("the old token could not be restored: {}", error.code);
+        }
+    })
 }
 
 async fn ask<T: DeserializeOwned>(
@@ -192,20 +185,19 @@ async fn ask<T: DeserializeOwned>(
 }
 
 pub async fn copy_lists(dir: &Path, client: &Client) -> Result<(), ClientError> {
-    let Some(mut stored) = Stored::load(dir) else {
-        return Ok(());
-    };
-    let Some(lists) = &mut stored.copy else {
+    let Some(Stored {
+        server,
+        copy: Some(mut lists),
+    }) = Stored::load(dir)
+    else {
         return Ok(());
     };
     let there: Vec<WatchEntry> = ask(client, "list_entries", json!({})).await?;
     if !lists.begun && !there.is_empty() {
-        stored.copy = None;
-        return stored.save(dir);
+        return save(dir, &server, None);
     }
     lists.begun = true;
-    let steam_id = lists.steam_id.clone();
-    stored.save(dir)?;
+    save(dir, &server, Some(&lists))?;
 
     let mut state = client.call("get_state", json!({})).await?;
     if state["settings"]["onboardingDone"] == json!(false) {
@@ -213,11 +205,35 @@ pub async fn copy_lists(dir: &Path, client: &Client) -> Result<(), ClientError> 
         let settings = json!({ "settings": state["settings"].take() });
         client.call("update_settings", settings).await?;
     }
-    while let Some(entry) = stored.next_entry() {
-        copy_entry(client, &there, entry).await?;
-        stored.save(dir)?;
+    while let Some(entry) = lists.entries.first().cloned() {
+        let known = there
+            .iter()
+            .find(|known| known.side == entry.side && known.item.name == entry.item.name);
+        match known {
+            Some(known) if lists.adding => finish_entry(client, known, &entry).await?,
+            Some(_) => {}
+            None => {
+                lists.adding = true;
+                save(dir, &server, Some(&lists))?;
+                match add_entry(client, &entry).await {
+                    Err(error) if error.code == "not_found" => {
+                        if !knows_skins(client).await? {
+                            lists.adding = false;
+                            save(dir, &server, Some(&lists))?;
+                            return Err(error);
+                        }
+                    }
+                    added => finish_entry(client, &added?, &entry).await?,
+                }
+            }
+        }
+        lists.adding = false;
+        lists.entries.remove(0);
+        save(dir, &server, Some(&lists))?;
     }
-    if let Some(input) = steam_id.filter(|_| state["account"].is_null()) {
+    if let Some(input) = &lists.steam_id
+        && state["account"].is_null()
+    {
         match client
             .call("steam_set_profile", json!({ "input": input }))
             .await
@@ -226,48 +242,43 @@ pub async fn copy_lists(dir: &Path, client: &Client) -> Result<(), ClientError> 
             _ => {}
         }
     }
-    stored.copy = None;
-    stored.save(dir)
+    save(dir, &server, None)
 }
 
-async fn copy_entry(
+async fn add_entry(client: &Client, entry: &WatchEntry) -> Result<WatchEntry, ClientError> {
+    let new = NewWatchEntry {
+        side: entry.side,
+        name: entry.item.name.clone(),
+        quantity: entry.quantity,
+        target_cents: entry.target_cents,
+    };
+    ask(client, "add_entry", json!({ "entry": new })).await
+}
+
+async fn finish_entry(
     client: &Client,
-    there: &[WatchEntry],
-    entry: WatchEntry,
+    there: &WatchEntry,
+    entry: &WatchEntry,
 ) -> Result<(), ClientError> {
-    let known = there
-        .iter()
-        .find(|known| known.side == entry.side && known.item.name == entry.item.name);
-    let stored = match known {
-        Some(known) => known.clone(),
-        None => {
-            let new = NewWatchEntry {
-                side: entry.side,
-                name: entry.item.name.clone(),
-                quantity: entry.quantity,
-                target_cents: entry.target_cents,
-            };
-            let added = ask(client, "add_entry", json!({ "entry": new })).await;
-            if added.as_ref().is_err_and(|error| error.code == "not_found")
-                && knows_skins(client).await?
-            {
-                return Ok(());
-            }
-            added?
-        }
-    };
-    let wanted = WatchEntry {
-        id: stored.id,
-        item: stored.item.clone(),
-        created_at: stored.created_at,
-        ..entry
-    };
-    if wanted != stored {
-        client
-            .call("update_entry", json!({ "entry": wanted }))
-            .await?;
+    let as_added = there.quantity == entry.quantity
+        && there.target_cents == entry.target_cents
+        && there.alert_enabled
+        && there.in_plan;
+    if !as_added || (entry.alert_enabled && entry.in_plan) {
+        return Ok(());
     }
-    Ok(())
+    let wanted = WatchEntry {
+        alert_enabled: entry.alert_enabled,
+        in_plan: entry.in_plan,
+        ..there.clone()
+    };
+    match client
+        .call("update_entry", json!({ "entry": wanted }))
+        .await
+    {
+        Err(error) if error.code != "not_found" => Err(error),
+        _ => Ok(()),
+    }
 }
 
 async fn knows_skins(client: &Client) -> Result<bool, ClientError> {
@@ -279,7 +290,8 @@ async fn knows_skins(client: &Client) -> Result<bool, ClientError> {
 #[cfg(test)]
 mod tests {
     use std::net::{Ipv4Addr, SocketAddr};
-    use std::sync::{Mutex, MutexGuard as Guard};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{Arc, Mutex, MutexGuard as Guard};
 
     use futures::future::{BoxFuture, FutureExt};
     use skinwatch_core::types::{CatalogItem, Side};
@@ -454,15 +466,12 @@ mod tests {
             .unwrap();
         let link = server.create_pairing().unwrap().url;
         let connection = skinwatch_client::pair(&link, "Test").await.unwrap();
-        let stored = Stored {
-            server: connection.server.clone(),
-            copy: Some(super::Lists {
-                begun: false,
-                entries,
-                steam_id: Some("76561198000000000".into()),
-            }),
+        let lists = super::Lists {
+            entries,
+            steam_id: Some("76561198000000000".into()),
+            ..super::Lists::default()
         };
-        stored.save(dir.path()).unwrap();
+        save(dir.path(), &connection.server, Some(&lists)).unwrap();
         Setup {
             client: Client::new(connection).unwrap(),
             dir,
@@ -516,6 +525,124 @@ mod tests {
             );
             assert!(lists.steam_id.is_some() && lists.onboarding_done);
         }
+    }
+
+    #[tokio::test]
+    async fn a_resumed_copy_never_touches_what_the_phone_changed_since() {
+        for working_calls in 4..10 {
+            let setup = setup(local()).await;
+            setup.fake.lists().calls_until_failure = Some(working_calls);
+            setup.copy().await.unwrap_err();
+            let changed = {
+                let mut lists = setup.fake.lists();
+                lists.calls_until_failure = None;
+                for entry in &mut lists.entries {
+                    entry.quantity = 9;
+                    entry.target_cents = Some(7_777);
+                }
+                fields(&lists.entries)
+            };
+            assert!(!changed.is_empty());
+            setup.copy().await.unwrap();
+            assert!(setup.is_finished());
+            let lists = setup.fake.lists();
+            let mut expected = changed.clone();
+            expected.extend_from_slice(&fields(&local())[changed.len()..]);
+            assert_eq!(fields(&lists.entries), expected, "{working_calls}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_entry_the_phone_added_meanwhile_is_not_taken_for_a_copied_one() {
+        let setup = setup(local()).await;
+        setup.fake.lists().knows_nothing = true;
+        setup.copy().await.unwrap_err();
+        let from_the_phone = WatchEntry {
+            alert_enabled: true,
+            in_plan: true,
+            ..local()[1].clone()
+        };
+        {
+            let mut lists = setup.fake.lists();
+            lists.knows_nothing = false;
+            lists.entries = vec![from_the_phone.clone()];
+        }
+        setup.copy().await.unwrap();
+        let lists = setup.fake.lists();
+        assert_eq!(
+            fields(&lists.entries),
+            fields(&[from_the_phone, local()[0].clone(), local()[2].clone()])
+        );
+    }
+
+    #[derive(Default)]
+    struct Memory(Mutex<Option<String>>);
+
+    impl Secrets for Memory {
+        fn get(&self, _: &str) -> Result<Option<String>, EngineError> {
+            Ok(self.0.lock().unwrap().clone())
+        }
+
+        fn set(&self, _: &str, value: &str) -> Result<(), EngineError> {
+            *self.0.lock().unwrap() = Some(value.into());
+            Ok(())
+        }
+
+        fn delete(&self, _: &str) -> Result<(), EngineError> {
+            *self.0.lock().unwrap() = None;
+            Ok(())
+        }
+    }
+
+    fn connection(server: &str, token: &str) -> Connection {
+        Connection {
+            server: Url::parse(server).unwrap(),
+            token: token.into(),
+        }
+    }
+
+    #[test]
+    fn a_connection_that_cannot_be_saved_leaves_the_old_one_working() {
+        let dir = tempfile::tempdir().unwrap();
+        let secrets = Memory::default();
+        let blocked = dir.path().join("connection.tmp");
+        fs::create_dir(&blocked).unwrap();
+        let new = || connection("https://b.example", "new");
+        assert!(remember(dir.path(), &secrets, new(), None).is_err());
+        assert_eq!(secrets.get(TOKEN).unwrap(), None);
+
+        fs::remove_dir(&blocked).unwrap();
+        let old = connection("https://a.example", "old");
+        remember(dir.path(), &secrets, old.clone(), None).unwrap();
+        fs::create_dir(&blocked).unwrap();
+        assert!(remember(dir.path(), &secrets, new(), None).is_err());
+        assert_eq!(secrets.get(TOKEN).unwrap(), Some(old.token));
+        assert_eq!(Stored::load(dir.path()).unwrap().server, old.server);
+    }
+
+    #[tokio::test]
+    async fn another_server_gets_no_lists_and_the_same_one_its_unfinished_copy() {
+        let service = Service::Remote {
+            client: Arc::new(Client::new(connection("https://a.example", "a")).unwrap()),
+            online: AtomicBool::new(true),
+        };
+        assert_eq!(local_lists(&service).await.unwrap(), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        let secrets = Memory::default();
+        let unfinished = || super::Lists {
+            begun: true,
+            entries: local(),
+            ..super::Lists::default()
+        };
+        let first = connection("https://a.example", "a");
+        remember(dir.path(), &secrets, first, Some(unfinished())).unwrap();
+        let again = connection("https://a.example", "b");
+        remember(dir.path(), &secrets, again, None).unwrap();
+        assert_eq!(Stored::load(dir.path()).unwrap().copy, Some(unfinished()));
+        let other = connection("https://b.example", "c");
+        remember(dir.path(), &secrets, other, None).unwrap();
+        assert_eq!(Stored::load(dir.path()).unwrap().copy, None);
     }
 
     #[tokio::test]

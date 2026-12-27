@@ -5,7 +5,7 @@ use skinwatch_core::types::{
 use url::Url;
 
 use crate::db::{self, json};
-use crate::schedule::{DAY, Schedule};
+use crate::schedule::{DAY, Failure, Schedule};
 use crate::state::Entry;
 use crate::{Engine, EngineError, urls};
 
@@ -144,7 +144,13 @@ impl Engine {
 
     pub async fn item_history(&self, name: &str, days: u32) -> Result<History, EngineError> {
         let since = self.now() - i64::from(days.clamp(1, 400)) * DAY;
-        let sales = self.state().sales.get(name).cloned().unwrap_or_default();
+        let sales = self
+            .state()
+            .sales
+            .sales
+            .get(name)
+            .cloned()
+            .unwrap_or_default();
         let name = name.to_owned();
         let points = self
             .db
@@ -353,7 +359,7 @@ impl Engine {
                     .as_ref()
                     .is_some_and(|failure| failure.key_refused)
                 {
-                    market.failure = None;
+                    market.failure = Some(Failure::new("Neuer Schlüssel noch nicht geprüft"));
                     market.schedule = Schedule::success(market.finished_at, market.pause());
                 }
             }

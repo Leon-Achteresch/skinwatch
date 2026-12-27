@@ -12,17 +12,25 @@ const OFFLINE_PAUSE: i64 = 5 * MINUTE;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Schedule {
+    pub since: UnixMs,
     pub next_at: UnixMs,
     pub failures: u32,
 }
 
 impl Schedule {
     pub fn ready(self, now: UnixMs) -> bool {
-        now >= self.next_at || self.next_at > now + DAY
+        now >= self.next_at
+    }
+
+    pub fn follow_clock(&mut self, now: UnixMs) {
+        let ahead = (self.since - now).max(0);
+        self.since -= ahead;
+        self.next_at -= ahead;
     }
 
     pub fn success(now: UnixMs, interval: i64) -> Self {
         Self {
+            since: now,
             next_at: now + interval,
             failures: 0,
         }
@@ -40,13 +48,14 @@ impl Schedule {
             .saturating_mul(1 << (failures - 1).min(10))
             .min(ceiling.max(base));
         Self {
+            since: now,
             next_at: now + doubled.max(failure.demanded_pause()),
             failures,
         }
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Failure {
     pub message: String,
     pub retry_after: Option<Duration>,

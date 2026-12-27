@@ -81,7 +81,7 @@ test('explains a used or expired code and accepts a new one', async () => {
   fetchMock.mockImplementation(async () => Response.json({ code: 'invalid_code', message: 'Falsch' }, { status: 403 }))
   renderGate('ABCD-EFGH-JKMN')
   await userEvent.click(screen.getByRole('button', { name: 'Verbinden' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('abgelaufen oder schon benutzt')
+  expect(await screen.findByRole('alert')).toHaveTextContent('stimmt nicht oder ist abgelaufen')
   expect(screen.getByRole('alert')).toHaveTextContent('am Computer unter Einstellungen einen neuen')
   expect(screen.getByRole('button', { name: 'Verbinden' })).toBeDisabled()
 

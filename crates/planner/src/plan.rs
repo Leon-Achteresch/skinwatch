@@ -3,7 +3,7 @@ use skinwatch_core::types::{
     UnplacedEntry, UnplacedReason,
 };
 
-use crate::fees::{after_payout_fee, payout, sale_credit, settle};
+use crate::fees::{after_payout_fee, is_order_too_small, payout, sale_credit, settle};
 use crate::offers::{Pricing, fees_confirmed, is_real_money, is_usable, known_units};
 use crate::solver::{Item, Lot, Problem, solve};
 use crate::{MarketTerms, PlanEntry};
@@ -35,23 +35,16 @@ pub fn plan(
     now: UnixMs,
 ) -> Plan {
     let markets = ordered_markets(markets);
-    let mut candidates: Vec<Candidate> = ordered_entries(entries)
+    let candidates: Vec<Candidate> = ordered_entries(entries)
         .into_iter()
         .map(|entry| candidate_of(entry, options, &markets, now))
         .collect();
-    let mut kept_every_offer = true;
-    let solution = loop {
-        let solution = solve(&Problem {
-            sites: markets.iter().map(|market| market.fees.clone()).collect(),
-            items: candidates.iter().map(item_of).collect(),
-            max_sites: options.max_markets.map(|limit| limit as usize),
-            site_penalty: SITE_PENALTY,
-        });
-        if !drop_small_purchases(&mut candidates, &solution.units, &markets) {
-            break solution;
-        }
-        kept_every_offer = false;
-    };
+    let solution = solve(&Problem {
+        sites: markets.iter().map(|market| market.fees.clone()).collect(),
+        items: candidates.iter().map(item_of).collect(),
+        max_sites: options.max_markets.map(|limit| limit as usize),
+        site_penalty: SITE_PENALTY,
+    });
     let placements = placements_of(&candidates, &solution.units);
     let (cash_flows, stuck) = cash_flows_of(&placements, &markets);
     let total = |cents: fn(&MarketCashFlow) -> Cents| cash_flows.iter().map(cents).sum::<Cents>();
@@ -73,7 +66,7 @@ pub fn plan(
             &markets,
         )
         .map(|single| (net_cents - single).max(0)),
-        proven_optimal: solution.proven_optimal && kept_every_offer,
+        proven_optimal: solution.proven_optimal,
         gap_cents: solution.gap_cents,
         stuck_cents: stuck.iter().sum(),
         computed_at: now,
@@ -118,7 +111,7 @@ fn candidate_of<'a>(
     };
     let mut offers: Vec<PlanOffer> = offers
         .into_iter()
-        .filter(|offer| is_usable(entry.side, &entry.prices.item.name, offer))
+        .filter(|offer| is_usable(&entry.prices.item.name, offer))
         .filter_map(|offer| plan_offer(entry.side, quantity, offer, options, markets))
         .collect();
     let supply_at_any_price = supply(&offers);
@@ -187,32 +180,6 @@ fn best_first(side: Side, unit_cents: Cents) -> Cents {
 
 fn supply(offers: &[PlanOffer]) -> u64 {
     offers.iter().map(|offer| u64::from(offer.lot.units)).sum()
-}
-
-fn drop_small_purchases(
-    candidates: &mut [Candidate],
-    units: &[Vec<u32>],
-    markets: &[MarketTerms],
-) -> bool {
-    let mut dropped = false;
-    let purchases = candidates
-        .iter_mut()
-        .zip(units)
-        .filter(|(candidate, _)| candidate.entry.side == Side::Buy);
-    for (candidate, units) in purchases {
-        let mut units = units.iter();
-        candidate.offers.retain(|PlanOffer { lot, .. }| {
-            let bought = units.next().copied().unwrap_or(0);
-            let minimum = markets[lot.site].fees.purchase_min_cents;
-            let too_small = bought > 0 && lot.unit_cents * Cents::from(bought) < minimum;
-            if too_small {
-                candidate.supply_at_any_price -= u64::from(lot.units);
-                dropped = true;
-            }
-            !too_small
-        });
-    }
-    dropped
 }
 
 fn item_of(candidate: &Candidate) -> Item {
@@ -331,7 +298,11 @@ fn single_market_net(
             return None;
         }
     }
-    let settlement = settle(proceeds, purchases, &markets[site].fees);
+    let fees = &markets[site].fees;
+    if is_order_too_small(purchases, fees) {
+        return None;
+    }
+    let settlement = settle(proceeds, purchases, fees);
     Some(settlement.payout - settlement.deposit)
 }
 
@@ -371,23 +342,29 @@ fn unplaced_reason(
         UnplacedReason::NotEnoughSupply
     } else if only_the_payout_minimum_blocks(candidate, markets) {
         UnplacedReason::BelowPayoutMinimum
-    } else if limit_reached || pays_out_somewhere(candidate, markets) {
+    } else if limit_reached && candidate.entry.side == Side::Sell
+        || can_stand_alone(candidate, markets)
+    {
         UnplacedReason::MarketLimit
     } else {
         UnplacedReason::NoOffer
     }
 }
 
-fn pays_out_somewhere(candidate: &Candidate, markets: &[MarketTerms]) -> bool {
+fn can_stand_alone(candidate: &Candidate, markets: &[MarketTerms]) -> bool {
     candidate.offers.iter().any(|offer| {
-        let credit = offer.lot.unit_cents * Cents::from(offer.lot.units);
-        payout(credit, &markets[offer.lot.site].fees) > 0
+        let fees = &markets[offer.lot.site].fees;
+        let cents = offer.lot.unit_cents * Cents::from(offer.lot.units);
+        match candidate.entry.side {
+            Side::Sell => payout(cents, fees) > 0,
+            Side::Buy => !is_order_too_small(cents, fees),
+        }
     })
 }
 
 fn only_the_payout_minimum_blocks(candidate: &Candidate, markets: &[MarketTerms]) -> bool {
     candidate.entry.side == Side::Sell
-        && !pays_out_somewhere(candidate, markets)
+        && !can_stand_alone(candidate, markets)
         && candidate.offers.iter().any(|offer| {
             let fees = &markets[offer.lot.site].fees;
             let credit = offer.lot.unit_cents * Cents::from(offer.lot.units);

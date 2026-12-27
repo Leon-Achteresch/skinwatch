@@ -9,7 +9,7 @@ use skinwatch_core::types::{Confidence, FeeProfile, MarketAccess, MarketInfo, Ma
 
 use super::{asks, not_empty, phase, rows};
 use crate::{
-    FetchContext, Market, MarketError, MarketQuote, encode, market_info, merge_cheapest,
+    FetchContext, Fetched, Market, MarketError, MarketQuote, encode, market_info, merge_cheapest,
     unknown_fees,
 };
 
@@ -46,18 +46,16 @@ fn parse(body: &[u8], rates: &Rates) -> Result<Vec<MarketQuote>, MarketError> {
     not_empty(merge_cheapest(quotes.flatten()))
 }
 
-async fn fetch_from(
-    url: &str,
-    context: &FetchContext<'_>,
-) -> Result<Vec<MarketQuote>, MarketError> {
+async fn fetch_from(url: &str, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
     let response = context.http.get(url, &[]).await?;
-    let age = response
-        .last_modified
-        .map_or(0, |at| (now_ms() - at.timestamp_millis()) / 3_600_000);
-    if age >= MAX_AGE_HOURS {
+    let priced_at = response.last_modified.map(|at| at.timestamp_millis());
+    if priced_at.is_some_and(|at| now_ms() - at >= MAX_AGE_HOURS * 3_600_000) {
         return Err(MarketError::Outdated(MAX_AGE_HOURS));
     }
-    parse(&response.body, context.rates)
+    Ok(Fetched {
+        priced_at,
+        ..parse(&response.body, context.rates)?.into()
+    })
 }
 
 #[async_trait]
@@ -110,7 +108,7 @@ impl Market for WhiteMarket {
         }
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
         fetch_from(PRICES, context).await
     }
 }
@@ -207,7 +205,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_old_file_is_refused() {
+    async fn an_old_file_is_refused_and_a_newer_one_brings_its_own_time() {
         let server = MockServer::start().await;
         for (route, date) in [
             ("/old", "Sun, 27 Dec 2020 20:29:00 GMT"),
@@ -231,11 +229,10 @@ mod tests {
         };
         let old = fetch_from(&format!("{}/old", server.uri()), &context).await;
         assert!(matches!(old, Err(MarketError::Outdated(MAX_AGE_HOURS))));
-        assert!(
-            fetch_from(&format!("{}/new", server.uri()), &context)
-                .await
-                .is_ok()
-        );
+        let new = fetch_from(&format!("{}/new", server.uri()), &context)
+            .await
+            .unwrap();
+        assert_eq!(new.priced_at, Some(4_070_550_540_000));
     }
 
     #[tokio::test]

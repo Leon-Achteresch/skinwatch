@@ -6,7 +6,7 @@ use serde::Deserialize;
 use skinwatch_core::types::{Bps, SellTier};
 
 use super::*;
-use crate::fees::{sale_credit, settle};
+use crate::fees::{is_order_too_small, sale_credit, settle};
 use crate::offers::listing_price;
 use crate::testing::free_market;
 
@@ -197,6 +197,7 @@ struct Result {
     missing: u64,
     net: Cents,
     sites: usize,
+    small_orders: usize,
 }
 
 impl Result {
@@ -241,6 +242,11 @@ fn result_of(problem: &Problem, units: &[Vec<u32>]) -> Result {
         missing,
         net,
         sites: totals.iter().filter(|(_, _, used)| *used).count(),
+        small_orders: totals
+            .iter()
+            .zip(&problem.sites)
+            .filter(|((_, purchases, _), fees)| is_order_too_small(*purchases, fees))
+            .count(),
     }
 }
 
@@ -248,7 +254,9 @@ fn proven_result(problem: &Problem) -> Result {
     let solution = solve(problem);
     assert!(solution.proven_optimal);
     assert_eq!(solution.gap_cents, 0);
-    result_of(problem, &solution.units)
+    let result = result_of(problem, &solution.units);
+    assert_eq!(result.small_orders, 0);
+    result
 }
 
 fn assert_cases_match(file: &str, at_least: usize) {
@@ -326,7 +334,7 @@ fn brute_force(problem: &Problem) -> Result {
             let within_limit = problem.max_sites.is_none_or(|limit| result.sites <= limit);
             let is_better =
                 best.is_none_or(|best: Result| result.rank(problem) > best.rank(problem));
-            if within_limit && is_better {
+            if within_limit && result.small_orders == 0 && is_better {
                 *best = Some(result);
             }
             return;
@@ -387,6 +395,7 @@ fn any_site() -> impl Strategy<Value = FeeProfile> {
         prop_oneof![Just(0), 0..100i64],
         prop::bool::weighted(0.6),
         prop::bool::weighted(0.8),
+        prop_oneof![2 => Just(0), 1 => 0..12_000i64],
     )
         .prop_map(
             |(
@@ -397,6 +406,7 @@ fn any_site() -> impl Strategy<Value = FeeProfile> {
                 deposit_fixed_cents,
                 balance_reusable,
                 payout_possible,
+                purchase_min_cents,
             )| FeeProfile {
                 payout_bps,
                 payout_fixed_cents,
@@ -405,6 +415,7 @@ fn any_site() -> impl Strategy<Value = FeeProfile> {
                 deposit_fixed_cents,
                 balance_reusable,
                 payout_possible,
+                purchase_min_cents,
                 ..free_market()
             },
         )
@@ -482,6 +493,7 @@ proptest! {
         percent in 1i64..60,
     ) {
         prop_assume!(problem.items.iter().any(|item| !item.lots.is_empty()));
+        problem.sites.iter_mut().for_each(|site| site.purchase_min_cents = 0);
         let before = proven_result(&problem).rank(&problem);
         let filled: Vec<usize> =
             (0..problem.items.len()).filter(|&item| !problem.items[item].lots.is_empty()).collect();

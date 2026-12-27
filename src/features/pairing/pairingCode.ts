@@ -1,4 +1,5 @@
 import { getPlatform } from '@/lib/platform'
+import { parseUrl } from '@/lib/url'
 
 const CODE = /#pair=([^&\s]+)/
 
@@ -13,8 +14,8 @@ export function takePairingCode(): string | null {
 export const appLink = (code: string) => `skinwatch://pair?link=${encodeURIComponent(`${location.origin}/#pair=${code}`)}`
 
 export function serverOf(link: string): string | null {
-  if (!URL.canParse(link)) return null
-  const url = new URL(link)
+  const url = parseUrl(link)
+  if (!url) return null
   if (url.protocol === 'skinwatch:') return serverOf(url.searchParams.get('link') ?? '')
   return /^https?:$/.test(url.protocol) && CODE.test(url.hash) ? url.host : null
 }

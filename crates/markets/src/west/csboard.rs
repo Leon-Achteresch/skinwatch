@@ -8,7 +8,7 @@ use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{FeeProfile, MarketAccess, MarketInfo, MarketKind};
 
 use super::not_empty;
-use crate::{FetchContext, Market, MarketError, MarketQuote, market_info, unknown_fees};
+use crate::{FetchContext, Fetched, Market, MarketError, MarketQuote, market_info, unknown_fees};
 
 const PRICES: &str = "https://csboard.com/v1/public/prices";
 
@@ -66,8 +66,13 @@ impl Market for CsBoard {
         format!("https://csboard.com/en/items/{}", words.join("-"))
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        parse(&context.http.get(PRICES, &[]).await?.body, context.rates)
+    fn merges_phases(&self) -> bool {
+        true
+    }
+
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        let response = context.http.get(PRICES, &[]).await?;
+        parse(&response.body, context.rates).map(Fetched::from)
     }
 }
 

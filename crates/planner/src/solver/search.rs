@@ -227,8 +227,8 @@ impl<'m> Search<'m> {
         relaxation: &Relaxation,
         relaxed: &Relaxed,
     ) -> Option<usize> {
-        let rating = Ledger::new(self.model, relaxed.assignment.clone()).rating();
-        let over_limit = rating.sites_over_limit.0 > 0;
+        let ledger = Ledger::new(self.model, relaxed.assignment.clone());
+        let over_limit = ledger.rating().sites_over_limit.0 > 0;
         let mut is_used = vec![false; self.model.wallets.len()];
         for (lot, &units) in self.model.lots.iter().zip(&relaxed.assignment) {
             is_used[lot.wallet] |= units > 0;
@@ -240,7 +240,15 @@ impl<'m> Search<'m> {
             } else {
                 0.0
             };
-            relaxation.overestimate(wallet, balance) + self.model.site_penalty as f64 + over_limit
+            let small_order = if ledger.has_small_order(self.model.wallets[wallet].site) {
+                1.0
+            } else {
+                0.0
+            };
+            relaxation.overestimate(wallet, balance)
+                + self.model.site_penalty as f64
+                + over_limit
+                + small_order
         };
         (0..self.model.wallets.len())
             .filter(|&wallet| node.region.modes[wallet] == Mode::Undecided && is_used[wallet])

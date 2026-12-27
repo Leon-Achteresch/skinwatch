@@ -10,10 +10,10 @@ use skinwatch_core::types::{
     Confidence, FeeProfile, MarketAccess, MarketInfo, MarketKind, SellTier,
 };
 
-use super::{asks, one_by_one, phase, rows};
+use super::{asks, phase, rows, wanted_only};
 use crate::{
-    Coverage, FetchContext, Market, MarketError, MarketQuote, encode, market_info, merge_cheapest,
-    unknown_fees,
+    Coverage, FetchContext, Fetched, Market, MarketError, MarketQuote, encode, market_info,
+    merge_cheapest, one_by_one, unknown_fees,
 };
 
 const API: &str = "https://skinbaron.de/api/v2";
@@ -208,7 +208,7 @@ async fn fetch_from(
     api: &str,
     context: &FetchContext<'_>,
     pause: Duration,
-) -> Result<Vec<MarketQuote>, MarketError> {
+) -> Result<Fetched, MarketError> {
     let variants = parse_menu(
         &context
             .http
@@ -216,16 +216,16 @@ async fn fetch_from(
             .await?
             .body,
     )?;
-    let queries = context
-        .wanted
-        .iter()
-        .take(MAX_ITEMS)
-        .flat_map(|name| searches(&variants, name))
-        .take(MAX_REQUESTS);
-    let urls = queries
-        .map(|query| format!("{api}/Browsing/FilterOffers?appId=730&language=en&sort=CF&otherCurrency=EUR&page=1&{query}"))
-        .collect();
-    one_by_one(context, urls, pause, |body| parse(body, context.rates)).await
+    let urls = |name: &str| {
+        let queries = searches(&variants, name).into_iter();
+        queries
+            .map(|query| format!("{api}/Browsing/FilterOffers?appId=730&language=en&sort=CF&otherCurrency=EUR&page=1&{query}"))
+            .collect()
+    };
+    one_by_one(context, MAX_REQUESTS, pause, urls, |_, answer| {
+        Ok(wanted_only(parse(&answer?.body, context.rates)?, context))
+    })
+    .await
 }
 
 #[async_trait]
@@ -274,7 +274,7 @@ impl Market for SkinBaron {
         Duration::from_secs(900)
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
         fetch_from(API, context, PAUSE).await
     }
 }
@@ -282,6 +282,7 @@ impl Market for SkinBaron {
 #[cfg(test)]
 mod tests {
     use skinwatch_core::http::Http;
+    use skinwatch_core::names::PHASES;
     use wiremock::matchers::{path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -308,7 +309,7 @@ mod tests {
         ] {
             assert_eq!(
                 *find(&quotes, name),
-                MarketQuote::ask(name, 143_561, Some(2))
+                MarketQuote::ask(name, 143_561, Some(1))
             );
         }
         assert_eq!(
@@ -422,8 +423,67 @@ mod tests {
         };
         let quotes = fetch_from(&server.uri(), &context, Duration::ZERO)
             .await
+            .unwrap()
+            .quotes;
+        assert_eq!(quotes, vec![MarketQuote::ask(name, 143_561, Some(1))]);
+    }
+
+    #[tokio::test]
+    async fn too_many_phases_leave_whole_skins_for_the_next_round() {
+        let knives = ["Karambit", "Bayonet", "Flip Knife"];
+        let phases: Vec<_> = (0..21)
+            .map(|index| {
+                let name = format!("{} | Doppler {}", knives[index / 7], PHASES[index % 7]);
+                serde_json::json!({"n": {"en": name}, "vId": index})
+            })
+            .collect();
+        let server = MockServer::start().await;
+        Mock::given(path("/Menu/Load"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"nodes": phases})),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(path("/Browsing/FilterOffers"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_string(r#"{"aggregatedMetaOffers":[]}"#),
+            )
+            .expect(MAX_REQUESTS as u64)
+            .mount(&server)
+            .await;
+        let wanted: Vec<_> = knives
+            .iter()
+            .map(|knife| format!("★ {knife} | Doppler (Factory New)"))
+            .chain((0..22).map(|index| format!("Kiste {index}")))
+            .collect();
+        let context = FetchContext {
+            http: &Http::default(),
+            rates: &rates(),
+            key: None,
+            wanted: &wanted,
+        };
+        let fetched = fetch_from(&server.uri(), &context, Duration::ZERO)
+            .await
             .unwrap();
-        assert_eq!(quotes, vec![MarketQuote::ask(name, 143_561, Some(2))]);
+        assert_eq!(fetched.not_asked, wanted[22..]);
+        assert!(fetched.failed.is_empty() && fetched.failure.is_none());
+        server.verify().await;
+    }
+
+    #[test]
+    fn dearer_copies_are_not_counted_at_the_lowest_price() {
+        let offers = [39.99, 45.0, 60.0, 39.99].map(|price| {
+            serde_json::json!({"singleOffer": {
+                "localizedName": "AK-47 | Redline",
+                "localizedExteriorName": "Field-Tested",
+                "itemPrice": price
+            }})
+        });
+        let body = serde_json::json!({"aggregatedMetaOffers": offers}).to_string();
+        assert_eq!(
+            parse(body.as_bytes(), &rates()).unwrap(),
+            [MarketQuote::ask(REDLINE, 3999, Some(2))]
+        );
     }
 
     #[tokio::test]

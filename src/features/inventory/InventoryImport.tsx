@@ -1,5 +1,5 @@
 import { ExternalLink, LoaderCircle } from 'lucide-react'
-import { type ReactNode, useId, useRef } from 'react'
+import { type ReactNode, useId, useRef, useState } from 'react'
 import { errorCode, errorMessage } from '@/lib/api'
 import { Button } from '@/components/ui/Button'
 import { Kbd } from '@/components/ui/Display'
@@ -8,10 +8,13 @@ import { useMedia } from '@/lib/media'
 import { shortcut } from '@/lib/platform'
 import { useCommand } from '@/lib/queries'
 
+const SHOWN_CHARACTERS = 200
+
 export function InventoryImport({ onDone }: { onDone: () => void }) {
   const openPage = useCommand('open_inventory_page')
   const importInventory = useCommand('import_inventory')
   const field = useRef<HTMLTextAreaElement>(null)
+  const [pasted, setPasted] = useState('')
   const errorId = useId()
   const hasKeyboard = !useMedia('(pointer: coarse)')
   const error = importInventory.error
@@ -45,13 +48,14 @@ export function InventoryImport({ onDone }: { onDone: () => void }) {
         <div className="relative">
           <textarea
             ref={field}
-            value=""
+            value={importInventory.isPending ? '' : pasted}
             readOnly={importInventory.isPending}
             onChange={() => undefined}
             onPaste={(event) => {
               event.preventDefault()
               if (importInventory.isPending) return
               const json = event.clipboardData.getData('text/plain')
+              setPasted(json.slice(0, SHOWN_CHARACTERS))
               void importInventory.mutateAsync({ json }).then(onDone, () => undefined)
             }}
             aria-label="Kopierten Text einfügen"
@@ -59,7 +63,8 @@ export function InventoryImport({ onDone }: { onDone: () => void }) {
             aria-describedby={importInventory.isError ? errorId : undefined}
             placeholder={importInventory.isPending ? '' : hasKeyboard ? `Hier einfügen mit ${shortcut('V')}` : 'Hier einfügen'}
             className={cx(
-              'bg-canvas placeholder:text-soft focus:border-accent block h-16 w-full resize-none rounded-lg border border-dashed px-3 py-5 text-center outline-none',
+              'bg-canvas placeholder:text-soft focus:border-accent block h-16 w-full resize-none rounded-lg border border-dashed px-3 text-center outline-none select-text',
+              pasted ? 'py-2' : 'py-5',
               importInventory.isError ? 'border-bad!' : 'border-neutral-600',
             )}
           />

@@ -61,10 +61,25 @@ impl Engine {
                 continue;
             };
             let comparison = view.compare(&entry.name, entry.quantity, now);
-            let Some(best) = best_offer(entry.side, &comparison) else {
+            let Some(best) = best_offer(entry.side, &comparison, entry.quantity) else {
                 continue;
             };
-            if entry.armed && reaches(entry.side, best.total_cents, target_cents) {
+            let changes = |total_cents| {
+                if entry.armed {
+                    reaches(entry.side, total_cents, target_cents)
+                } else {
+                    moved_back(entry.side, total_cents, target_cents)
+                }
+            };
+            if !changes(best.total_cents) {
+                continue;
+            }
+            let known = view.compare_through_outages(&entry.name, entry.quantity, now);
+            let known = best_offer(entry.side, &known, entry.quantity);
+            if known.is_some_and(|known| !changes(known.total_cents)) {
+                continue;
+            }
+            if entry.armed {
                 fired.push(AlertEvent {
                     id: 0,
                     entry_id: entry.id,
@@ -77,7 +92,7 @@ impl Engine {
                     at: now,
                     seen: false,
                 });
-            } else if !entry.armed && moved_back(entry.side, best.total_cents, target_cents) {
+            } else {
                 armed.push(entry.id);
             }
         }
@@ -110,6 +125,7 @@ impl Engine {
             state.unseen_alerts = unseen;
             state.dirty.state = true;
         }
+        self.save_all().await;
         if notify {
             fired
                 .into_iter()
@@ -130,7 +146,7 @@ impl Engine {
             }
             cache
                 .plans
-                .retain(|(_, plan)| now - plan.computed_at < PLAN_AGE);
+                .retain(|(_, plan)| (0..PLAN_AGE).contains(&(now - plan.computed_at)));
             if let Some((_, plan)) = cache.plans.iter().find(|(known, _)| *known == options) {
                 return Ok(plan.clone());
             }
@@ -183,7 +199,7 @@ impl Engine {
                     .filter(|entry| entry.side == side)
                     .filter_map(|entry| {
                         let comparison = view.compare(&entry.name, entry.quantity, now);
-                        let best = best_offer(side, &comparison)?;
+                        let best = best_offer(side, &comparison, entry.quantity)?;
                         Some(WidgetRow {
                             name: entry.name.clone(),
                             market: best.market_name.clone(),

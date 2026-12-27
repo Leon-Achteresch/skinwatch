@@ -87,7 +87,7 @@ describe('PlanView', () => {
     )
     expect(await screen.findByText('2 Verkaufspreise sind unsicher')).toBeVisible()
     expect(screen.getByText('Unter der Mindestauszahlung')).toBeVisible()
-    expect(screen.getAllByText('Unsicher: keine Verkäufe bekannt').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Unsicher: keine Verkaufsdaten').length).toBeGreaterThan(0)
   })
 
   it('does not present store credit as a good cash sale', async () => {
@@ -118,9 +118,40 @@ describe('PlanView', () => {
     renderPlan(
       planWith(({ steps: [first] }) => ({
         steps: [{ ...first!, offer: { ...first!.offer, priceCents: 40_000, askCents: 70_000, totalCents: 39_000, warnings: [] } }],
+        cashFlows: [
+          { marketId: first!.offer.marketId, marketName: 'Site', proceedsCents: 39_000, purchasesCents: 0, depositCents: 0, payoutCents: 39_000, feesCents: 1_000 },
+        ],
       })),
     )
     expect(await screen.findByText(/^Für 400,00\s€ einstellen, du bekommst 390,00\s€$/)).toBeVisible()
+  })
+
+  it('says that the price of a purchase only holds for the first unit', async () => {
+    renderPlan(planWith(({ steps }) => ({ steps: steps.map((step) => ({ ...step, quantity: 3 })) })))
+    const purchases = await screen.findAllByText('Weitere Stücke können mehr kosten', { exact: false })
+    expect(purchases).toHaveLength(2)
+  })
+
+  it('says at the row and at the step when a skin cannot be traded yet', async () => {
+    renderPlan()
+    const row = (await screen.findByRole('button', { name: 'Details zu M4A1-S | Printstream (Minimal Wear)' })).closest('li')!
+    await waitFor(() => expect(row).toHaveTextContent(/Handelbar ab \d\d\.\d\d\./))
+    const step = screen.getByRole('button', { name: /^Öffnen, M4A1-S/ }).closest('li')!
+    expect(step).toHaveTextContent(/Handelbar ab \d\d\.\d\d\. · Für/)
+    expect(screen.getByRole('button', { name: /^Öffnen, Desert Eagle/ }).closest('li')).not.toHaveTextContent('Handelbar ab')
+  })
+
+  it('keeps a wrong target in the field and says what is expected', async () => {
+    const { call, user } = renderPlan()
+    const target = await screen.findByRole('textbox', { name: `Mindestens pro Stück nach Gebühren, ${BLAZE}` })
+    await user.clear(target)
+    await user.type(target, 'abc{Enter}')
+    expect(target).toHaveValue('abc')
+    expect(screen.getByRole('alert')).toHaveTextContent('Betrag wie 12,50')
+    expect(lastUpdate(call)).toBeUndefined()
+    await user.clear(target)
+    await user.type(target, '1.000{Enter}')
+    await waitFor(() => expect(lastUpdate(call)?.targetCents).toBe(100_000))
   })
 
   it('never invents an amount when nothing can be placed', async () => {

@@ -81,12 +81,13 @@ export function MoneyInput({ cents, onCommit, label, placeholder = 'Kein Ziel', 
 }) {
   const shown = cents === null ? '' : formatMoney(cents)
   const [draft, setDraft] = useState(shown)
+  const [left, setLeft] = useState(false)
   const errorId = useId()
   useEffect(() => setDraft(shown), [shown])
   const parsed = parseMoney(draft)
   const invalid = Number.isNaN(parsed) || parsed === 0
   const commit = () => {
-    if (invalid) setDraft(shown)
+    if (invalid) setLeft(true)
     else if (parsed !== cents) onCommit(parsed)
     else setDraft(shown)
   }
@@ -94,7 +95,10 @@ export function MoneyInput({ cents, onCommit, label, placeholder = 'Kein Ziel', 
     <>
       <TextInput
         value={draft}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          setLeft(false)
+          setDraft(event.target.value)
+        }}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur()
@@ -111,8 +115,8 @@ export function MoneyInput({ cents, onCommit, label, placeholder = 'Kein Ziel', 
         className={cx('money text-right', invalid && 'border-bad!', className)}
       />
       {invalid && (
-        <span id={errorId} role="alert" className="sr-only">
-          Bitte einen Betrag wie 12,50 eingeben.
+        <span id={errorId} role="alert" className={left ? 'mt-1 block w-full text-right text-[11px] leading-4 text-red-300' : 'sr-only'}>
+          Betrag wie 12,50
         </span>
       )}
     </>

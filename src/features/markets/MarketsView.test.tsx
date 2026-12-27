@@ -36,6 +36,17 @@ async function openPanel(name: string) {
   return within(screen.getByRole('dialog', { name: `${name} einstellen` }))
 }
 
+test('knows its own fees again after a round trip and offers the way back', async () => {
+  const panel = await openPanel('Skinport')
+  expect(panel.getByRole('button', { name: 'Gebühren speichern' })).toBeDisabled()
+  const fee = panel.getByLabelText('Verkaufsgebühr')
+  await userEvent.clear(fee)
+  await userEvent.type(fee, '7')
+  await userEvent.click(panel.getByRole('button', { name: 'Gebühren speichern' }))
+  await userEvent.click(await panel.findByRole('button', { name: 'Auf Standard zurück' }))
+  expect(calls('set_market_fees').at(-1)).toEqual({ id: 'skinport', fees: null })
+})
+
 test('counts live pages without link-only pages and names the reason of a failure', async () => {
   show()
   expect(await screen.findByText('7 von 10')).toBeVisible()

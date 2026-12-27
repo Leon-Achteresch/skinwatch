@@ -37,6 +37,49 @@ test('keeps the last data while the server is away and reloads everything afterw
   expect(screen.queryByText(/^Offline seit/)).not.toBeInTheDocument()
 })
 
+const back = async () => {
+  await act(() => new Promise<void>((resolve) => {
+    window.addEventListener('popstate', () => setTimeout(resolve), { once: true })
+    history.back()
+  }))
+}
+const goTo = (name: string) => userEvent.click(screen.getAllByRole('button', { name })[0]!)
+const settled = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+
+test('goes back through the dialog and then through the views', async () => {
+  renderWithBackend(<App />)
+  await screen.findByText('Du zahlst noch')
+  await goTo('Marktplätze')
+  await userEvent.click(await screen.findByRole('button', { name: 'CSFloat' }))
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+  await settled()
+
+  await back()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Marktplätze' })).toBeInTheDocument()
+  await back()
+  expect(screen.getByRole('heading', { name: 'Tauschplan' })).toBeInTheDocument()
+})
+
+test('a dialog closed by hand leaves no extra step back and the address keeps the view', async () => {
+  renderWithBackend(<App />)
+  await screen.findByText('Du zahlst noch')
+  await goTo('Marktplätze')
+  await userEvent.click(await screen.findByRole('button', { name: 'Skinport' }))
+  await settled()
+  await userEvent.click(screen.getByRole('button', { name: 'Schließen' }))
+  await settled()
+  expect(location.hash).toBe('#markets')
+  await back()
+  expect(screen.getByRole('heading', { name: 'Tauschplan' })).toBeInTheDocument()
+})
+
+test('starts in the view of the address', async () => {
+  history.replaceState(null, '', '/?remote#alerts')
+  renderWithBackend(<App />)
+  expect(await screen.findByRole('heading', { name: 'Alarme' })).toBeInTheDocument()
+})
+
 test('stays quiet about a short drop', () => {
   vi.useFakeTimers()
   renderWithBackend(<App />)

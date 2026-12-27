@@ -9,11 +9,18 @@ use serde::de::DeserializeOwned;
 use skinwatch_core::types::{AlertEvent, CatalogItem, Cents, PricePoint, Side, UnixMs};
 
 use crate::EngineError;
+use crate::schedule::DAY;
 use crate::state::Entry;
 
 pub const FILE: &str = "skinwatch.db";
 const ALERTS_KEPT: u32 = 500;
 const POINT_PAUSE: i64 = 30 * 60_000;
+const HISTORY_STEPS: [(i64, Option<i64>); 3] = [
+    (400 * DAY, None),
+    (90 * DAY, Some(7 * DAY)),
+    (2 * DAY, Some(DAY)),
+];
+pub const THINNED_AT_ONCE: u32 = 2_000;
 
 const MIGRATIONS: [&str; 1] = ["
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -163,6 +170,7 @@ fn connect(file: &Path) -> Result<Connection, OpenError> {
     }
     connection.pragma_update(None, "journal_mode", "WAL")?;
     connection.pragma_update(None, "synchronous", "NORMAL")?;
+    connection.pragma_update(None, "temp_store", "MEMORY")?;
     connection.pragma_update(None, "journal_size_limit", 16 * 1024 * 1024)?;
     connection.pragma_update(None, "foreign_keys", true)?;
     let check: String = connection.pragma_query_value(None, "quick_check", |row| row.get(0))?;
@@ -362,22 +370,28 @@ pub fn insert_points(
     Ok(())
 }
 
-pub fn thin_points(
-    connection: &Connection,
-    daily_before: UnixMs,
-    gone_before: UnixMs,
-) -> rusqlite::Result<()> {
-    connection.execute("DELETE FROM price_points WHERE at < ?1", [gone_before])?;
-    connection.execute(
-        "DELETE FROM price_points WHERE at < ?1 AND EXISTS (
-             SELECT 1 FROM price_points later
-             WHERE later.item_id = price_points.item_id AND later.market_id = price_points.market_id
-               AND later.at > price_points.at AND later.at < ?1
-               AND later.at / 86400000 = price_points.at / 86400000
+pub fn item_ids(connection: &Connection) -> rusqlite::Result<Vec<i64>> {
+    connection
+        .prepare("SELECT id FROM items")?
+        .query_map([], |row| row.get(0))?
+        .collect()
+}
+
+pub fn thin_points(connection: &Connection, item: i64, now: UnixMs) -> rusqlite::Result<usize> {
+    let mut thin = connection.prepare_cached(
+        "DELETE FROM price_points WHERE (item_id, market_id, at) IN (
+             SELECT item_id, market_id, at FROM price_points old
+             WHERE item_id = ?1 AND at < ?2 AND (?3 IS NULL OR EXISTS (
+                 SELECT 1 FROM price_points later
+                 WHERE later.item_id = ?1 AND later.market_id = old.market_id
+                   AND later.at > old.at AND later.at < (old.at / ?3 + 1) * ?3
+             )) LIMIT ?4
          )",
-        [daily_before],
     )?;
-    Ok(())
+    HISTORY_STEPS.iter().try_fold(0, |deleted, (age, step)| {
+        let more = thin.execute(params![item, now - age, step, THINNED_AT_ONCE])?;
+        Ok(deleted + more)
+    })
 }
 
 pub fn points(

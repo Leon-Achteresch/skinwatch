@@ -1,6 +1,7 @@
 import type { AppState } from '@/bindings/AppState'
 import type { AppError, Backend, Events } from './api'
 import { getPlatform } from './platform'
+import { parseUrl } from './url'
 
 const RETRY_MS = 3_000
 const TIMEOUT_MS = 90_000
@@ -35,7 +36,7 @@ export async function pairDevice(code: string, deviceName: string): Promise<void
 }
 
 function openTab(url: string) {
-  if (!URL.canParse(url) || new URL(url).protocol !== 'https:') {
+  if (parseUrl(url)?.protocol !== 'https:') {
     throw { code: 'invalid_url', message: 'Diese Adresse ist nicht sicher.' } satisfies AppError
   }
   window.open(url, '_blank', 'noopener,noreferrer')

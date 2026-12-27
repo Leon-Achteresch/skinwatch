@@ -84,9 +84,9 @@ describe('rankOffers', () => {
     expect(rankOffers(offers, 'sell').spreadCents).toBe(0)
   })
 
-  it('still ranks when every offer is risky', () => {
+  it('names no best offer when every offer is risky', () => {
     const { best, others, risky } = rankOffers([offer('a', 1, { warnings: ['stale'] }), offer('b', 2, { warnings: ['stale'] })], 'sell')
-    expect([best?.marketId, others.length, risky.length]).toEqual(['b', 1, 0])
+    expect([best, others.length, risky.map(({ marketId }) => marketId)]).toEqual([undefined, 0, ['b', 'a']])
   })
 
   it('mixes both sides into one market order without duplicates', () => {
@@ -133,6 +133,22 @@ it('names a rarity only when it is certain', () => {
 })
 
 describe('ItemDrawer', () => {
+  it('recommends nothing when no offer can be trusted', async () => {
+    const risky = [offer('Steam', 169_016, { warnings: ['noPayoutToGermany', 'anyPhase'] }), offer('DMarket', 154_156, { warnings: ['anyPhase'] })]
+    show(REDLINE, { compare_item: () => ({ item: { ...plainItem, name: REDLINE }, sell: risky, sellNow: risky, buy: risky, links: [] }) })
+    expect(await screen.findByText('Gerade kein verlässliches Angebot')).toBeInTheDocument()
+    expect(screen.queryByText('Hier bekommst du am meisten')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('list', { name: 'Angebote mit Vorsicht' })).getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.queryByText(/zum besten Angebot/)).not.toBeInTheDocument()
+  })
+
+  it('does not offer to sell what no market takes', async () => {
+    show('5 Year Veteran Coin')
+    expect(await screen.findByText('Nicht verkaufbar')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ich verkaufe das' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Erneut versuchen' })).not.toBeInTheDocument()
+  })
+
   it('opens the page of the best offer and switches the side', async () => {
     const calls = show(REDLINE)
     await userEvent.click(await screen.findByRole('button', { name: /Hier bekommst du am meisten.*Market\.CSGO/ }))

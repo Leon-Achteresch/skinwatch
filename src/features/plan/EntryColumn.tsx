@@ -1,4 +1,4 @@
-import { Bell, BellOff, Boxes, Check, Plus, Search, Tag, Trash2, TriangleAlert } from 'lucide-react'
+import { Bell, BellOff, Boxes, Check, Lock, Plus, Search, Tag, Trash2, TriangleAlert } from 'lucide-react'
 import type { Offer } from '@/bindings/Offer'
 import type { Plan } from '@/bindings/Plan'
 import type { PlanOptions } from '@/bindings/PlanOptions'
@@ -10,6 +10,8 @@ import { Badge, Card, EmptyState, ItemImage, ItemName, MarketMark, Skeleton } fr
 import { cx } from '@/lib/cx'
 import { formatMoney } from '@/lib/format'
 import { WARNING_TEXT, warningTone } from '@/lib/labels'
+import { lockText } from '@/features/inventory/model'
+import { useStoredInventory } from '@/lib/queries'
 import { REASON_TEXT, useEntryStatus, warningsOf } from './model'
 import { QuantityInput } from './QuantityInput'
 import type { EntryChange } from './useWatchEntries'
@@ -70,7 +72,10 @@ function EntryRow({ entry, plan, planPending, options, onUpdate, onRemove, openI
   const copy = COPY[entry.side]
   const { name } = entry.item
   const change = (patch: EntryChange['patch']) => onUpdate({ id: entry.id, patch })
-  const { loading, muted, reason, placed, offers, cents, reached, gapCents } = useEntryStatus(entry, plan, options)
+  const { loading, muted, reason, placed, offers, cents, creditCents, units, reached, gapCents } = useEntryStatus(entry, plan, options)
+  const inventory = useStoredInventory()
+  const lock = entry.side === 'sell' ? lockText(inventory.data?.items, name) : null
+  const each = cents / units
   const hasTarget = entry.targetCents !== null
   const alerting = entry.alertEnabled && hasTarget
   const alertLabel = !hasTarget ? 'Alarm braucht erst ein Ziel' : alerting ? 'Alarm ausschalten' : 'Alarm einschalten'
@@ -85,7 +90,7 @@ function EntryRow({ entry, plan, planPending, options, onUpdate, onRemove, openI
           onClick={() => openItem(name)}
           className="min-w-0 flex-1 rounded text-left after:absolute after:inset-0"
         >
-          <ItemName name={name} rarityColor={entry.item.rarityColor} />
+          <ItemName item={entry.item} />
         </button>
         <EntryPrice offers={offers} cents={cents} loading={planPending || loading} muted={muted} />
       </div>
@@ -151,8 +156,17 @@ function EntryRow({ entry, plan, planPending, options, onUpdate, onRemove, openI
           </Badge>
         )}
         {placed && reached === false && !reason && <Badge>{REASON_TEXT.targetNotReached}</Badge>}
-        {entry.quantity > 1 && offers.length === 1 && offers[0] && (
-          <span className="money text-soft text-[11px]">je {formatMoney(offers[0].totalCents)}</span>
+        {lock && (
+          <Badge tone="warn">
+            <Lock className="size-3" aria-hidden />
+            {lock}
+          </Badge>
+        )}
+        {creditCents > 0 && <Badge tone="warn">{formatMoney(creditCents)} bleiben als Guthaben</Badge>}
+        {units > 1 && offers.length === 1 && (
+          <span className="money text-soft text-[11px]">
+            {Number.isInteger(each) ? 'je' : 'je etwa'} {formatMoney(each)}
+          </span>
         )}
         {warningsOf(offers).map((warning) => (
           <Badge key={warning} tone={warningTone(warning)}>

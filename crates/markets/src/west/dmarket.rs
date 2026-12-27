@@ -9,7 +9,9 @@ use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{Cents, Confidence, FeeProfile, MarketAccess, MarketInfo, MarketKind};
 
 use super::{not_empty, rows};
-use crate::{FetchContext, Market, MarketError, MarketQuote, encode, market_info, unknown_fees};
+use crate::{
+    FetchContext, Fetched, Market, MarketError, MarketQuote, encode, market_info, unknown_fees,
+};
 
 const PRICES: &str = "https://api.dmarket.com/marketplace-api/v1/aggregated-prices";
 const MAX_PAGES: usize = 60;
@@ -127,8 +129,14 @@ impl Market for DMarket {
         Duration::from_secs(600)
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        fetch_pages(context.http, PRICES, context.rates, PAUSE).await
+    fn merges_phases(&self) -> bool {
+        true
+    }
+
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        fetch_pages(context.http, PRICES, context.rates, PAUSE)
+            .await
+            .map(Fetched::from)
     }
 }
 

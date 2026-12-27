@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import type { WatchEntry } from '@/bindings/WatchEntry'
-import { filterItems, holdText, NO_FILTER, sellChanges, summarize } from './model'
+import { filterItems, holdText, lockText, NO_FILTER, sellChanges, summarize } from './model'
 
 const owned = (assetId: string, name: string, patch: Partial<InventoryItem> = {}): InventoryItem => ({
   assetId,
@@ -74,16 +74,26 @@ test('never sells more of a stack than is left after a reload', () => {
 test('merges equal skins into one new entry', () => {
   const items = [owned('a', 'AK'), owned('b', 'AK'), owned('c', 'M4')]
   expect(sellChanges(items, new Map([['a', 1], ['b', 1]]), [])).toEqual([
-    { assetIds: ['a', 'b'], create: { side: 'sell', name: 'AK', quantity: 2, targetCents: null } },
+    { assetIds: ['a', 'b'], added: 2, skipped: 0, create: { side: 'sell', name: 'AK', quantity: 2, targetCents: null } },
   ])
 })
 
 test('never lists more than you own and keeps the target price', () => {
   const items = [owned('a', 'AK'), owned('b', 'AK')]
   const both = new Map([['a', 1], ['b', 1]])
-  expect(sellChanges(items, both, [listed('AK', 1)])[0]?.update).toMatchObject({ quantity: 2, targetCents: 500 })
-  expect(sellChanges(items, both, [listed('AK', 2)])).toEqual([{ assetIds: ['a', 'b'] }])
-  expect(sellChanges(items, both, [listed('AK', 5)])).toEqual([{ assetIds: ['a', 'b'] }])
+  expect(sellChanges(items, both, [listed('AK', 1)])[0]).toMatchObject({ added: 1, skipped: 1, update: { quantity: 2, targetCents: 500 } })
+  expect(sellChanges(items, both, [listed('AK', 2)])).toEqual([{ assetIds: ['a', 'b'], added: 0, skipped: 2 }])
+  expect(sellChanges(items, both, [listed('AK', 5)])).toEqual([{ assetIds: ['a', 'b'], added: 0, skipped: 2 }])
   expect(sellChanges(items, both, [listed('AK', 2, { inPlan: false })])[0]?.update).toMatchObject({ quantity: 2, inPlan: true })
   expect(sellChanges(items, both, [listed('AK', 2, { side: 'buy' })])[0]?.create).toMatchObject({ quantity: 2 })
+})
+
+test('a skin is locked only while every owned unit is locked', () => {
+  const now = new Date(2026, 0, 1).getTime()
+  const locked = (assetId: string, day: number) => owned(assetId, 'AK', { tradable: false, tradableAfter: new Date(2026, 0, day).getTime() })
+  expect(lockText([locked('a', 5), locked('b', 2)], 'AK', now)).toBe('Handelbar ab 02.01.')
+  expect(lockText([locked('a', 5), owned('b', 'AK')], 'AK', now)).toBeNull()
+  expect(lockText([owned('a', 'AK', { tradable: false })], 'AK', now)).toBe('Nicht handelbar')
+  expect(lockText([locked('a', 5)], 'M4', now)).toBeNull()
+  expect(lockText(undefined, 'AK', now)).toBeNull()
 })

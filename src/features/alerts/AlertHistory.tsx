@@ -50,7 +50,7 @@ export function AlertHistory({ alerts, openItem }: { alerts: AlertEvent[]; openI
   if (!alerts.length) {
     return (
       <Card className="text-soft px-4 py-3">
-        <p>Noch kein Alarm. Sobald ein Ziel erreicht ist, steht es hier.</p>
+        <p>Noch kein Alarm. Skinwatch prüft deine Ziele, sobald neue Preise geladen sind.</p>
       </Card>
     )
   }
@@ -78,7 +78,7 @@ export function AlertHistory({ alerts, openItem }: { alerts: AlertEvent[]; openI
                       onClick={() => openItem(alert.item.name)}
                       className={ROW_BUTTON}
                     >
-                      <ItemName name={alert.item.name} rarityColor={alert.item.rarityColor} />
+                      <ItemName item={alert.item} />
                     </button>
                     {isNew(alert) && <Badge tone="accent">Neu</Badge>}
                   </div>

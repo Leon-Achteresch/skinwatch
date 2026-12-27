@@ -7,11 +7,12 @@ import { Button } from '@/components/ui/Button'
 import { TextInput } from '@/components/ui/Controls'
 import { ItemImage, ItemName, Skeleton } from '@/components/ui/Display'
 import { useToast } from '@/components/ui/Overlay'
+import { CATALOG_LOADING } from '@/features/search/SearchPalette'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { useCommand, useEntries, useSearch } from '@/lib/queries'
 
-export function ListSearch({ catalogLoading }: { catalogLoading: boolean }) {
+export function ListSearch() {
   const [query, setQuery] = useState('')
   const search = useSearch(query)
   const entries = useEntries()
@@ -55,8 +56,8 @@ export function ListSearch({ catalogLoading }: { catalogLoading: boolean }) {
           <Hint>
             {!searching
               ? 'Such einen Skin und wähle Verkaufen oder Kaufen.'
-              : catalogLoading
-                ? 'Die Skin-Liste lädt noch. Du kannst das auch später machen.'
+              : search.data === null
+                ? `${CATALOG_LOADING.title}. ${CATALOG_LOADING.text}`
                 : 'Kein Skin gefunden.'}
           </Hint>
         )}
@@ -74,7 +75,7 @@ function ResultRow({ item, listed, disabled }: { item: CatalogItem; listed: Watc
     <li className="flex h-14 items-center gap-3 px-3 max-md:h-auto max-md:flex-wrap max-md:gap-y-1.5 max-md:py-2">
       <ItemImage src={item.imageUrl} className="size-10" />
       <span className="min-w-0 flex-1 text-left max-md:basis-3/5">
-        <ItemName name={item.name} rarityColor={item.rarityColor} />
+        <ItemName item={item} />
       </span>
       {(['sell', 'buy'] as const).map((side) => (
         <SideButton

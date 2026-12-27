@@ -5,7 +5,7 @@ use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{Confidence, FeeProfile, MarketAccess, MarketInfo, MarketKind};
 
 use super::{Row, ask, slug, valid, with_plain_names};
-use crate::{FetchContext, Market, MarketError, MarketQuote, market_info, unknown_fees};
+use crate::{FetchContext, Fetched, Market, MarketError, MarketQuote, market_info, unknown_fees};
 
 const PRICES_URL: &str = "https://api.waxpeer.com/v1/prices?game=csgo";
 
@@ -68,11 +68,9 @@ impl Market for Waxpeer {
         format!("https://waxpeer.com/{}/item", slug(name))
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        parse(
-            &context.http.get(PRICES_URL, &[]).await?.body,
-            context.rates,
-        )
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        let response = context.http.get(PRICES_URL, &[]).await?;
+        parse(&response.body, context.rates).map(Fetched::from)
     }
 }
 

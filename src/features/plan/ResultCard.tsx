@@ -5,6 +5,7 @@ import { Badge, Card, Skeleton } from '@/components/ui/Display'
 import { cx } from '@/lib/cx'
 import { formatMoney } from '@/lib/format'
 import { netResult, planWarnings } from './model'
+import { planMoney } from './money'
 
 export function NetAmount({ netCents, className }: { netCents: number; className: string }) {
   const { label, cents } = netResult(netCents)
@@ -72,7 +73,8 @@ export function ResultCard({ plan, busy, failed, onRetry, onShowSteps }: {
   onRetry: () => void
   onShowSteps: () => void
 }) {
-  const max = Math.max(plan.proceedsCents, plan.purchasesCents)
+  const { earnedCents, spentCents } = planMoney(plan)
+  const max = Math.max(earnedCents, spentCents)
   const warnings = planWarnings(plan)
   const hasSteps = plan.steps.length > 0
   const saved = plan.savedVsSingleMarketCents
@@ -99,8 +101,8 @@ export function ResultCard({ plan, busy, failed, onRetry, onShowSteps }: {
         </div>
         {hasSteps && (
           <div className="min-w-[min(280px,100%)] flex-1 space-y-2.5">
-            <Bar label="Erlös nach Gebühren" cents={plan.proceedsCents} max={max} accent />
-            <Bar label="Kosten der Käufe" cents={plan.purchasesCents} max={max} />
+            <Bar label="Erlös nach Gebühren" cents={earnedCents} max={max} accent />
+            <Bar label="Kosten der Käufe" cents={spentCents} max={max} />
           </div>
         )}
       </div>

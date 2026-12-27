@@ -7,13 +7,12 @@ export function rankOffers(offers: Offer[], side: Side) {
   const direction = side === 'sell' ? -1 : 1
   const sorted = [...offers].sort((a, b) => direction * (a.totalCents - b.totalCents))
   const safe = sorted.filter((offer) => isTrustworthy(side, offer))
-  const ranked = safe.length ? safe : sorted
-  const [best, ...others] = ranked
+  const [best, ...others] = safe
   return {
     best,
     others,
-    risky: sorted.filter((offer) => !ranked.includes(offer)),
-    spreadCents: best ? Math.abs((ranked.at(-1) ?? best).totalCents - best.totalCents) : 0,
+    risky: sorted.filter((offer) => !safe.includes(offer)),
+    spreadCents: best ? Math.abs((safe.at(-1) ?? best).totalCents - best.totalCents) : 0,
   }
 }
 

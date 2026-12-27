@@ -12,9 +12,10 @@ export const formatCount = (value: number) => count.format(value)
 export function parseMoney(input: string): number | null {
   const cleaned = input.replace(/[\s€]/g, '')
   if (!cleaned) return null
-  const normalized = cleaned.includes(',') ? cleaned.replaceAll('.', '').replace(',', '.') : cleaned
-  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return Number.NaN
-  return Math.round(Number(normalized) * 100)
+  const hasThousands = /^[1-9]\d{0,2}(\.\d{3})+(,\d*)?$/.test(cleaned)
+  const [, whole, decimals = ''] = /^(\d+)(?:[.,](\d{0,2}))?$/.exec(hasThousands ? cleaned.replaceAll('.', '') : cleaned) ?? []
+  if (!whole) return Number.NaN
+  return Number(whole) * 100 + Number(decimals.padEnd(2, '0'))
 }
 
 export function formatAgo(at: number, now = Date.now()): string {
@@ -48,6 +49,6 @@ export function splitName(name: string): { title: string; subtitle: string | nul
   const wear = name.match(WEAR)?.[1]
   const base = name.replace(WEAR, '')
   const [first, ...rest] = base.split(' | ')
-  if (!rest.length) return { title: base, subtitle: null, wear: wear ? WEAR_SHORT[wear]! : null }
+  if (!rest.length) return { title: base, subtitle: base.startsWith('★') ? 'Messer, ohne Lackierung' : null, wear: wear ? WEAR_SHORT[wear]! : null }
   return { title: rest.join(' | '), subtitle: first!, wear: wear ? WEAR_SHORT[wear]! : null }
 }

@@ -150,6 +150,7 @@ impl Engine {
             market.has_key = secrets.get(&market.key_id).is_ok_and(|key| key.is_some());
         }
         refresh::load_all(&db, &mut state)?;
+        state.follow_clock(clock());
         let catalog_file = config.data_dir.join("catalog.json");
         match Catalog::load(&catalog_file) {
             Ok(catalog) => state.catalog = Arc::new(catalog),

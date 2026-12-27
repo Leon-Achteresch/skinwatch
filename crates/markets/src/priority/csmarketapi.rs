@@ -10,10 +10,9 @@ use skinwatch_core::types::{
     Confidence, FeeProfile, MarketAccess, MarketInfo, MarketKind, SellTier,
 };
 
-use super::one_by_one;
 use crate::{
-    Coverage, FetchContext, Market, MarketError, MarketQuote, encode, market_info, merge_cheapest,
-    unknown_fees,
+    Coverage, FetchContext, Fetched, Market, MarketError, MarketQuote, encode, market_info,
+    merge_cheapest, one_by_one, unknown_fees,
 };
 
 const API: &str = "https://api.csmarketapi.com";
@@ -190,7 +189,7 @@ impl Market for CsMarketApi {
         "csmarketapi".into()
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
         load(API, self.code, PAUSE, context).await
     }
 }
@@ -200,27 +199,32 @@ async fn load(
     code: &str,
     pause: Duration,
     context: &FetchContext<'_>,
-) -> Result<Vec<MarketQuote>, MarketError> {
+) -> Result<Fetched, MarketError> {
     let key = context
         .key
         .map(str::trim)
         .filter(|key| !key.is_empty())
         .map(encode)
         .ok_or(MarketError::MissingKey)?;
-    let names = &context.wanted[..context.wanted.len().min(MAX_ITEMS)];
     let url = |name: &str| {
         let (plain, phase) = split_phase(name);
         let name = encode(&plain);
         let phase = phase.map_or_else(String::new, |phase| format!("&phase={}", encode(phase)));
-        format!(
+        vec![format!(
             "{api}/v2/listings/latest/aggregate?market_hash_name={name}&markets={code}&currency=EUR{phase}&key={key}"
-        )
+        )]
     };
-    let parse = |name: &str, body: &[u8]| parse(name, code, body, context.rates);
-    match one_by_one(context.http, names, pause, url, parse).await {
-        Err(MarketError::Http(HttpError::Status(404))) => Err(MarketError::Empty),
-        result => result,
-    }
+    one_by_one(
+        context,
+        MAX_ITEMS,
+        pause,
+        url,
+        |name, answer| match answer {
+            Err(HttpError::Status(404)) => Ok(Vec::new()),
+            answer => parse(name, code, &answer?.body, context.rates),
+        },
+    )
+    .await
 }
 
 #[derive(Deserialize)]
@@ -293,7 +297,7 @@ mod tests {
         server: &MockServer,
         key: Option<&str>,
         wanted: &[String],
-    ) -> Result<Vec<MarketQuote>, MarketError> {
+    ) -> Result<Fetched, MarketError> {
         let (http, rates) = (Http::default(), rates());
         let context = FetchContext {
             http: &http,
@@ -372,7 +376,7 @@ mod tests {
             let error = ask(&server, key, &wanted).await.unwrap_err();
             assert!(matches!(error, MarketError::MissingKey));
         }
-        let quotes = ask(&server, Some(KEY), &wanted).await.unwrap();
+        let quotes = ask(&server, Some(KEY), &wanted).await.unwrap().quotes;
         assert_eq!(quotes.len(), 2);
         assert_eq!(find(&quotes, RUBY).ask_cents, Some(600_000));
         assert_eq!(find(&quotes, REDLINE).ask_cents, Some(1790));
@@ -386,7 +390,6 @@ mod tests {
         for (status, text, requests) in [
             (403, "Zugriff verweigert (403)", 1),
             (429, "Zu viele Anfragen", 1),
-            (404, "Keine Preise in der Antwort", 2),
             (422, "Server antwortet mit 422", 2),
             (503, "Server antwortet mit 503", 2),
             (200, "Unerwartete Antwort: Preisliste fehlt", 2),
@@ -403,6 +406,17 @@ mod tests {
             assert!(!format!("{error:?}").contains("geheim"));
             server.verify().await;
         }
+    }
+
+    #[tokio::test]
+    async fn an_unknown_skin_is_an_answer_without_offers() {
+        let server = MockServer::start().await;
+        Mock::given(any())
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+        let fetched = ask(&server, Some(KEY), &names(&[REDLINE])).await.unwrap();
+        assert!(fetched.quotes.is_empty() && fetched.failed.is_empty());
     }
 
     #[tokio::test]
@@ -467,7 +481,7 @@ mod tests {
             wanted: &names(&[REDLINE]),
         };
         for market in MARKETS {
-            let quotes = market.fetch(&context).await.unwrap();
+            let quotes = market.fetch(&context).await.unwrap().quotes;
             println!("{}: {quotes:?}", market.id);
             assert!((500..=20_000).contains(&find(&quotes, REDLINE).ask_cents.unwrap()));
         }

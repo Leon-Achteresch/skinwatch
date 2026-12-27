@@ -12,11 +12,11 @@ export function useAddToSell(items: InventoryItem[]) {
         try {
           if (change.update) await call('update_entry', { entry: change.update })
           if (change.create) await call('add_entry', { entry: change.create })
-          if (change.update || change.create) result.added++
-          else result.skipped++
+          result.added += change.added
+          result.skipped += change.skipped
           result.done.push(...change.assetIds)
         } catch (error) {
-          result.failed++
+          result.failed += change.added
           result.reason = errorMessage(error)
         }
       }

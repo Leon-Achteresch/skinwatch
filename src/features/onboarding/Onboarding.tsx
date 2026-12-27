@@ -1,9 +1,9 @@
 import { type ReactNode, useState } from 'react'
 import type { AppState } from '@/bindings/AppState'
 import { Button } from '@/components/ui/Button'
-import { Toggle } from '@/components/ui/Controls'
 import { Card } from '@/components/ui/Display'
 import { ConnectDialog } from '@/features/pairing/ConnectDialog'
+import { NotificationsRow } from '@/features/settings/NotificationsRow'
 import { RefreshInterval } from '@/features/settings/RefreshInterval'
 import { Row } from '@/features/settings/Row'
 import { SteamAccountRow, SteamConnect } from '@/features/settings/SteamConnect'
@@ -16,7 +16,7 @@ import { ListSearch } from './ListSearch'
 const STEPS = [
   { title: 'Verbinde dein Steam-Konto', text: 'Dann siehst du, was dein Inventar nach allen Gebühren wert ist.' },
   { title: 'Was willst du tauschen?', text: 'Markiere, was weg soll und was du haben willst. Mehr geht später.' },
-  { title: 'Wie oft sollen wir schauen?', text: 'Wir laden die Preise und melden uns, wenn dein Zielpreis erreicht ist.' },
+  { title: 'Wie oft sollen wir schauen?', text: 'Wir laden die Preise in diesem Abstand und prüfen deine Zielpreise.' },
 ]
 const LAST = STEPS.length - 1
 
@@ -42,7 +42,7 @@ export function Onboarding({ state }: { state: AppState }) {
           <p className="text-soft mt-2">{text}</p>
           <div key={step} className="animate-rise mt-7 min-h-77 max-md:min-h-0">
             {step === 0 && (state.account ? <Panel><SteamAccountRow account={state.account} /></Panel> : <SteamConnect />)}
-            {step === 1 && <ListSearch catalogLoading={state.lastRefreshAt === null} />}
+            {step === 1 && <ListSearch />}
             {step === LAST && (
               <Panel>
                 <Row label="Preise laden" hint="Abstand in Minuten">
@@ -51,13 +51,10 @@ export function Onboarding({ state }: { state: AppState }) {
                     onChange={(refreshMinutes) => setDraft({ ...draft, refreshMinutes })}
                   />
                 </Row>
-                <Row label="Mitteilungen" hint="Wenn ein Zielpreis erreicht ist">
-                  <Toggle
-                    label="Mitteilungen"
-                    checked={draft.notifications}
-                    onChange={(notifications) => setDraft({ ...draft, notifications })}
-                  />
-                </Row>
+                <NotificationsRow
+                  checked={draft.notifications}
+                  onChange={(notifications) => setDraft({ ...draft, notifications })}
+                />
               </Panel>
             )}
           </div>

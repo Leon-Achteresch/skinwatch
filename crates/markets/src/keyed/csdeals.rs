@@ -5,7 +5,7 @@ use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{Confidence, FeeProfile, MarketInfo, MarketKind};
 
 use super::{asks, finish, key, keyed_info, rows};
-use crate::{FetchContext, Market, MarketError, MarketQuote, encode, unknown_fees};
+use crate::{FetchContext, Fetched, Market, MarketError, MarketQuote, encode, unknown_fees};
 
 const API: &str = "https://api.cs.deals";
 
@@ -52,8 +52,12 @@ impl Market for CsDeals {
         )
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        load(API, context).await
+    fn merges_phases(&self) -> bool {
+        true
+    }
+
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        load(API, context).await.map(Fetched::from)
     }
 }
 

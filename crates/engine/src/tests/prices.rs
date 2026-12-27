@@ -27,14 +27,17 @@ async fn one_broken_market_never_affects_the_others() {
     let failed = app.market("bad").await;
     assert_eq!(
         (failed.health, failed.error.as_deref()),
-        (MarketHealth::Failed, Some("Server antwortet mit 500"))
+        (
+            MarketHealth::Failed,
+            Some("Server antwortet mit 500, neuer Versuch in 5 Min.")
+        )
     );
     assert_eq!(app.health("panicking").await, MarketHealth::Failed);
 
     app.advance(400).await;
     assert_eq!(
         app.market("hanging").await.error.as_deref(),
-        Some("Zeitüberschreitung")
+        Some("Zeitüberschreitung, neuer Versuch in 4 Min.")
     );
     assert_eq!(
         app.sellers(REDLINE).await,
@@ -381,7 +384,10 @@ async fn phases_fall_back_to_the_plain_name_only_where_phases_are_merged() {
     let ruby = "★ Karambit | Doppler Ruby (Factory New)";
     let second = "★ Karambit | Doppler Phase 2 (Factory New)";
     let splits = Arc::new(fake("splits", &[(plain, 90_000), (ruby, 500_000)]));
-    let merges = Arc::new(fake("merges", &[(plain, 91_000)]));
+    let merges = Arc::new(Fake {
+        merges_phases: true,
+        ..fake("merges", &[(plain, 91_000)])
+    });
     let exact = Arc::new(fake("exact", &[(second, 120_000), (plain, 80_000)]));
     let app = running(dir.path(), &[&splits, &merges, &exact]);
     app.settle().await;
@@ -445,7 +451,10 @@ async fn the_price_of_any_phase_never_reaches_the_target_of_a_phase() {
     let dir = tempfile::tempdir().unwrap();
     let plain = "★ Karambit | Doppler (Factory New)";
     let second = "★ Karambit | Doppler Phase 2 (Factory New)";
-    let merges = Arc::new(fake("merges", &[(plain, 91_000)]));
+    let merges = Arc::new(Fake {
+        merges_phases: true,
+        ..fake("merges", &[(plain, 91_000)])
+    });
     let exact = Arc::new(fake("exact", &[(second, 60_000)]));
     let app = running(dir.path(), &[&merges, &exact]);
     app.settle().await;
@@ -509,7 +518,7 @@ async fn live_engine() {
     let started = Instant::now();
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
-        let loaded = !engine.state().sales.is_empty() && !engine.state().catalog.is_empty();
+        let loaded = !engine.state().sales.sales.is_empty() && !engine.state().catalog.is_empty();
         if loaded && !engine.get_state().await.unwrap().refreshing
             || started.elapsed() > Duration::from_secs(120)
         {
@@ -525,7 +534,7 @@ async fn live_engine() {
     }
     let (items, sales) = {
         let state = engine.state();
-        (state.catalog.len(), state.sales.len())
+        (state.catalog.len(), state.sales.sales.len())
     };
     println!("{items} Skins, {sales} Verkaufsreihen");
     let doppler = "★ Karambit | Doppler Phase 2 (Factory New)";

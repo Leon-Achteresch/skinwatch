@@ -8,10 +8,10 @@ use skinwatch_core::names::{market_hash_name, split_phase};
 use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{FeeProfile, MarketAccess, MarketInfo, MarketKind};
 
-use super::{asks, one_by_one, phase, rows};
+use super::{asks, phase, rows, wanted_only};
 use crate::{
-    Coverage, FetchContext, Market, MarketError, MarketQuote, encode, market_info, merge_cheapest,
-    unknown_fees,
+    Coverage, FetchContext, Fetched, Market, MarketError, MarketQuote, encode, market_info,
+    merge_cheapest, one_by_one, unknown_fees,
 };
 
 const ITEMS: &str = "https://trading-api.skins.com/trading/items?per_page=200&sort=asc&order=market_value&auction=no";
@@ -96,14 +96,12 @@ impl Market for SkinsCom {
         Duration::from_secs(600)
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        let urls = context
-            .wanted
-            .iter()
-            .take(MAX_ITEMS)
-            .map(|name| search(name))
-            .collect();
-        one_by_one(context, urls, PAUSE, |body| parse(body, context.rates)).await
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        let url = |name: &str| vec![search(name)];
+        one_by_one(context, MAX_ITEMS, PAUSE, url, |_, answer| {
+            Ok(wanted_only(parse(&answer?.body, context.rates)?, context))
+        })
+        .await
     }
 }
 

@@ -10,7 +10,8 @@ use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{FeeProfile, MarketAccess, MarketInfo, MarketKind};
 
 use crate::{
-    FetchContext, Market, MarketError, MarketQuote, market_info, merge_cheapest, unknown_fees,
+    FetchContext, Fetched, Market, MarketError, MarketQuote, market_info, merge_cheapest,
+    unknown_fees,
 };
 
 const PRICES: &str = "https://cdn.cs.trade:2096/api/prices_CSGO";
@@ -45,8 +46,9 @@ impl Market for CsTrade {
         Duration::from_secs(15 * 60)
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        parse(&context.http.get(PRICES, &[]).await?.body, context.rates)
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        let response = context.http.get(PRICES, &[]).await?;
+        parse(&response.body, context.rates).map(Fetched::from)
     }
 }
 
@@ -141,7 +143,7 @@ mod tests {
                 &parse(two.as_bytes(), &rates()).unwrap(),
                 "★ Bayonet | Doppler (Factory New)"
             ),
-            Some((9350, 3))
+            Some((9350, 2))
         );
     }
 
@@ -176,7 +178,7 @@ mod tests {
             key: None,
             wanted: &[],
         };
-        let quotes = CsTrade.fetch(&context).await.unwrap();
+        let quotes = CsTrade.fetch(&context).await.unwrap().quotes;
         let redline = ask(&quotes, "AK-47 | Redline (Field-Tested)");
         let case = ask(&quotes, "Fracture Case");
         println!(

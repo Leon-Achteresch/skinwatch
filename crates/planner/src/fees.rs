@@ -54,6 +54,10 @@ pub fn deposit(shortfall: Cents, fees: &FeeProfile) -> Cents {
     shortfall + percentage(shortfall, fees.deposit_bps) + fixed(fees.deposit_fixed_cents)
 }
 
+pub fn is_order_too_small(purchases: Cents, fees: &FeeProfile) -> bool {
+    (1..fees.purchase_min_cents).contains(&purchases)
+}
+
 pub fn smallest_payable(fees: &FeeProfile) -> Option<Cents> {
     let kept_rate = FULL_RATE - rate(fees.payout_bps);
     if !fees.payout_possible || kept_rate == 0 {

@@ -141,7 +141,7 @@ function GridCard({ owned, amount, listed, warning, onAmount, openItem }: ItemPr
           onClick={() => openItem(item.name)}
           className={cx('min-w-0 text-left after:rounded-2xl', COVER)}
         >
-          <ItemName name={item.name} rarityColor={item.rarityColor} />
+          <ItemName item={item} />
         </button>
         <div className="money">
           {warning && <Warning text={warning} />}
@@ -206,7 +206,7 @@ function TableRow({ owned, amount, listed, warning, onAmount, openItem }: ItemPr
           onClick={() => openItem(item.name)}
           className={cx('min-w-0 flex-1 text-left after:rounded-lg', COVER)}
         >
-          <ItemName name={item.name} rarityColor={item.rarityColor} />
+          <ItemName item={item} />
         </button>
       </span>
       <span role="cell" className="money text-dim flex flex-col items-start">
@@ -252,7 +252,7 @@ function CompactRow({ owned, amount, listed, warning, onAmount, openItem }: Item
           onClick={() => openItem(item.name)}
           className={cx('min-w-0 text-left after:rounded-lg', COVER)}
         >
-          <ItemName name={item.name} rarityColor={item.rarityColor} />
+          <ItemName item={item} />
         </button>
       </span>
       <span role="cell" className="money flex min-w-0 flex-col items-end">

@@ -38,9 +38,13 @@ Ohne Domain nutzt das Skript `1-2-3-4.sslip.io`, einen fremden DNS-Dienst. Dasse
 |---|---|
 | neuer Kopplungslink | `docker compose exec server skinwatch-server pair` |
 | Meldungen ansehen | `docker compose logs --tail 50 server` |
-| alte Images löschen | `docker image prune` |
+| Kopien ansehen | `docker compose run --rm backup restore` |
+| Kopie 3 zurückholen | `docker compose stop server; docker compose run --rm backup restore 3; docker compose start server` |
 
-Jeden Tag entsteht eine Kopie der Datenbank im Volume `backup`, sieben Tage lang. Sie liegt auf derselben Festplatte und enthält weder API-Schlüssel noch Geräte.
+Jeden Tag prüft der Server die Datenbank und legt eine Kopie an (1 = Montag bis 7 = Sonntag). Steht in `docker compose logs backup` ein `FEHLER`, ist die Datenbank beschädigt, und die alten Kopien bleiben erhalten. Der Stand vor dem Zurückholen bleibt als `skinwatch-vor-restore-….db` im Volume `data`.
+
+- Sind deine Listen plötzlich leer, hole innerhalb einer Woche eine Kopie zurück. Danach sind die guten Kopien ersetzt.
+- Die Kopien liegen auf derselben Festplatte und enthalten weder API-Schlüssel noch Geräte.
 
 ## API-Schlüssel
 

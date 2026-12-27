@@ -3,14 +3,9 @@ mod csmoneytrade;
 mod steam;
 mod tradeit;
 
-use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::Duration;
 
-use skinwatch_core::http::{Http, HttpError};
-use skinwatch_core::names::market_hash_name;
-
-use crate::{MarketError, MarketQuote, SharedMarket};
+use crate::SharedMarket;
 
 pub fn all() -> Vec<SharedMarket> {
     let mut markets: Vec<SharedMarket> = vec![
@@ -22,61 +17,14 @@ pub fn all() -> Vec<SharedMarket> {
     markets
 }
 
-fn plain_names(wanted: &[String], limit: usize) -> Vec<String> {
-    let mut seen = HashSet::new();
-    wanted
-        .iter()
-        .map(|name| market_hash_name(name))
-        .filter(|name| seen.insert(name.clone()))
-        .take(limit)
-        .collect()
-}
-
-async fn one_by_one(
-    http: &Http,
-    names: &[String],
-    pause: Duration,
-    url: impl Fn(&str) -> String,
-    parse: impl Fn(&str, &[u8]) -> Result<Vec<MarketQuote>, MarketError>,
-) -> Result<Vec<MarketQuote>, MarketError> {
-    let mut quotes = Vec::new();
-    let mut failure = MarketError::Empty;
-    for (index, name) in names.iter().enumerate() {
-        if index > 0 {
-            tokio::time::sleep(pause).await;
-        }
-        let answer = http.get(&url(name), &[]).await.map_err(MarketError::from);
-        match answer.and_then(|response| parse(name, &response.body)) {
-            Ok(found) => quotes.extend(found),
-            Err(error) => {
-                let one_item_only = matches!(
-                    error,
-                    MarketError::Http(
-                        HttpError::Status(_) | HttpError::Decode(_) | HttpError::TooLarge
-                    )
-                );
-                failure = error;
-                if !one_item_only {
-                    break;
-                }
-            }
-        }
-    }
-    if quotes.is_empty() {
-        Err(failure)
-    } else {
-        Ok(quotes)
-    }
-}
-
 #[cfg(test)]
 mod testing {
+    use skinwatch_core::http::Http;
+    use skinwatch_core::names::market_hash_name;
     use skinwatch_core::rates::{RATES_URL, Rates};
-    use wiremock::matchers::path;
-    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
-    use crate::{FetchContext, Market};
+    use crate::{FetchContext, Market, MarketQuote};
 
     pub const REDLINE: &str = "AK-47 | Redline (Field-Tested)";
 
@@ -109,7 +57,7 @@ mod testing {
             key: None,
             wanted: &wanted,
         };
-        let quotes = market.fetch(&context).await.unwrap();
+        let quotes = market.fetch(&context).await.unwrap().quotes;
         println!(
             "{}: {} Preise, {:?}",
             market.info().id,
@@ -133,48 +81,5 @@ mod testing {
                 assert!((1..=limit).contains(&length), "{}: {length}", info.id);
             }
         }
-    }
-
-    #[test]
-    fn phases_of_one_skin_are_asked_only_once() {
-        let wanted = names(&[
-            "★ Karambit | Doppler Ruby (Factory New)",
-            REDLINE,
-            "★ Karambit | Doppler (Factory New)",
-            "Fracture Case",
-        ]);
-        assert_eq!(
-            plain_names(&wanted, 2),
-            ["★ Karambit | Doppler (Factory New)", REDLINE]
-        );
-    }
-
-    #[tokio::test]
-    async fn one_broken_answer_is_skipped_and_a_limit_ends_the_round() {
-        let server = MockServer::start().await;
-        for (route, status, hits) in [
-            ("/broken", 500, 1),
-            ("/a", 200, 1),
-            ("/limit", 429, 2),
-            ("/b", 200, 0),
-        ] {
-            Mock::given(path(route))
-                .respond_with(ResponseTemplate::new(status))
-                .expect(hits)
-                .mount(&server)
-                .await;
-        }
-        let http = Http::default();
-        let url = |name: &str| format!("{}/{name}", server.uri());
-        let parse = |name: &str, _: &[u8]| Ok(vec![MarketQuote::ask(name, 100, None)]);
-        let wanted = names(&["broken", "a", "limit", "b"]);
-        let quotes = one_by_one(&http, &wanted, Duration::ZERO, url, parse).await;
-        assert_eq!(quotes.unwrap(), [MarketQuote::ask("a", 100, None)]);
-
-        let blocked = one_by_one(&http, &wanted[2..], Duration::ZERO, url, parse).await;
-        assert!(matches!(
-            blocked,
-            Err(MarketError::Http(HttpError::RateLimited { .. }))
-        ));
     }
 }

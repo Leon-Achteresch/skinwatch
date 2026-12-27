@@ -9,10 +9,9 @@ use skinwatch_core::types::{
     Confidence, FeeProfile, MarketAccess, MarketInfo, MarketKind, SellTier,
 };
 
-use super::{one_by_one, plain_names};
 use crate::{
-    Coverage, FetchContext, Market, MarketError, MarketQuote, Trigger, encode, market_info,
-    unknown_fees,
+    Coverage, FetchContext, Fetched, Market, MarketError, MarketQuote, Trigger, encode,
+    market_info, one_by_one, unknown_fees,
 };
 
 const SITE: &str = "https://steamcommunity.com";
@@ -79,10 +78,16 @@ impl Market for Steam {
         Trigger::UserOnly
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
-        let names = plain_names(context.wanted, MAX_ITEMS);
-        let parse = |name: &str, body: &[u8]| parse(name, body, context.rates);
-        one_by_one(context.http, &names, PAUSE, order_book, parse).await
+    fn merges_phases(&self) -> bool {
+        true
+    }
+
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        let url = |name: &str| vec![order_book(&market_hash_name(name))];
+        one_by_one(context, MAX_ITEMS, PAUSE, url, |name, answer| {
+            parse(&market_hash_name(name), &answer?.body, context.rates)
+        })
+        .await
     }
 }
 

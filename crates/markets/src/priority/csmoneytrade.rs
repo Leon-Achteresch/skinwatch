@@ -3,8 +3,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use skinwatch_core::types::{FeeProfile, MarketAccess, MarketInfo, MarketKind};
 
-use crate::shared::csgotrader::{FILES, load};
-use crate::{FetchContext, Market, MarketError, MarketQuote, market_info, unknown_fees};
+use crate::shared::csgotrader::{FILES, MAX_AGE, load};
+use crate::{FetchContext, Fetched, Market, MarketError, market_info, unknown_fees};
 
 const HOMEPAGE: &str = "https://cs.money/";
 
@@ -46,7 +46,11 @@ impl Market for CsMoneyTrade {
         Duration::from_secs(60 * 60)
     }
 
-    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Vec<MarketQuote>, MarketError> {
+    fn source_delay(&self) -> Duration {
+        MAX_AGE
+    }
+
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
         load(
             context.http,
             context.rates,
@@ -60,6 +64,7 @@ impl Market for CsMoneyTrade {
 mod tests {
     use super::super::testing::{REDLINE, find, live, rates};
     use super::*;
+    use crate::MarketQuote;
     use crate::shared::csgotrader::parse;
 
     const FIXTURE: &[u8] = include_bytes!("../../fixtures/csmoneytrade.json");

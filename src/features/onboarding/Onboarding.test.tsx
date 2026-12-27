@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { renderWithBackend } from '@/features/settings/testing'
 import type { Commands } from '@/lib/api'
+import { setConnection } from '@/lib/platform'
 import { useAppState } from '@/lib/queries'
 import { Onboarding } from './Onboarding'
 
@@ -32,6 +33,24 @@ test('runs through all steps without Steam and stores the choices', async () => 
   await userEvent.click(screen.getByRole('button', { name: 'Los geht’s' }))
   expect(await screen.findByText('Fertig')).toBeInTheDocument()
   expect((await mock.call('get_state')).settings).toMatchObject({ refreshMinutes: 15, notifications: false, onboardingDone: true })
+})
+
+test('promises no notifications on the iPhone', async () => {
+  setConnection({ device: 'ios', mode: 'remote', server: 'skinwatch.example.de', online: true })
+  renderWithBackend(<Harness />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Ohne Steam weiter' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Weiter' }))
+  expect(screen.getByText('In der App unter „Alarme“, als Mitteilung nur am Computer')).toBeInTheDocument()
+  expect(screen.queryByRole('switch', { name: 'Mitteilungen' })).not.toBeInTheDocument()
+})
+
+test('does not mention notifications on a web page', async () => {
+  setConnection({ device: 'browser', mode: 'remote', server: 'skinwatch.example.de', online: true })
+  renderWithBackend(<Harness />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Ohne Steam weiter' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Weiter' }))
+  expect(screen.getByText('Preise laden')).toBeInTheDocument()
+  expect(screen.queryByText(/Mitteilung/)).not.toBeInTheDocument()
 })
 
 test('connects Steam in the first step', async () => {

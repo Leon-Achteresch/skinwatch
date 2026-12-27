@@ -2,6 +2,8 @@
 @import '@fontsource-variable/inter';
 
 @custom-variant touch (@media (pointer: coarse));
+@custom-variant compact (@media (width < 48rem) or (height < 31.25rem));
+@custom-variant typing (:root:has(input:not([type='checkbox']):focus, textarea:focus) &);
 
 @theme {
   --breakpoint-desk: 60rem;
