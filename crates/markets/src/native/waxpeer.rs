@@ -53,11 +53,12 @@ impl Market for Waxpeer {
             payout_min_cents: 14_100,
             deposit_bps: 150,
             deposit_fixed_cents: 33,
+            purchase_min_cents: 470,
             balance_reusable: true,
             confidence: Confidence::Official,
             source_url: Some("https://waxpeer.com/faq/fees-withdraw".into()),
             note: Some(
-                "Verkauf 2 % nur mit Waxpeer-App, sonst 6 %. Gerechnet mit PayPal: 5 % ab 150 $. USDT über Polygon kostet 1 % ab 5 $. Keine SEPA-Auszahlung."
+                "Verkauf 2 % nur mit Waxpeer-App, sonst 6 %. Gerechnet mit PayPal: 5 % ab 150 $. Einzahlung ab 5 $. USDT über Polygon kostet 1 % ab 5 $. Keine SEPA-Auszahlung."
                     .into(),
             ),
             ..unknown_fees()

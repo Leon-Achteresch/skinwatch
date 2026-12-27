@@ -378,6 +378,83 @@ fn stale_and_too_cheap_asks_do_not_pull_the_sale_price_down() {
 }
 
 #[test]
+fn a_bargain_backed_by_a_buy_order_is_believed() {
+    let gloves = |bid| {
+        let quotes = vec![
+            quote("a", 1_566_392, None),
+            quote("b", 1_650_000, None),
+            quote("c", 1_700_000, None),
+            quote("csfloat", 859_093, Some((bid, 88))),
+        ];
+        let markets = ["a", "b", "c", "csfloat"].map(|id| market(id, free_market()));
+        compared(&prices("Gloves", quotes), &markets)
+    };
+    let result = gloves(743_849);
+    assert_eq!(seen(&result.buy, "csfloat").1, []);
+    assert_eq!(result.best_buy.as_ref().unwrap().market_id, "csfloat");
+    assert_eq!(seen(&result.sell, "a").0, 859_093);
+    let result = gloves(515_455);
+    assert_eq!(seen(&result.buy, "csfloat").1, [PriceWarning::PriceOutlier]);
+    assert_eq!(result.best_buy.as_ref().unwrap().market_id, "a");
+    assert_eq!(seen(&result.sell, "b").0, 1_566_392);
+    assert_eq!(seen(&gloves(859_094).buy, "csfloat").1.len(), 1);
+}
+
+#[test]
+fn a_much_higher_or_vague_buy_order_backs_no_bargain() {
+    let markets = ["a", "b", "c", "cheap", "bids"].map(|id| market(id, free_market()));
+    let is_believed = |bids: PricedQuote| {
+        let mut quotes = asks_at_one_price(100_000, 3);
+        quotes.extend([quote("cheap", 50_000, None), bids]);
+        let result = compared(&prices(PHASE, quotes), &markets);
+        seen(&result.buy, "cheap").1.is_empty()
+    };
+    let bid = |cents| quote("bids", None, Some((cents, 5)));
+    let mut stale = bid(40_000);
+    stale.quote.fetched_at = 0;
+    assert!(is_believed(bid(30_000)));
+    assert!(is_believed(bid(55_000)));
+    assert!(!is_believed(bid(29_999)));
+    assert!(!is_believed(bid(55_001)));
+    assert!(!is_believed(any_phase(bid(40_000))));
+    assert!(!is_believed(stale));
+}
+
+#[test]
+fn two_similar_cheap_asks_back_each_other() {
+    let markets = ["a", "b", "c", "d", "e"].map(|id| market(id, free_market()));
+    let cheapest_buy = |second| {
+        let mut quotes = asks_at_one_price(230_000, 3);
+        quotes.extend([quote("d", 90_000, None), quote("e", second, None)]);
+        let result = compared(&prices(PHASE, quotes), &markets);
+        result.best_buy.unwrap().price_cents
+    };
+    assert_eq!(cheapest_buy(120_000), 90_000);
+    assert_eq!(cheapest_buy(120_001), 230_000);
+}
+
+#[test]
+fn sales_far_above_a_believable_ask_are_outdated() {
+    let sold_for = |median| {
+        let item = ItemPrices {
+            skinport_sales: vec![sales(7, median, 9)],
+            ..prices(
+                "Bayonet",
+                vec![
+                    quote("a", 19_862, Some((18_458, 5))),
+                    quote("b", 122_184, None),
+                ],
+            )
+        };
+        let result = compared(&item, &abc());
+        seen(&result.sell, "b").0
+    };
+    assert_eq!(sold_for(29_793), 29_793);
+    assert_eq!(sold_for(29_794), 19_862);
+    assert_eq!(sold_for(140_000), 19_862);
+}
+
+#[test]
 fn sales_far_below_every_ask_are_outdated() {
     let markets = ["skinport", "dmarket", "a"].map(|id| market(id, free_market()));
     let eastern_enigma = |median, days| ItemPrices {

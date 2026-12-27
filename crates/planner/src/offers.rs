@@ -16,7 +16,10 @@ const ENOUGH_REFERENCE_PRICES: usize = 3;
 const FEW_OFFERS: u32 = 3;
 const TOO_CHEAP_PERCENT: Cents = 60;
 const TOO_EXPENSIVE_PERCENT: Cents = 150;
-const OUTDATED_SALES_PERCENT: Cents = 80;
+const SALES_FAR_BELOW_ASK_PERCENT: Cents = 80;
+const SALES_FAR_ABOVE_ASK_PERCENT: Cents = 150;
+const LOWEST_BACKING_BID_PERCENT: Cents = 60;
+const HIGHEST_BACKING_BID_PERCENT: Cents = 110;
 const MAX_QUANTITY: u32 = 100_000;
 
 pub fn compare(
@@ -102,10 +105,12 @@ pub fn fees_confirmed(fees: &FeeProfile) -> bool {
 struct Reference {
     price: Option<Cents>,
     is_median: bool,
+    asks: Vec<Cents>,
+    best_bid: Option<Cents>,
 }
 
 impl Reference {
-    fn new(asks: &[Cents], sold: Option<Cents>) -> Self {
+    fn new(asks: Vec<Cents>, best_bid: Option<Cents>, sold: Option<Cents>) -> Self {
         let mut known: Vec<Cents> = asks.iter().copied().chain(sold).collect();
         known.sort_unstable();
         let is_median = known.len() >= ENOUGH_REFERENCE_PRICES;
@@ -117,7 +122,12 @@ impl Reference {
         } else {
             Some((known[middle - 1] + known[middle]) / 2)
         };
-        Self { price, is_median }
+        Self {
+            price,
+            is_median,
+            asks,
+            best_bid,
+        }
     }
 
     fn makes_too_cheap(&self, price: Cents) -> bool {
@@ -132,8 +142,26 @@ impl Reference {
             .is_some_and(|reference| price * 100 > reference * TOO_EXPENSIVE_PERCENT)
     }
 
-    fn makes_outlier(&self, price: Cents) -> bool {
-        self.makes_too_cheap(price) || self.makes_too_expensive(price)
+    fn is_backed(&self, ask: Cents) -> bool {
+        let is_similar = |other: &&Cents| **other * 4 >= ask * 3 && **other * 3 <= ask * 4;
+        self.asks.iter().filter(is_similar).count() > 1
+            || self.best_bid.is_some_and(|bid| {
+                bid * 100 >= ask * LOWEST_BACKING_BID_PERCENT
+                    && bid * 100 <= ask * HIGHEST_BACKING_BID_PERCENT
+            })
+    }
+
+    fn is_believable(&self, ask: Cents) -> bool {
+        !self.makes_too_cheap(ask) || self.is_backed(ask)
+    }
+
+    fn lowest_ask(&self) -> Option<Cents> {
+        let asks = self.asks.iter().copied();
+        asks.filter(|ask| self.is_believable(*ask)).min()
+    }
+
+    fn makes_outlier(&self, ask: Cents) -> bool {
+        !self.is_believable(ask) || self.makes_too_expensive(ask)
     }
 }
 
@@ -164,21 +192,31 @@ impl<'a> Pricing<'a> {
                 Some((markets.iter().find(|market| market.id == *id)?, priced))
             })
             .collect();
-        let money = quotes
+        let money: Vec<&PricedQuote> = quotes
             .iter()
-            .filter(|(market, priced)| !market.trade_value && !priced.any_phase);
-        let (stale, fresh): (Vec<_>, Vec<_>) = money
-            .filter_map(|(_, priced)| Some((is_stale(priced, now), ask_of(priced)?)))
-            .partition(|(is_stale, _)| *is_stale);
-        let newest = if fresh.is_empty() { stale } else { fresh };
-        let asks: Vec<Cents> = newest.into_iter().map(|(_, ask)| ask).collect();
-        let reference = Reference::new(&asks, median_of(sales, 7));
-        let lowest_ask = asks
-            .into_iter()
-            .filter(|ask| !reference.makes_too_cheap(*ask))
-            .min();
+            .filter(|(market, priced)| !market.trade_value && !priced.any_phase)
+            .map(|(_, priced)| *priced)
+            .collect();
+        let has_fresh_ask = money
+            .iter()
+            .any(|priced| !is_stale(priced, now) && ask_of(priced).is_some());
+        let current = money
+            .iter()
+            .filter(|priced| !has_fresh_ask || !is_stale(priced, now));
+        let best_bid = current
+            .clone()
+            .filter_map(|priced| {
+                bid_of(priced).filter(|bid| ask_of(priced).is_none_or(|ask| *bid <= ask))
+            })
+            .max();
+        let asks = current.filter_map(|priced| ask_of(priced)).collect();
+        let reference = Reference::new(asks, best_bid, median_of(sales, 7));
+        let lowest_ask = reference.lowest_ask();
         let is_outdated = |median: Cents| {
-            lowest_ask.is_some_and(|lowest| median * 100 < lowest * OUTDATED_SALES_PERCENT)
+            lowest_ask.is_some_and(|lowest| {
+                median * 100 < lowest * SALES_FAR_BELOW_ASK_PERCENT
+                    || median * 100 > lowest * SALES_FAR_ABOVE_ASK_PERCENT
+            })
         };
         Self {
             quantity: quantity.min(MAX_QUANTITY),

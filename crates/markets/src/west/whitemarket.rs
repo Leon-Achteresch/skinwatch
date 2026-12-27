@@ -78,6 +78,7 @@ impl Market for WhiteMarket {
             sell_bps: 500,
             payout_bps: 300,
             payout_min_cents: 940,
+            purchase_min_cents: 940,
             deposit_bps: 300,
             balance_reusable: true,
             confidence: Confidence::Official,

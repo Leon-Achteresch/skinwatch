@@ -357,7 +357,7 @@ mod tests {
             ("skinport", 800, 0, 1_000, 0, 500, Confidence::Official),
             ("csfloat", 200, 350, 470, 280, 0, Confidence::Official),
             ("skinbaron", 1500, 0, 500, 0, 0, Confidence::Official),
-            ("whitemarket", 500, 300, 940, 300, 0, Confidence::Official),
+            ("whitemarket", 500, 300, 940, 300, 940, Confidence::Official),
             ("buffmarket", 250, 100, 4_700, 0, 0, Confidence::ThirdParty),
             ("dmarket", 200, 0, 470, 0, 0, Confidence::ThirdParty),
             ("marketcsgo", 500, 500, 0, 0, 0, Confidence::ThirdParty),
