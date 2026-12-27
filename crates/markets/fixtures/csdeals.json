@@ -1,0 +1,15 @@
+{
+  "prices": [
+    {"app_id": 730, "market_hash_name": "AK-47 | Redline (Field-Tested)", "market_price": 4890, "recommended_price": 4400, "lowest_listing_price": 4250, "updated_at": "2026-12-27T20:59:12.000Z", "stock": 12, "listing_count": 12},
+    {"app_id": 730, "market_hash_name": "StatTrak™ AK-47 | Redline (Field-Tested)", "market_price": 13900, "recommended_price": 12500, "lowest_listing_price": 12199, "updated_at": "2026-12-27T20:59:12.000Z", "stock": 3, "listing_count": 3},
+    {"app_id": 730, "market_hash_name": "MAG-7 | Storm (Battle-Scarred)", "market_price": 5, "recommended_price": 4, "lowest_listing_price": 3, "updated_at": "2026-12-27T20:59:12.000Z", "stock": 41, "listing_count": 41},
+    {"app_id": 730, "market_hash_name": "★ Karambit | Doppler (Factory New)", "market_price": 128000, "recommended_price": 115000, "lowest_listing_price": 100000, "updated_at": "2026-12-27T20:59:12.000Z", "stock": 2, "listing_count": 2},
+    {"app_id": 730, "market_hash_name": "Fracture Case", "market_price": 98, "recommended_price": 90, "lowest_listing_price": 87, "updated_at": "2026-12-27T20:59:12.000Z", "stock": 512, "listing_count": 512},
+    {"app_id": 730, "market_hash_name": "AWP | Asiimov (Field-Tested)", "market_price": 17500, "recommended_price": 16000, "lowest_listing_price": 15850, "updated_at": "2026-12-27T20:59:12.000Z", "stock": 7, "listing_count": 7},
+    {"app_id": 730, "market_hash_name": "AWP | Dragon Lore (Factory New)", "market_price": 1500000, "recommended_price": 1400000, "lowest_listing_price": null, "updated_at": null, "stock": 0, "listing_count": 0},
+    {"app_id": 730, "market_hash_name": "M4A1-S | Printstream (Minimal Wear)", "market_price": 30000, "recommended_price": 28000, "lowest_listing_price": -1, "updated_at": "2026-12-27T20:59:12.000Z", "stock": 1, "listing_count": 1},
+    {"app_id": 730, "market_hash_name": "Glock-18 | Fade (Factory New)", "market_price": 200000, "recommended_price": 190000, "lowest_listing_price": "185000", "updated_at": "2026-12-27T20:59:12.000Z", "stock": 1, "listing_count": 1},
+    {"app_id": 730, "market_hash_name": null}
+  ],
+  "generated_at": "2026-12-27T21:00:00.000Z"
+}

@@ -1,0 +1,91 @@
+import { ExternalLink, LoaderCircle } from 'lucide-react'
+import { type ReactNode, useId, useRef } from 'react'
+import { errorCode, errorMessage } from '@/lib/api'
+import { Button } from '@/components/ui/Button'
+import { Kbd } from '@/components/ui/Display'
+import { cx } from '@/lib/cx'
+import { useMedia } from '@/lib/media'
+import { shortcut } from '@/lib/platform'
+import { useCommand } from '@/lib/queries'
+
+export function InventoryImport({ onDone }: { onDone: () => void }) {
+  const openPage = useCommand('open_inventory_page')
+  const importInventory = useCommand('import_inventory')
+  const field = useRef<HTMLTextAreaElement>(null)
+  const errorId = useId()
+  const hasKeyboard = !useMedia('(pointer: coarse)')
+  const error = importInventory.error
+  const isInvalid = errorCode(error) === 'invalid_inventory'
+
+  return (
+    <ol className="w-full space-y-4 text-left">
+      <Step number={1}>
+        <Button
+          variant="primary"
+          onClick={() => {
+            openPage.mutate(undefined)
+            field.current?.focus()
+          }}
+        >
+          Im Browser öffnen
+          <ExternalLink className="size-3.5" aria-hidden />
+        </Button>
+        {openPage.isError && (
+          <p role="alert" className="mt-2 text-red-300">
+            Der Browser lässt sich nicht öffnen: {errorMessage(openPage.error)}
+          </p>
+        )}
+      </Step>
+      <Step number={2}>
+        <p className="flex h-8 items-center gap-1.5">
+          Alles markieren {hasKeyboard && <Kbd>{shortcut('A')}</Kbd>} und kopieren {hasKeyboard && <Kbd>{shortcut('C')}</Kbd>}
+        </p>
+      </Step>
+      <Step number={3}>
+        <div className="relative">
+          <textarea
+            ref={field}
+            value=""
+            readOnly={importInventory.isPending}
+            onChange={() => undefined}
+            onPaste={(event) => {
+              event.preventDefault()
+              if (importInventory.isPending) return
+              const json = event.clipboardData.getData('text/plain')
+              void importInventory.mutateAsync({ json }).then(onDone, () => undefined)
+            }}
+            aria-label="Kopierten Text einfügen"
+            aria-invalid={importInventory.isError}
+            aria-describedby={importInventory.isError ? errorId : undefined}
+            placeholder={importInventory.isPending ? '' : hasKeyboard ? `Hier einfügen mit ${shortcut('V')}` : 'Hier einfügen'}
+            className={cx(
+              'bg-canvas placeholder:text-soft focus:border-accent block h-16 w-full resize-none rounded-lg border border-dashed px-3 py-5 text-center outline-none',
+              importInventory.isError ? 'border-bad!' : 'border-neutral-600',
+            )}
+          />
+          {importInventory.isPending && (
+            <p role="status" className="absolute inset-0 flex items-center justify-center gap-2">
+              <LoaderCircle className="text-accent size-4 animate-spin" aria-hidden />
+              Inventar wird gelesen
+            </p>
+          )}
+        </div>
+        {importInventory.isError && (
+          <p id={errorId} role="alert" className="mt-2 text-red-300">
+            {errorMessage(error)}
+            {isInvalid && ' In Firefox vorher „Rohdaten“ öffnen.'}
+          </p>
+        )}
+      </Step>
+    </ol>
+  )
+}
+
+const Step = ({ number, children }: { number: number; children: ReactNode }) => (
+  <li className="flex gap-3">
+    <span aria-hidden className="border-line text-soft money mt-1 flex size-6 shrink-0 items-center justify-center rounded-full border text-xs">
+      {number}
+    </span>
+    <div className="min-w-0 flex-1">{children}</div>
+  </li>
+)

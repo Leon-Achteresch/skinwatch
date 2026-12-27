@@ -1,0 +1,12 @@
+{
+  "AK-47 | Redline (Field-Tested)": {"price":38.15,"store_price":27.25,"have":0,"tradable":0,"reservable":0,"can_take":15,"max":15,"available_lowest_price":null,"available_lowest_store_price":null,"available_stock":0},
+  "StatTrak™ AK-47 | Vulcan (Factory New)": {"price":1673.42,"store_price":1195.31,"have":2,"tradable":2,"reservable":0,"can_take":0,"max":1,"available_lowest_price":1723.62,"available_lowest_store_price":1231.16,"available_stock":2},
+  "★ Karambit | Doppler Phase 1 (Factory New)": {"price":1850.65,"store_price":1321.9,"have":1,"tradable":1,"reservable":0,"can_take":1,"max":2,"available_lowest_price":1906.17,"available_lowest_store_price":1361.56,"available_stock":1},
+  "★ Karambit | Doppler Ruby (Factory New)": {"price":10827.19,"store_price":7733.71,"have":0,"tradable":0,"reservable":0,"can_take":1,"max":1,"available_lowest_price":null,"available_lowest_store_price":null,"available_stock":0},
+  "★ Karambit | Doppler (Factory New)": {"price":1747.55,"store_price":1248.25,"have":0,"tradable":0,"reservable":0,"can_take":1,"max":1,"available_lowest_price":null,"available_lowest_store_price":null,"available_stock":0},
+  "★ StatTrak™ Karambit | Gamma Doppler Emerald (Factory New)": {"price":9436.29,"store_price":6740.21,"have":1,"tradable":1,"reservable":0,"can_take":0,"max":0,"available_lowest_price":9719.38,"available_lowest_store_price":6942.42,"available_stock":1},
+  "★ M9 Bayonet | Doppler Phase 1 (Factory New)": {"price":1280.88,"store_price":914.92,"have":1,"tradable":0,"reservable":1,"can_take":1,"max":2,"available_lowest_price":1288.57,"available_lowest_store_price":920.41,"available_stock":1},
+  "Fracture Case": {"price":0.5,"store_price":0.36,"have":71,"tradable":71,"reservable":0,"can_take":0,"max":0,"available_lowest_price":0.51,"available_lowest_store_price":0.37,"available_stock":71},
+  "Name Tag": {"price":5.41,"store_price":3.87,"have":10,"tradable":10,"reservable":0,"can_take":0,"max":0,"available_lowest_price":null,"available_lowest_store_price":null,"available_stock":10},
+  "Broken Row": {"available_stock":"many","available_lowest_store_price":[]}
+}

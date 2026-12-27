@@ -1,0 +1,13 @@
+{
+  "AK-47 | Redline (Field-Tested)": {"price": 26.16},
+  "StatTrak™ AK-47 | Redline (Field-Tested)": {"price": 61.75},
+  "★ Karambit | Doppler (Factory New)": {"price": 1310.2, "doppler": {"Phase 2": 1932.89, "Black Pearl": 9323.59, "Phase 3": 1310.2, "Phase 4": 1396.67, "Phase 1": 1360.81, "Sapphire": 4781.57, "Ruby": 8246.88}},
+  "★ StatTrak™ Karambit | Doppler (Factory New)": {"price": 1332.68, "doppler": {"Phase 1": 1404.79, "Phase 3": 1344.02, "Sapphire": null, "Ruby": 7691.81, "Phase 2": 1861.55, "Phase 4": 1332.68, "Black Pearl": null}},
+  "Glock-18 | Gamma Doppler (Factory New)": {"price": 120.01, "doppler": {"Phase 3": 123.86, "Phase 4": 120.01, "Emerald": 515.67, "Phase 2": 123.71, "Phase 1": 122.09}},
+  "AWP | Asiimov (Field-Tested)": {"price": 108.44},
+  "Fracture Case": {"price": 0.36},
+  "Name Tag": {"price": 3.99},
+  "Desert Eagle | Emerald Jörmungandr (Well-Worn)": {"price": null},
+  "Broken Row": {"price": "n/a"},
+  "Negative Row": {"price": -3}
+}

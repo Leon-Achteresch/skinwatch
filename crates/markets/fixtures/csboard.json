@@ -1,0 +1,20 @@
+{
+ "appId": 730,
+ "currency": "USD",
+ "updatedAt": "2026-12-27T21:14:06.922Z",
+ "items": {
+  "AK-47 | Redline (Field-Tested)": 22.48,
+  "AK-47 | Redline (Minimal Wear)": 131.33,
+  "AUG | Commando Company (Factory New)": 0.06,
+  "Glock-18 | Gamma Doppler (Factory New)": 111.23,
+  "Music Kit | bbno$, u mad!": 1.68,
+  "StatTrak™ AK-47 | Redline (Field-Tested)": 57.91,
+  "★ Bayonet | Blue Steel (Field-Tested)": 179.51,
+  "★ Karambit": 912.44,
+  "★ Karambit | Doppler (Factory New)": 1141,
+  "★ StatTrak™ Karambit | Doppler (Factory New)": 1172.7,
+  "Broken text": "free",
+  "Broken zero": 0,
+  "Broken null": null
+ }
+}

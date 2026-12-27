@@ -1,0 +1,236 @@
+{
+ "success": true,
+ "current_page": 1,
+ "data": [
+  {
+   "id": 70110588,
+   "market_name": "AK-47 | Redline (Field-Tested)",
+   "market_value": 2788,
+   "purchase_price": 2788,
+   "suggested_price": 4830,
+   "is_commodity": false,
+   "is_instant": true,
+   "wear_name": "Field-Tested",
+   "auction_ends_at": null
+  },
+  {
+   "id": 70110589,
+   "market_name": "AK-47 | Redline (Field-Tested)",
+   "market_value": 2788,
+   "purchase_price": 2788,
+   "suggested_price": 4830,
+   "is_commodity": false,
+   "is_instant": true,
+   "wear_name": "Field-Tested",
+   "auction_ends_at": null
+  },
+  {
+   "id": 69295330,
+   "market_name": "StatTrak™ AK-47 | Redline (Field-Tested)",
+   "market_value": 6277,
+   "purchase_price": 6277,
+   "suggested_price": 10556,
+   "is_commodity": false,
+   "is_instant": true,
+   "wear_name": "Field-Tested",
+   "auction_ends_at": null
+  },
+  {
+   "id": 69295331,
+   "market_name": "StatTrak™ AK-47 | Redline (Field-Tested)",
+   "market_value": 6277,
+   "purchase_price": 6277,
+   "suggested_price": 10556,
+   "is_commodity": false,
+   "is_instant": true,
+   "wear_name": "Field-Tested",
+   "auction_ends_at": null
+  },
+  {
+   "id": 2733291,
+   "market_name": "★ Karambit | Doppler (Factory New) - Phase 1",
+   "market_value": 112050,
+   "purchase_price": 112050,
+   "suggested_price": 110145,
+   "is_commodity": false,
+   "is_instant": false,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 70103038,
+   "market_name": "★ Karambit | Doppler (Factory New) - Phase 1",
+   "market_value": 112211,
+   "purchase_price": 112211,
+   "suggested_price": 110145,
+   "is_commodity": false,
+   "is_instant": true,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 68516091,
+   "market_name": "★ Karambit | Doppler (Factory New) - Phase 3",
+   "market_value": 115478,
+   "purchase_price": 115478,
+   "suggested_price": 112117,
+   "is_commodity": false,
+   "is_instant": true,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 68938671,
+   "market_name": "★ Karambit | Doppler (Factory New) - Phase 3",
+   "market_value": 115859,
+   "purchase_price": 115859,
+   "suggested_price": 112117,
+   "is_commodity": false,
+   "is_instant": true,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 66721241,
+   "market_name": "★ StatTrak™ Karambit | Doppler (Factory New) - Phase 3",
+   "market_value": 117983,
+   "purchase_price": 117983,
+   "suggested_price": 108116,
+   "is_commodity": false,
+   "is_instant": true,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 70058431,
+   "market_name": "★ Karambit | Doppler (Factory New) - Phase 4",
+   "market_value": 119923,
+   "purchase_price": 119923,
+   "suggested_price": 118644,
+   "is_commodity": false,
+   "is_instant": true,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 66718123,
+   "market_name": "★ StatTrak™ Karambit | Doppler (Factory New) - Phase 3",
+   "market_value": 121443,
+   "purchase_price": 121443,
+   "suggested_price": 108116,
+   "is_commodity": false,
+   "is_instant": true,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 361901,
+   "market_name": "★ Karambit | Doppler (Factory New) - Phase 4",
+   "market_value": 147900,
+   "purchase_price": 147900,
+   "suggested_price": 118644,
+   "is_commodity": false,
+   "is_instant": false,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 70073951,
+   "market_name": "★ StatTrak™ Karambit | Doppler (Factory New) - Phase 2",
+   "market_value": 174397,
+   "purchase_price": 174397,
+   "suggested_price": 146829,
+   "is_commodity": false,
+   "is_instant": true,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 359201,
+   "market_name": "★ StatTrak™ Karambit | Doppler (Factory New) - Phase 2",
+   "market_value": 190000,
+   "purchase_price": 190000,
+   "suggested_price": 146829,
+   "is_commodity": false,
+   "is_instant": false,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 68000839,
+   "market_name": "★ Karambit | Doppler (Factory New) - Phase 2",
+   "market_value": 193686,
+   "purchase_price": 193686,
+   "suggested_price": 159114,
+   "is_commodity": false,
+   "is_instant": true,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 392419,
+   "market_name": "★ Karambit | Doppler (Factory New) - Phase 2",
+   "market_value": 204399,
+   "purchase_price": 204399,
+   "suggested_price": 159114,
+   "is_commodity": false,
+   "is_instant": false,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 59655230,
+   "market_name": "★ Karambit | Doppler (Factory New) - Sapphire",
+   "market_value": 425000,
+   "purchase_price": 425000,
+   "suggested_price": 428882,
+   "is_commodity": false,
+   "is_instant": false,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 64634376,
+   "market_name": "★ StatTrak™ Karambit | Doppler (Factory New) - Sapphire",
+   "market_value": 521634,
+   "purchase_price": 521634,
+   "suggested_price": 365542,
+   "is_commodity": false,
+   "is_instant": true,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 62374915,
+   "market_name": "★ Karambit | Doppler (Factory New) - Ruby",
+   "market_value": 679495,
+   "purchase_price": 679495,
+   "suggested_price": 723859,
+   "is_commodity": false,
+   "is_instant": false,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 342662,
+   "market_name": "★ Karambit | Doppler (Factory New) - Black Pearl",
+   "market_value": 800000,
+   "purchase_price": 800000,
+   "suggested_price": 674061,
+   "is_commodity": false,
+   "is_instant": false,
+   "wear_name": "Factory New",
+   "auction_ends_at": null
+  },
+  {
+   "id": 1,
+   "market_name": "AK-47 | Redline (Field-Tested)",
+   "purchase_price": null
+  },
+  {
+   "id": 2,
+   "purchase_price": 100
+  }
+ ],
+ "next_cursor": null
+}

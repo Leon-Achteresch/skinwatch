@@ -1,0 +1,487 @@
+use std::collections::HashMap;
+use std::error::Error;
+use std::ffi::OsString;
+use std::fs;
+use std::io::{self, Read};
+use std::net::SocketAddr;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use skinwatch_engine::{Engine, EngineConfig, EngineError, Secrets};
+use skinwatch_server::{
+    Asset, Assets, Server, ServerConfig, ServerEvent, create_private_dir, write_private,
+};
+use tokio::io::AsyncWriteExt;
+use tokio::net::UnixListener;
+use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::{broadcast, mpsc};
+use url::Url;
+
+const USAGE: &str = "\
+skinwatch-server [OPTIONEN]        startet den Server
+skinwatch-server pair [OPTIONEN]   zeigt einen Link zum Koppeln eines Handys
+
+  --data-dir ORDNER     SKINWATCH_DATA_DIR    Datenordner (Pflicht)
+  --bind ADRESSE        SKINWATCH_BIND        Standard: 127.0.0.1:47800
+  --public-url URL      SKINWATCH_PUBLIC_URL  Adresse hinter dem TLS-Proxy
+  --assets ORDNER       SKINWATCH_ASSETS      gebaute Oberfläche, Standard: dist
+
+API-Schlüssel stehen in ORDNER/keys.json: {\"markt\": \"schlüssel\"}, nur für dich lesbar (chmod 600).
+Am einfachsten trägst du sie in den Einstellungen von Skinwatch ein.";
+const SOCKET: &str = "server.sock";
+const KEYS: &str = "keys.json";
+const WAITING_EVENTS: usize = 256;
+const ENGINE_GRACE: Duration = Duration::from_secs(5);
+
+type Failure = Box<dyn Error + Send + Sync>;
+
+pub fn main() -> ExitCode {
+    let mut args = std::env::args_os().skip(1).peekable();
+    let pair = args.next_if(|arg| arg == "pair").is_some();
+    if args.next_if(|arg| arg == "--help" || arg == "-h").is_some() {
+        println!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
+    let done = Options::read(args, |name| std::env::var_os(name)).and_then(|options| {
+        if pair {
+            println!("{}", request_link(&options.data_dir)?);
+            return Ok(());
+        }
+        tokio::runtime::Runtime::new()?.block_on(run(options))
+    });
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+struct Options {
+    data_dir: PathBuf,
+    bind: SocketAddr,
+    public_url: Option<Url>,
+    assets: PathBuf,
+}
+
+impl Options {
+    fn read(
+        mut args: impl Iterator<Item = OsString>,
+        environment: impl Fn(&str) -> Option<OsString>,
+    ) -> Result<Self, Failure> {
+        let mut flags = HashMap::new();
+        while let Some(flag) = args.next() {
+            let name = match flag.to_str() {
+                Some("--data-dir") => "SKINWATCH_DATA_DIR",
+                Some("--bind") => "SKINWATCH_BIND",
+                Some("--public-url") => "SKINWATCH_PUBLIC_URL",
+                Some("--assets") => "SKINWATCH_ASSETS",
+                _ => return Err(USAGE.into()),
+            };
+            flags.insert(name, args.next().ok_or(USAGE)?);
+        }
+        let mut value = |name| {
+            flags
+                .remove(name)
+                .or_else(|| environment(name))
+                .filter(|value| !value.is_empty())
+        };
+        let data_dir = value("SKINWATCH_DATA_DIR").ok_or("Der Datenordner fehlt (--data-dir).")?;
+        let bind = value("SKINWATCH_BIND").unwrap_or("127.0.0.1:47800".into());
+        let public_url =
+            value("SKINWATCH_PUBLIC_URL").map(|url| Url::parse(&url.to_string_lossy()));
+        Ok(Self {
+            data_dir: data_dir.into(),
+            bind: bind
+                .to_string_lossy()
+                .parse()
+                .map_err(|_| "--bind braucht die Form 127.0.0.1:47800.")?,
+            public_url: public_url
+                .transpose()
+                .map_err(|_| "--public-url ist keine gültige Adresse.")?,
+            assets: value("SKINWATCH_ASSETS").unwrap_or("dist".into()).into(),
+        })
+    }
+}
+
+async fn run(options: Options) -> Result<(), Failure> {
+    let assets = load_assets(&options.assets)?;
+    create_private_dir(&options.data_dir)?;
+    let keys = Keys::load(&options.data_dir)?;
+    let socket = options.data_dir.join(SOCKET);
+    let links = open_socket(&socket)?;
+    let mut interrupted = signal(SignalKind::interrupt())?;
+    let mut terminated = signal(SignalKind::terminate())?;
+
+    let (engine_events, mut received) = mpsc::unbounded_channel();
+    let engine = Engine::open(
+        EngineConfig::new(options.data_dir.clone()),
+        Arc::new(keys),
+        engine_events,
+    )?;
+    if let Some(notice) = engine.startup_notice() {
+        eprintln!("{notice}");
+    }
+    let (events, _) = broadcast::channel(WAITING_EVENTS);
+    let forwarded = events.clone();
+    tokio::spawn(async move {
+        while let Some(event) = received.recv().await {
+            if let Some(name) = event.name() {
+                let _ = forwarded.send(ServerEvent {
+                    name: name.into(),
+                    payload: event.payload(),
+                });
+            }
+        }
+    });
+    let encrypted = options
+        .public_url
+        .as_ref()
+        .is_some_and(|url| url.scheme() == "https");
+    let config = ServerConfig {
+        bind: options.bind,
+        data_dir: options.data_dir,
+        public_url: options.public_url,
+        assets,
+    };
+    let server = Server::start(config, Arc::clone(&engine), events).await?;
+    println!(
+        "Skinwatch läuft auf {}. Handy koppeln: skinwatch-server pair",
+        server.address()
+    );
+    if !encrypted && !server.address().ip().is_loopback() {
+        eprintln!(
+            "Achtung: Ohne https in --public-url ist die Verbindung unverschlüsselt. Nur im Heimnetz nutzen."
+        );
+    }
+    let running = {
+        let engine = Arc::clone(&engine);
+        tokio::spawn(async move { engine.run().await })
+    };
+    tokio::select! {
+        _ = interrupted.recv() => {}
+        _ = terminated.recv() => {}
+        () = answer_link_requests(&links, &server) => {}
+    }
+    server.stop().await;
+    engine.shutdown();
+    let _ = tokio::time::timeout(ENGINE_GRACE, running).await;
+    let _ = fs::remove_file(socket);
+    Ok(())
+}
+
+fn open_socket(path: &Path) -> Result<UnixListener, Failure> {
+    if UnixStream::connect(path).is_ok() {
+        return Err("Für diesen Datenordner läuft Skinwatch schon.".into());
+    }
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+        _ => {}
+    }
+    let listener = UnixListener::bind(path).map_err(|error| match error.kind() {
+        io::ErrorKind::InvalidInput => format!(
+            "Der Pfad {} ist zu lang. Nimm mit --data-dir einen kürzeren Datenordner, zum Beispiel /srv/skinwatch.",
+            path.display()
+        ),
+        _ => format!("{} ist als Socket nicht nutzbar: {error}", path.display()),
+    })?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    Ok(listener)
+}
+
+async fn answer_link_requests(links: &UnixListener, server: &Server) {
+    loop {
+        match links.accept().await {
+            Ok((mut stream, _)) => {
+                if let Ok(pairing) = server.create_pairing() {
+                    let _ = stream.write_all(pairing.url.as_bytes()).await;
+                }
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+        }
+    }
+}
+
+fn request_link(data_dir: &Path) -> Result<String, Failure> {
+    let mut stream = UnixStream::connect(data_dir.join(SOCKET))
+        .map_err(|_| "Für diesen Datenordner läuft kein Skinwatch-Server.")?;
+    let mut link = String::new();
+    stream.read_to_string(&mut link)?;
+    if link.is_empty() {
+        return Err("Der Kopplungslink konnte nicht erstellt werden.".into());
+    }
+    Ok(link)
+}
+
+fn load_assets(root: &Path) -> Result<Assets, Failure> {
+    let mut files = HashMap::new();
+    collect(root, "", &mut files)
+        .map_err(|error| format!("Die Oberfläche in {} fehlt: {error}", root.display()))?;
+    if !files.contains_key("index.html") {
+        return Err(format!("In {} fehlt index.html.", root.display()).into());
+    }
+    Ok(Arc::new(move |path| {
+        let bytes = files.get(path)?.clone();
+        Some(Asset {
+            bytes,
+            mime: mime(path).into(),
+        })
+    }))
+}
+
+fn collect(folder: &Path, prefix: &str, files: &mut HashMap<String, Vec<u8>>) -> io::Result<()> {
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            collect(&entry.path(), &format!("{name}/"), files)?;
+        } else if kind.is_file() {
+            files.insert(name, fs::read(entry.path())?);
+        }
+    }
+    Ok(())
+}
+
+fn mime(path: &str) -> &'static str {
+    match path.rsplit('.').next() {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") => "text/javascript",
+        Some("css") => "text/css",
+        Some("woff2") => "font/woff2",
+        Some("png") => "image/png",
+        Some("svg") => "image/svg+xml",
+        Some("ico") => "image/x-icon",
+        _ => "application/octet-stream",
+    }
+}
+
+struct Keys {
+    path: PathBuf,
+    known: Mutex<HashMap<String, String>>,
+}
+
+impl Keys {
+    fn load(data_dir: &Path) -> Result<Self, Failure> {
+        let path = data_dir.join(KEYS);
+        let known = Mutex::new(Self::read(&path)?);
+        Ok(Self { path, known })
+    }
+
+    fn read(path: &Path) -> Result<HashMap<String, String>, Failure> {
+        let mode = match fs::metadata(path) {
+            Ok(metadata) => metadata.permissions().mode(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(HashMap::new()),
+            Err(error) => return Err(error.into()),
+        };
+        if mode & 0o077 != 0 {
+            return Err(format!(
+                "{KEYS} ist für andere lesbar. Bitte: chmod 600 {}",
+                path.display()
+            )
+            .into());
+        }
+        serde_json::from_slice(&fs::read(path)?)
+            .map_err(|_| format!("{KEYS} braucht die Form {{\"markt\": \"schlüssel\"}}.").into())
+    }
+
+    fn change(&self, change: impl FnOnce(&mut HashMap<String, String>)) -> Result<(), EngineError> {
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut next = Self::read(&self.path)
+            .map_err(|error| EngineError::new("storage", error.to_string()))?;
+        change(&mut next);
+        serde_json::to_vec_pretty(&next)
+            .map_err(io::Error::from)
+            .and_then(|bytes| write_private(&self.path, &bytes))
+            .map_err(|_| {
+                EngineError::new(
+                    "storage",
+                    "Der Schlüssel konnte auf dem Server nicht gespeichert werden.",
+                )
+            })?;
+        *known = next;
+        Ok(())
+    }
+}
+
+impl Secrets for Keys {
+    fn get(&self, id: &str) -> Result<Option<String>, EngineError> {
+        let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(known.get(id).cloned())
+    }
+
+    fn set(&self, id: &str, value: &str) -> Result<(), EngineError> {
+        self.change(|keys| {
+            keys.insert(id.into(), value.into());
+        })
+    }
+
+    fn delete(&self, id: &str) -> Result<(), EngineError> {
+        self.change(|keys| {
+            keys.remove(id);
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures::FutureExt;
+    use futures::future::BoxFuture;
+    use serde_json::Value;
+    use skinwatch_server::Backend;
+
+    use super::*;
+
+    struct Idle;
+
+    impl Backend for Idle {
+        fn dispatch(
+            &self,
+            _: String,
+            args: Value,
+        ) -> BoxFuture<'static, Result<Value, EngineError>> {
+            async { Ok(args) }.boxed()
+        }
+    }
+
+    fn options(args: &[&str], environment: &[(&str, &str)]) -> Result<Options, String> {
+        let environment: HashMap<_, _> = environment.iter().copied().collect();
+        Options::read(args.iter().map(OsString::from), |name| {
+            environment.get(name).map(OsString::from)
+        })
+        .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn flags_win_over_the_environment_and_defaults_stay_local() {
+        let read = options(
+            &["--data-dir", "/a"],
+            &[("SKINWATCH_DATA_DIR", "/b"), ("SKINWATCH_PUBLIC_URL", "")],
+        );
+        let expected = Options {
+            data_dir: "/a".into(),
+            bind: "127.0.0.1:47800".parse().unwrap(),
+            public_url: None,
+            assets: "dist".into(),
+        };
+        assert_eq!(read, Ok(expected));
+        let read = options(
+            &["--public-url", "https://a.example"],
+            &[("SKINWATCH_DATA_DIR", "/b")],
+        )
+        .unwrap();
+        assert_eq!(
+            read.public_url,
+            Some(Url::parse("https://a.example").unwrap())
+        );
+    }
+
+    #[test]
+    fn wrong_options_are_explained() {
+        assert!(options(&[], &[]).unwrap_err().contains("--data-dir"));
+        assert!(
+            options(&["--data-dir", "/a", "--bind", "überall"], &[])
+                .unwrap_err()
+                .contains("--bind")
+        );
+        assert_eq!(options(&["--data-dir"], &[]).unwrap_err(), USAGE);
+        assert_eq!(options(&["--verbose", "1"], &[]).unwrap_err(), USAGE);
+    }
+
+    #[test]
+    fn keys_stay_in_a_private_file() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(Keys::load(dir.path()).unwrap().get("csfloat"), Ok(None));
+        let path = dir.path().join(KEYS);
+        fs::write(&path, r#"{"csfloat": "geheim"}"#).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        let refused = Keys::load(dir.path()).err().unwrap().to_string();
+        assert!(refused.contains("chmod 600") && !refused.contains("geheim"));
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let keys = Keys::load(dir.path()).unwrap();
+        assert_eq!(keys.get("csfloat"), Ok(Some("geheim".into())));
+        assert_eq!(keys.get("dmarket"), Ok(None));
+
+        fs::write(&path, r#"{"csfloat": "geheim", "waxpeer": "von Hand"}"#).unwrap();
+        keys.set("dmarket", "neu").unwrap();
+        keys.delete("csfloat").unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        for keys in [keys, Keys::load(dir.path()).unwrap()] {
+            assert_eq!(keys.get("csfloat"), Ok(None));
+            assert_eq!(keys.get("dmarket"), Ok(Some("neu".into())));
+            assert_eq!(keys.get("waxpeer"), Ok(Some("von Hand".into())));
+        }
+
+        fs::write(&path, "geheim-kaputt").unwrap();
+        let refused = Keys::load(dir.path()).err().unwrap().to_string();
+        assert!(!refused.contains("geheim"));
+    }
+
+    #[test]
+    fn a_data_folder_with_a_long_path_says_what_to_do() {
+        let path = Path::new("/tmp").join("lang".repeat(40)).join(SOCKET);
+        let refused = open_socket(&path).unwrap_err().to_string();
+        assert!(refused.contains("--data-dir"), "{refused}");
+    }
+
+    #[test]
+    fn assets_come_only_from_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("dist");
+        fs::create_dir_all(root.join("assets")).unwrap();
+        assert!(load_assets(&root).is_err());
+        fs::write(dir.path().join("geheim.txt"), "x").unwrap();
+        fs::write(root.join("index.html"), "seite").unwrap();
+        fs::write(root.join("assets/a.js"), "skript").unwrap();
+        std::os::unix::fs::symlink(dir.path().join("geheim.txt"), root.join("link.txt")).unwrap();
+        let assets = load_assets(&root).unwrap();
+        let script = assets("assets/a.js").unwrap();
+        assert_eq!(
+            (script.bytes.as_slice(), script.mime.as_str()),
+            (b"skript".as_slice(), "text/javascript")
+        );
+        assert_eq!(
+            assets("index.html").unwrap().mime,
+            "text/html; charset=utf-8"
+        );
+        for path in ["link.txt", "../geheim.txt", "assets", ""] {
+            assert!(assets(path).is_none());
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pair_gets_a_link_from_the_running_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().to_path_buf();
+        assert!(request_link(&data_dir).is_err());
+        let socket = data_dir.join(SOCKET);
+        drop(UnixListener::bind(&socket).unwrap());
+        let links = open_socket(&socket).unwrap();
+        assert_eq!(
+            fs::metadata(&socket).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(open_socket(&socket).is_err());
+        let config = ServerConfig {
+            bind: "127.0.0.1:0".parse().unwrap(),
+            data_dir: data_dir.clone(),
+            public_url: Some(Url::parse("https://a.example").unwrap()),
+            assets: Arc::new(|_| None),
+        };
+        let server = Server::start(config, Idle, broadcast::channel(1).0)
+            .await
+            .unwrap();
+        let link = tokio::select! {
+            link = tokio::task::spawn_blocking(move || request_link(&data_dir)) => link.unwrap().unwrap(),
+            () = answer_link_requests(&links, &server) => unreachable!(),
+        };
+        assert!(link.starts_with("https://a.example/#pair="));
+    }
+}

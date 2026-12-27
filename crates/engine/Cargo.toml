@@ -1,0 +1,24 @@
+[package]
+name = "skinwatch-engine"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
+futures.workspace = true
+url.workspace = true
+rusqlite = { version = "0.44", features = ["bundled"] }
+skinwatch-core.workspace = true
+skinwatch-markets.workspace = true
+skinwatch-steam.workspace = true
+skinwatch-planner.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
+wiremock.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tempfile = "3"

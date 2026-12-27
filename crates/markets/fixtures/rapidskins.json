@@ -1,0 +1,16 @@
+{
+  "success": true,
+  "totalCount": 10,
+  "listings": {
+    "AK-47 | Redline (Field-Tested)": {"price": 4250, "count": 12},
+    "StatTrak™ AK-47 | Redline (Field-Tested)": {"price": 12199, "count": 2},
+    "MAG-7 | Storm (Battle-Scarred)": {"price": 3, "count": 20},
+    "★ StatTrak™ Butterfly Knife | Gamma Doppler (Factory New) - Emerald": {"price": 1500000, "count": 1},
+    "★ StatTrak™ Butterfly Knife | Gamma Doppler (Factory New) - Phase 1": {"price": 200000, "count": 2},
+    "Fracture Case": {"price": 87, "count": 90},
+    "M4A1-S | Printstream (Minimal Wear)": {"price": 28000, "count": 1},
+    "AWP | Dragon Lore (Factory New)": {"price": 1450000, "count": 0},
+    "Glock-18 | Fade (Factory New)": {"price": "185000", "count": 1},
+    "AWP | Asiimov (Field-Tested)": null
+  }
+}

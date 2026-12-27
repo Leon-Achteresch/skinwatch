@@ -1,0 +1,13 @@
+{
+  "730": [
+    {"name": "AK-47 | Aquamarine Revenge (Well-Worn)", "price": 294.99, "count": 34, "highest_buy_offer": 282.5, "buy_offer_count": 12, "float": 0.43183836340904236, "paint_seed": 918, "stickers": []},
+    {"name": "AK-47 | Redline (Field-Tested)", "price": 42.5, "count": 8, "highest_buy_offer": 38.25, "buy_offer_count": 2, "float": 0.43183836340904236, "paint_seed": 918, "stickers": []},
+    {"name": "StatTrak™ AK-47 | Redline (Field-Tested)", "price": 121.99, "count": 1, "highest_buy_offer": 101, "buy_offer_count": 1, "float": 0.43183836340904236, "paint_seed": 918, "stickers": []},
+    {"name": "MAG-7 | Storm (Battle-Scarred)", "price": 0.03, "count": 5, "highest_buy_offer": null, "buy_offer_count": 0, "float": 0.43183836340904236, "paint_seed": 918, "stickers": []},
+    {"name": "★ Karambit | Doppler (Factory New)", "price": 1200, "count": 3, "highest_buy_offer": 1100, "buy_offer_count": 4, "float": 0.43183836340904236, "paint_seed": 918, "stickers": []},
+    {"name": "★ Karambit | Case Hardened (Field-Tested)", "price": 900, "count": 2, "highest_buy_offer": 5000, "buy_offer_count": 1, "float": 0.43183836340904236, "paint_seed": 918, "stickers": []},
+    {"name": "AWP | Dragon Lore (Factory New)", "price": 14500, "count": 0, "highest_buy_offer": 12000, "buy_offer_count": 1, "float": 0.43183836340904236, "paint_seed": 918, "stickers": []},
+    {"name": "Glock-18 | Fade (Factory New)", "price": "1850", "count": 1, "highest_buy_offer": null, "buy_offer_count": 0, "float": 0.43183836340904236, "paint_seed": 918, "stickers": []},
+    {"name": "AWP | Asiimov (Field-Tested)", "count": 3}
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "assets": [
+    {
+      "appid": 730,
+      "contextid": "16",
+      "assetid": "54238728503",
+      "classid": "241575744",
+      "instanceid": "9119903511",
+      "amount": "1"
+    }
+  ],
+  "descriptions": [
+    {
+      "appid": 730,
+      "classid": "241575744",
+      "instanceid": "9119903511",
+      "tradable": 0,
+      "owner_descriptions": [
+        {
+          "type": "html",
+          "value": " "
+        },
+        {
+          "type": "html",
+          "value": "⇆ This item is trade-protected and cannot be consumed, modified, or transferred until 27 Oct @ 9:00am",
+          "color": "e4ae39"
+        }
+      ],
+      "market_hash_name": "AUG | Storm (Field-Tested)",
+      "commodity": 0,
+      "marketable": 0
+    }
+  ],
+  "asset_properties": [
+    {
+      "appid": 730,
+      "contextid": "16",
+      "assetid": "54238728503",
+      "asset_properties": [
+        {
+          "propertyid": 1,
+          "int_value": "302",
+          "name": "Pattern Template"
+        },
+        {
+          "propertyid": 2,
+          "float_value": "0.372153759002685547",
+          "name": "Wear Rating"
+        },
+        {
+          "propertyid": 6,
+          "string_value": "6B7BDCC9EEECA16A73634B0F436A5B6F539BFE919E682BC56903E8EBEBEB671B7332B429B2",
+          "name": "Item Certificate"
+        }
+      ]
+    }
+  ],
+  "total_inventory_count": 1,
+  "success": 1,
+  "rwgrsn": -2
+}

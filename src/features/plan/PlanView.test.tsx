@@ -1,0 +1,248 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { Plan } from '@/bindings/Plan'
+import type { WatchEntry } from '@/bindings/WatchEntry'
+import { ToastProvider } from '@/components/ui/Overlay'
+import { type Backend, setBackend } from '@/lib/api'
+import { formatMoney } from '@/lib/format'
+import { createMockBackend } from '@/lib/mock'
+import { createQueryClient } from '@/lib/queries'
+import { groupByMarket } from './model'
+import { PlanView } from './PlanView'
+
+const BLAZE = 'Desert Eagle | Blaze (Factory New)'
+const REDLINE = 'AK-47 | Redline (Field-Tested)'
+const KARAMBIT = '★ Karambit | Doppler Phase 2 (Factory New)'
+
+type Overrides = Partial<Record<string, (args: never, original: () => Promise<never>) => unknown>>
+
+function backendWith(overrides: Overrides) {
+  const base = createMockBackend()
+  const call = vi.fn(async (name: string, args?: unknown) => {
+    const original = () => (base.call as (name: string, args?: unknown) => Promise<never>)(name, args)
+    return overrides[name] ? overrides[name](args as never, original) : original()
+  })
+  return { call, backend: { on: base.on, call: call as unknown as Backend['call'] } }
+}
+
+function renderPlan(overrides: Overrides = {}) {
+  const { call, backend } = backendWith(overrides)
+  setBackend(backend)
+  const props = { openItem: vi.fn(), openSearch: vi.fn(), goTo: vi.fn() }
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <ToastProvider>
+        <PlanView {...props} />
+      </ToastProvider>
+    </QueryClientProvider>,
+  )
+  return { call, user: userEvent.setup(), ...props }
+}
+
+const planWith = (change: (plan: Plan) => Partial<Plan>): Overrides => ({
+  compute_plan: async (_, original) => {
+    const plan: Plan = await original()
+    return { ...plan, ...change(plan) }
+  },
+})
+const lastUpdate = (call: ReturnType<typeof backendWith>['call']) =>
+  (call.mock.calls.findLast(([name]) => name === 'update_entry')?.[1] as { entry: WatchEntry } | undefined)?.entry
+
+describe('PlanView', () => {
+  it.each([
+    [-12_345, 'Du zahlst noch', '123,45'],
+    [12_345, 'Dir bleiben', '123,45'],
+    [0, 'Geht genau auf', '0,00'],
+  ])('says what a net of %i cents means', async (netCents, label, amount) => {
+    renderPlan(planWith(() => ({ netCents })))
+    expect((await screen.findByText(label)).parentElement).toHaveTextContent(amount)
+  })
+
+  it('names unproven results, missing skins and hides unknown savings', async () => {
+    renderPlan(
+      planWith((plan) => ({
+        provenOptimal: false,
+        gapCents: 115,
+        stuckCents: 320,
+        savedVsSingleMarketCents: null,
+        steps: plan.steps.slice(1),
+        unplaced: [{ entryId: 1, side: 'sell', item: plan.steps[0]!.item, reason: 'targetNotReached' }],
+      })),
+    )
+    expect(await screen.findByText(/^Gute Lösung, höchstens 1,15\s€ besser möglich$/)).toBeVisible()
+    expect(screen.getByText(/^3,20\s€ liegen unter der Mindestauszahlung$/)).toBeVisible()
+    expect(screen.getByText('1 Skin ist nicht eingerechnet')).toBeVisible()
+    expect(screen.getByText('Ziel noch nicht erreicht')).toBeVisible()
+    expect(screen.queryByText(/gespart/)).not.toBeInTheDocument()
+  })
+
+  it('names sell prices that no sale confirms and payouts below the minimum', async () => {
+    renderPlan(
+      planWith((plan) => ({
+        steps: plan.steps.slice(1).map((step) => ({ ...step, offer: { ...step.offer, warnings: ['askingPriceOnly'] } })),
+        unplaced: [{ entryId: 1, side: 'sell', item: plan.steps[0]!.item, reason: 'belowPayoutMinimum' }],
+      })),
+    )
+    expect(await screen.findByText('2 Verkaufspreise sind unsicher')).toBeVisible()
+    expect(screen.getByText('Unter der Mindestauszahlung')).toBeVisible()
+    expect(screen.getAllByText('Unsicher: keine Verkäufe bekannt').length).toBeGreaterThan(0)
+  })
+
+  it('does not present store credit as a good cash sale', async () => {
+    renderPlan(
+      planWith(({ steps, cashFlows }) => ({
+        steps: steps.map((step) =>
+          step.side === 'sell'
+            ? {
+                ...step,
+                offer: { ...step.offer, marketId: 'steam', marketName: 'Steam Market', warnings: ['noPayoutToGermany'] },
+              }
+            : step,
+        ),
+        cashFlows: [
+          ...cashFlows.filter((flow) => flow.purchasesCents > 0),
+          { marketId: 'steam', marketName: 'Steam Market', proceedsCents: 80_000, purchasesCents: 0, depositCents: 0, payoutCents: 0, feesCents: 0 },
+        ],
+      })),
+    )
+    const steam = await screen.findByRole('region', { name: 'Steam Market' })
+    expect(steam).toHaveTextContent('Bleibt als Guthaben')
+    expect(steam).not.toHaveTextContent('Auszahlen')
+    expect(screen.getByText(/nur als Guthaben, nicht auszahlbar$/)).toBeVisible()
+    expect(screen.getByRole('button', { name: `Details zu ${BLAZE}` }).closest('li')).not.toHaveTextContent('Ziel erreicht')
+  })
+
+  it('tells the realistic price to list for, not the lowest ask', async () => {
+    renderPlan(
+      planWith(({ steps: [first] }) => ({
+        steps: [{ ...first!, offer: { ...first!.offer, priceCents: 40_000, askCents: 70_000, totalCents: 39_000, warnings: [] } }],
+      })),
+    )
+    expect(await screen.findByText(/^Für 400,00\s€ einstellen, du bekommst 390,00\s€$/)).toBeVisible()
+  })
+
+  it('never invents an amount when nothing can be placed', async () => {
+    renderPlan(planWith(() => ({ steps: [], cashFlows: [], netCents: 0 })))
+    expect(await screen.findByText('Noch kein Ergebnis')).toBeVisible()
+    expect(screen.queryByText('Geht genau auf')).not.toBeInTheDocument()
+    expect(screen.queryByText('Vorab nötig')).not.toBeInTheDocument()
+  })
+
+  it('shows quick quantity clicks at once and saves the last value while the plan still computes', async () => {
+    let plans = 0
+    const { call, user } = renderPlan({
+      compute_plan: (_, original) => (plans++ ? new Promise(() => undefined) : original()),
+    })
+    const more = await screen.findByRole('button', { name: `Menge erhöhen, ${REDLINE}` })
+    await user.click(more)
+    await user.click(more)
+    await user.click(more)
+    const quantity = screen.getByRole('textbox', { name: `Menge, ${REDLINE}` })
+    await waitFor(() => expect(quantity).toHaveValue('4'))
+    await waitFor(() => expect(lastUpdate(call)?.quantity).toBe(4))
+    expect(quantity).toHaveValue('4')
+  })
+
+  it('saves a typed quantity and target one right after the other', async () => {
+    const { call, user } = renderPlan()
+    const quantity = await screen.findByRole('textbox', { name: `Menge, ${BLAZE}` })
+    await user.clear(quantity)
+    await user.type(quantity, '25{Enter}')
+    expect(quantity).toHaveValue('25')
+    const target = screen.getByRole('textbox', { name: `Mindestens pro Stück nach Gebühren, ${BLAZE}` })
+    await user.clear(target)
+    await user.type(target, '30{Enter}')
+    await waitFor(() => expect(lastUpdate(call)).toMatchObject({ quantity: 25, targetCents: 3000 }))
+    await user.clear(quantity)
+    await user.tab()
+    expect(quantity).toHaveValue('25')
+  })
+
+  it('keeps a half typed target while another entry is saved', async () => {
+    const { call, user } = renderPlan()
+    const target = await screen.findByRole('textbox', { name: new RegExp(`Mindestens.*${REDLINE.replace(/[|()]/g, '\\$&')}`) })
+    await user.type(target, '12,5')
+    screen.getByRole('switch', { name: `Im Plan mitrechnen, ${KARAMBIT}` }).click()
+    await waitFor(() => expect(lastUpdate(call)?.inPlan).toBe(false))
+    await screen.findByText('Nicht im Plan')
+    expect(target).toHaveValue('12,5')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(lastUpdate(call)).toMatchObject({ targetCents: 1250, item: { name: REDLINE } }))
+  })
+
+  it('rolls back and tells the user when saving fails', async () => {
+    const { user } = renderPlan({ update_entry: () => Promise.reject({ code: 'db', message: 'Datenbank gesperrt' }) })
+    await user.click(await screen.findByRole('button', { name: `Menge erhöhen, ${REDLINE}` }))
+    expect(await screen.findByText('Nicht gespeichert: Datenbank gesperrt')).toBeVisible()
+    expect(screen.getByRole('textbox', { name: `Menge, ${REDLINE}` })).toHaveValue('1')
+  })
+
+  it('brings a removed entry back with its settings', async () => {
+    const { user } = renderPlan()
+    await user.click(await screen.findByRole('button', { name: `Alarm ausschalten, ${BLAZE}` }))
+    await screen.findByRole('button', { name: `Alarm einschalten, ${BLAZE}` })
+    await user.click(screen.getByRole('button', { name: `Entfernen, ${BLAZE}` }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: `Details zu ${BLAZE}` })).not.toBeInTheDocument())
+    await user.click(await screen.findByRole('button', { name: 'Rückgängig' }))
+    expect(await screen.findByRole('button', { name: `Alarm einschalten, ${BLAZE}` })).toBeVisible()
+    expect(screen.getByRole('textbox', { name: `Mindestens pro Stück nach Gebühren, ${BLAZE}` })).toHaveValue(formatMoney(58_000))
+  })
+
+  it('stores options and computes the plan with them', async () => {
+    const { call, user } = renderPlan()
+    await user.click(await screen.findByRole('radio', { name: 'Sofort verkaufen' }))
+    await user.click(screen.getByRole('radio', { name: '2' }))
+    await user.click(screen.getByRole('switch', { name: 'Nur bestätigte Gebühren' }))
+    const planOptions = { maxMarkets: 2, instantOnly: true, confirmedFeesOnly: true }
+    await waitFor(() => expect(call).toHaveBeenCalledWith('compute_plan', { options: planOptions }))
+    expect(call.mock.calls.findLast(([name]) => name === 'update_settings')?.[1]).toMatchObject({ settings: { planOptions } })
+  })
+
+  it('opens the item from the row and the offer from the step', async () => {
+    const { call, user, openItem, goTo } = renderPlan()
+    await user.click(await screen.findByRole('button', { name: `Details zu ${BLAZE}` }))
+    expect(openItem).toHaveBeenCalledWith(BLAZE)
+    await user.click(await screen.findByRole('button', { name: new RegExp('^Öffnen, Desert Eagle') }))
+    await waitFor(() => expect(call).toHaveBeenCalledWith('open_url', { url: 'https://marketcsgo.example/item' }))
+    await user.click(screen.getByRole('button', { name: 'Inventar' }))
+    expect(goTo).toHaveBeenCalledWith('inventory')
+  })
+
+  it('offers one action when there are no entries', async () => {
+    const { user, openSearch } = renderPlan({ list_entries: () => [] })
+    await user.click(await screen.findByRole('button', { name: 'Skin suchen' }))
+    expect(openSearch).toHaveBeenCalled()
+  })
+
+  it('can retry a failed plan', async () => {
+    let fail = true
+    const { user } = renderPlan({
+      compute_plan: (_, original) => (fail ? Promise.reject({ code: 'x', message: 'Preise fehlen' }) : original()),
+    })
+    expect(await screen.findByText('Preise fehlen')).toBeVisible()
+    fail = false
+    await user.click(screen.getByRole('button', { name: 'Nochmal versuchen' }))
+    expect(await screen.findByText('Du zahlst noch')).toBeVisible()
+  })
+})
+
+describe('groupByMarket', () => {
+  it('lists sales before the purchases they pay for and numbers all steps', async () => {
+    const plan = await createMockBackend().call('compute_plan', {
+      options: { maxMarkets: null, instantOnly: false, confirmedFeesOnly: false },
+    })
+    const [sellA, sellB, , buyA, buyB] = plan.steps
+    const at = (step: typeof sellA, marketId: string) => ({ ...step!, offer: { ...step!.offer, marketId } })
+    const groups = groupByMarket({
+      ...plan,
+      steps: [at(buyA, 'only-buys'), at(buyB, 'both'), at(sellA, 'both'), at(sellB, 'only-sells')],
+    })
+    expect(groups.map(({ marketId, firstNumber, steps }) => [marketId, firstNumber, steps.map((step) => step.side)])).toEqual([
+      ['only-sells', 1, ['sell']],
+      ['both', 2, ['sell', 'buy']],
+      ['only-buys', 4, ['buy']],
+    ])
+  })
+})

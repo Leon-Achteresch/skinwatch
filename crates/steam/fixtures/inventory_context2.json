@@ -1,0 +1,67 @@
+{
+  "assets": [
+    {
+      "appid": 730,
+      "contextid": "2",
+      "assetid": "25838682267",
+      "classid": "4717330486",
+      "instanceid": "0",
+      "amount": "1"
+    },
+    {
+      "appid": 730,
+      "contextid": "2",
+      "assetid": "24936074294",
+      "classid": "7993036706",
+      "instanceid": "480085569",
+      "amount": "1"
+    }
+  ],
+  "descriptions": [
+    {
+      "appid": 730,
+      "classid": "4717330486",
+      "instanceid": "0",
+      "tradable": 1,
+      "market_hash_name": "Dreams & Nightmares Case",
+      "commodity": 1,
+      "marketable": 1
+    },
+    {
+      "appid": 730,
+      "classid": "7993036706",
+      "instanceid": "480085569",
+      "tradable": 1,
+      "market_hash_name": "G3SG1 | Green Apple (Factory New)",
+      "commodity": 0,
+      "marketable": 1
+    }
+  ],
+  "asset_properties": [
+    {
+      "appid": 730,
+      "contextid": "2",
+      "assetid": "24936074294",
+      "asset_properties": [
+        {
+          "propertyid": 1,
+          "int_value": "355",
+          "name": "Pattern Template"
+        },
+        {
+          "propertyid": 2,
+          "float_value": "0.0661438107490539551",
+          "name": "Wear Rating"
+        },
+        {
+          "propertyid": 6,
+          "string_value": "8292341A3B70DE9A89A22480AA80B286BA6A6E1F6E81C26180EA010202028EF2860B8E4C98",
+          "name": "Item Certificate"
+        }
+      ]
+    }
+  ],
+  "total_inventory_count": 2,
+  "success": 1,
+  "rwgrsn": -2
+}

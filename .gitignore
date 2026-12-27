@@ -1,0 +1,9 @@
+node_modules
+dist
+target
+.DS_Store
+src-tauri/gen
+widget/build
+*.log
+test-results
+playwright-report

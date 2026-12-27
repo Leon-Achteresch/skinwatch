@@ -1,0 +1,142 @@
+{
+ "aggregatedPrices": [
+  {
+   "title": "1st Lieutenant Farlow | SWAT",
+   "orderBestPrice": {
+    "Currency": "USD",
+    "Amount": "708"
+   },
+   "orderCount": "224",
+   "offerBestPrice": {
+    "Currency": "USD",
+    "Amount": "735"
+   },
+   "offerCount": "69"
+  },
+  {
+   "title": "2020 RMR Legends",
+   "orderBestPrice": {
+    "Currency": "USD",
+    "Amount": "18"
+   },
+   "orderCount": "2216",
+   "offerBestPrice": {
+    "Currency": "USD",
+    "Amount": "19"
+   },
+   "offerCount": "350"
+  },
+  {
+   "title": "AK-47 | Asiimov (Field-Tested)",
+   "orderBestPrice": {
+    "Currency": "USD",
+    "Amount": "3502"
+   },
+   "orderCount": "212",
+   "offerBestPrice": {
+    "Currency": "USD",
+    "Amount": "3189"
+   },
+   "offerCount": "210"
+  },
+  {
+   "title": "AK-47 | AUTOEXEC (Factory New)",
+   "orderBestPrice": {
+    "Currency": "USD",
+    "Amount": "145500"
+   },
+   "orderCount": "5",
+   "offerBestPrice": null,
+   "offerCount": "0"
+  },
+  {
+   "title": "AK-47 | Redline (Field-Tested)",
+   "orderBestPrice": {
+    "Currency": "USD",
+    "Amount": "2386"
+   },
+   "orderCount": "210",
+   "offerBestPrice": {
+    "Currency": "USD",
+    "Amount": "2419"
+   },
+   "offerCount": "899"
+  },
+  {
+   "title": "AUG | Contractor (Battle-Scarred)",
+   "orderBestPrice": null,
+   "orderCount": "0",
+   "offerBestPrice": {
+    "Currency": "USD",
+    "Amount": "4"
+   },
+   "offerCount": "25"
+  },
+  {
+   "title": "AUG | Contractor (Field-Tested)",
+   "orderBestPrice": null,
+   "orderCount": "0",
+   "offerBestPrice": {
+    "Currency": "USD",
+    "Amount": "3"
+   },
+   "offerCount": "115"
+  },
+  {
+   "title": "AWP | Neo-Noir (Minimal Wear)",
+   "orderBestPrice": {
+    "Currency": "USD",
+    "Amount": "3773"
+   },
+   "orderCount": "144",
+   "offerBestPrice": {
+    "Currency": "USD",
+    "Amount": "3875"
+   },
+   "offerCount": "52"
+  },
+  {
+   "title": "★ Bayonet | Doppler (Factory New)",
+   "orderBestPrice": {
+    "Currency": "USD",
+    "Amount": "31800"
+   },
+   "orderCount": "20",
+   "offerBestPrice": {
+    "Currency": "USD",
+    "Amount": "32498"
+   },
+   "offerCount": "97"
+  },
+  {
+   "title": "★ Bayonet | Doppler (Minimal Wear)",
+   "orderBestPrice": {
+    "Currency": "USD",
+    "Amount": "37000"
+   },
+   "orderCount": "10",
+   "offerBestPrice": {
+    "Currency": "USD",
+    "Amount": "37799"
+   },
+   "offerCount": "22"
+  },
+  {
+   "title": "Broken amount",
+   "orderBestPrice": {
+    "Currency": "USD",
+    "Amount": "x"
+   },
+   "orderCount": "1",
+   "offerBestPrice": {
+    "Currency": "USD",
+    "Amount": ""
+   },
+   "offerCount": "1"
+  },
+  {
+   "orderCount": "1"
+  }
+ ],
+ "nextCursor": "4piFIEJheW9uZXQgfCBVcmJhbiBNYXNrZWQgKEZhY3RvcnkgTmV3KQ=="
+}

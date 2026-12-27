@@ -1,0 +1,211 @@
+use skinwatch_core::types::{
+    AlertEvent, Plan, PlanOptions, Side, UnixMs, WidgetRow, WidgetSnapshot,
+};
+use tokio::time::{Duration, sleep};
+
+use crate::db;
+use crate::schedule::MINUTE;
+use crate::state::{best_offer, moved_back, reaches};
+use crate::{Engine, EngineError, EngineEvent};
+
+const WIDGET_BUNDLE: Duration = Duration::from_secs(2);
+const WIDGET_AGE: i64 = 30 * MINUTE;
+const WIDGET_ROWS: usize = 5;
+const PLAN_AGE: i64 = 5 * MINUTE;
+
+#[derive(Default)]
+pub struct PlanCache {
+    revision: u64,
+    plans: Vec<(PlanOptions, Plan)>,
+}
+
+impl Engine {
+    pub(crate) async fn publish(&self) {
+        let dirty = std::mem::take(&mut self.state().dirty);
+        if dirty.prices {
+            self.check_alerts().await;
+        }
+        if dirty.prices || dirty.entries {
+            self.widget.notify_one();
+        }
+        if dirty.entries {
+            self.emit(EngineEvent::EntriesUpdated);
+        }
+        if dirty.inventory {
+            self.emit(EngineEvent::InventoryUpdated);
+        }
+        if dirty.prices {
+            self.emit(EngineEvent::PricesUpdated);
+        }
+        if dirty.state {
+            let state = self.state().app_state(self.now());
+            self.emit(EngineEvent::StateChanged(state));
+        }
+    }
+
+    async fn check_alerts(&self) {
+        let _write = self.write.lock().await;
+        let now = self.now();
+        let (view, entries, notify) = {
+            let state = self.state();
+            (
+                state.view(),
+                state.entries.clone(),
+                state.settings.notifications,
+            )
+        };
+        let mut fired = Vec::new();
+        let mut armed = Vec::new();
+        for entry in entries.iter().filter(|entry| entry.alert_enabled) {
+            let Some(target_cents) = entry.target_cents else {
+                continue;
+            };
+            let comparison = view.compare(&entry.name, entry.quantity, now);
+            let Some(best) = best_offer(entry.side, &comparison) else {
+                continue;
+            };
+            if entry.armed && reaches(entry.side, best.total_cents, target_cents) {
+                fired.push(AlertEvent {
+                    id: 0,
+                    entry_id: entry.id,
+                    side: entry.side,
+                    item: view.item(&entry.name),
+                    market_name: best.market_name.clone(),
+                    total_cents: best.total_cents,
+                    target_cents,
+                    url: best.url.clone(),
+                    at: now,
+                    seen: false,
+                });
+            } else if !entry.armed && moved_back(entry.side, best.total_cents, target_cents) {
+                armed.push(entry.id);
+            }
+        }
+        if fired.is_empty() && armed.is_empty() {
+            return;
+        }
+        let rearmed = armed.clone();
+        let stored = self.db.call(move |connection| {
+            let transaction = connection.transaction()?;
+            for id in rearmed {
+                db::set_armed(&transaction, id, true)?;
+            }
+            for alert in &mut fired {
+                db::set_armed(&transaction, alert.entry_id, false)?;
+                alert.id = db::insert_alert(&transaction, alert)?;
+            }
+            let unseen = db::unseen(&transaction)?;
+            transaction.commit()?;
+            Ok((fired, unseen))
+        });
+        let Ok((fired, unseen)) = stored.await else {
+            return;
+        };
+        {
+            let mut state = self.state();
+            for entry in &mut state.entries {
+                entry.armed = (entry.armed || armed.contains(&entry.id))
+                    && !fired.iter().any(|alert| alert.entry_id == entry.id);
+            }
+            state.unseen_alerts = unseen;
+            state.dirty.state = true;
+        }
+        if notify {
+            fired
+                .into_iter()
+                .for_each(|alert| self.emit(EngineEvent::Alert(alert)));
+        }
+    }
+
+    pub(crate) async fn plan(&self, options: PlanOptions) -> Result<Plan, EngineError> {
+        let mut cache = self.plans.lock().await;
+        let now = self.now();
+        let (view, entries) = {
+            let state = self.state();
+            if cache.revision != state.revision {
+                *cache = PlanCache {
+                    revision: state.revision,
+                    plans: Vec::new(),
+                };
+            }
+            cache
+                .plans
+                .retain(|(_, plan)| now - plan.computed_at < PLAN_AGE);
+            if let Some((_, plan)) = cache.plans.iter().find(|(known, _)| *known == options) {
+                return Ok(plan.clone());
+            }
+            (state.view(), state.entries.clone())
+        };
+        let (options, plan) = crate::blocking(move || {
+            let plan = view.plan(&entries, &options, now);
+            (options, plan)
+        })
+        .await?;
+        cache.plans.push((options, plan.clone()));
+        Ok(plan)
+    }
+
+    pub(crate) async fn widget_loop(&self) {
+        let mut last: Option<WidgetSnapshot> = None;
+        loop {
+            if let Ok(next) = self.widget_snapshot().await {
+                let unchanged = last.as_ref().is_some_and(|last| {
+                    (last.net_cents, &last.sell, &last.buy)
+                        == (next.net_cents, &next.sell, &next.buy)
+                        && next.updated_at - last.updated_at < WIDGET_AGE
+                });
+                if !unchanged {
+                    self.emit(EngineEvent::Widget(next.clone()));
+                    last = Some(next);
+                }
+            }
+            self.widget.notified().await;
+            sleep(WIDGET_BUNDLE).await;
+        }
+    }
+
+    pub(crate) async fn widget_snapshot(&self) -> Result<WidgetSnapshot, EngineError> {
+        let options = self.state().settings.plan_options.clone();
+        let plan = self.plan(options).await?;
+        let now = self.now();
+        let (view, entries, updated_at) = {
+            let state = self.state();
+            (
+                state.view(),
+                state.entries.clone(),
+                state.app_state(now).last_refresh_at,
+            )
+        };
+        crate::blocking(move || {
+            let rows = |side: Side, now: UnixMs| {
+                let mut rows: Vec<_> = entries
+                    .iter()
+                    .filter(|entry| entry.side == side)
+                    .filter_map(|entry| {
+                        let comparison = view.compare(&entry.name, entry.quantity, now);
+                        let best = best_offer(side, &comparison)?;
+                        Some(WidgetRow {
+                            name: entry.name.clone(),
+                            market: best.market_name.clone(),
+                            total_cents: best.total_cents,
+                            target_reached: entry
+                                .target_cents
+                                .is_some_and(|target| reaches(side, best.total_cents, target)),
+                        })
+                    })
+                    .collect();
+                rows.sort_by_key(|row| !row.target_reached);
+                rows.truncate(WIDGET_ROWS);
+                rows
+            };
+            WidgetSnapshot {
+                version: 1,
+                updated_at: updated_at.unwrap_or(now),
+                net_cents: (!plan.steps.is_empty()).then_some(plan.net_cents),
+                sell: rows(Side::Sell, now),
+                buy: rows(Side::Buy, now),
+            }
+        })
+        .await
+    }
+}

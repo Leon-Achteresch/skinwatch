@@ -1,0 +1,119 @@
+import type { AppState } from '@/bindings/AppState'
+import type { AppError, Backend, Events } from './api'
+import { getPlatform } from './platform'
+
+const RETRY_MS = 3_000
+const TIMEOUT_MS = 90_000
+
+async function request(path: string, body?: unknown): Promise<unknown> {
+  let response: Response
+  let data: unknown
+  try {
+    response = await fetch(path, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      ...(body !== undefined && {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    })
+    data = await response.json()
+  } catch {
+    throw {
+      code: 'offline',
+      message: getPlatform().home
+        ? 'Dein Computer ist nicht erreichbar. Ist er an und im selben WLAN?'
+        : 'Der Server ist nicht erreichbar. Prüf dein Internet.',
+    } satisfies AppError
+  }
+  if (!response.ok) throw data
+  return data
+}
+
+export async function pairDevice(code: string, deviceName: string): Promise<void> {
+  await request('/pair', { code, deviceName })
+}
+
+function openTab(url: string) {
+  if (!URL.canParse(url) || new URL(url).protocol !== 'https:') {
+    throw { code: 'invalid_url', message: 'Diese Adresse ist nicht sicher.' } satisfies AppError
+  }
+  window.open(url, '_blank', 'noopener,noreferrer')
+  return null
+}
+
+export function createHttpBackend(): Backend {
+  const handlers = new Map<keyof Events, Set<(payload: never) => void>>()
+  let source: EventSource | null = null
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let interrupted = false
+  let steamId: string | undefined
+
+  const emit = <K extends keyof Events>(name: K, payload: Events[K]) => {
+    if (name === 'state-changed') steamId = (payload as AppState).account?.steamId
+    for (const handler of handlers.get(name) ?? []) handler(payload as never)
+  }
+  const send = async (path: string, body?: unknown) => {
+    try {
+      return await request(path, body)
+    } catch (error) {
+      if ((error as AppError).code === 'unpaired') {
+        disconnect()
+        source = null
+        emit('unpaired', null)
+      }
+      throw error
+    }
+  }
+  const listen = (name: keyof Events) =>
+    source?.addEventListener(name, (event) => emit(name, JSON.parse((event as MessageEvent<string>).data)))
+  const disconnect = () => {
+    source?.close()
+    clearTimeout(retry)
+  }
+  const connect = () => {
+    disconnect()
+    const next = new EventSource('/api/events')
+    source = next
+    for (const name of handlers.keys()) listen(name)
+    next.onopen = () => {
+      if (interrupted) emit('connection', true)
+      interrupted = false
+    }
+    next.onerror = () => {
+      interrupted = true
+      emit('connection', false)
+      if (next.readyState === EventSource.CLOSED) retry = setTimeout(connect, RETRY_MS)
+    }
+    void send('/api/session').catch(() => undefined)
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!source) return
+    if (document.visibilityState === 'visible') return connect()
+    interrupted = true
+    disconnect()
+  })
+
+  return {
+    call: async (name, ...args) => {
+      if (name === 'open_url') return openTab((args[0] as { url: string }).url) as never
+      if (name === 'open_inventory_page') {
+        if (!steamId) throw { code: 'no_account', message: 'Verbinde zuerst dein Steam-Profil.' } satisfies AppError
+        return openTab(`https://steamcommunity.com/inventory/${steamId}/730/2?l=english&count=2000`) as never
+      }
+      const result = await send(`/api/${name}`, args[0] ?? {})
+      if (name === 'get_state') steamId = (result as AppState).account?.steamId
+      return result as never
+    },
+    on: async (name, handler) => {
+      const known = handlers.get(name)
+      const set = known ?? new Set()
+      set.add(handler as never)
+      handlers.set(name, set)
+      if (name !== 'unpaired' && !source) connect()
+      else if (!known) listen(name)
+      return () => void set.delete(handler as never)
+    },
+  }
+}

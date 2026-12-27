@@ -1,0 +1,218 @@
+{
+ "aggregatedMetaOffers": [
+  {
+   "appId": 730,
+   "id": 67094451,
+   "extendedProductInformation": {
+    "localizedName": "AK-47 | Redline"
+   },
+   "steamMarketPrice": 27.03,
+   "singleOffer": {
+    "exteriorClassName": "field-tested",
+    "localizedName": "AK-47 | Redline",
+    "localizedExteriorName": "Field-Tested",
+    "itemPrice": 39.99,
+    "isSoldAndPaid": false,
+    "tradeLockHoursLeft": 99
+   }
+  },
+  {
+   "appId": 730,
+   "id": 67076984,
+   "extendedProductInformation": {
+    "localizedName": "AK-47 | Redline"
+   },
+   "steamMarketPrice": 22.79,
+   "singleOffer": {
+    "exteriorClassName": "well-worn",
+    "localizedName": "AK-47 | Redline",
+    "localizedExteriorName": "Well-Worn",
+    "itemPrice": 17.91,
+    "isSoldAndPaid": false
+   }
+  },
+  {
+   "appId": 730,
+   "id": 67075467,
+   "extendedProductInformation": {
+    "localizedName": "AK-47 | Redline"
+   },
+   "steamMarketPrice": 20.44,
+   "singleOffer": {
+    "exteriorClassName": "battle-scarred",
+    "localizedName": "AK-47 | Redline",
+    "localizedExteriorName": "Battle-Scarred",
+    "itemPrice": 16.75,
+    "isSoldAndPaid": false
+   }
+  },
+  {
+   "appId": 730,
+   "id": 67008336,
+   "extendedProductInformation": {
+    "localizedName": "AK-47 | Redline"
+   },
+   "steamMarketPrice": 147.92,
+   "singleOffer": {
+    "exteriorClassName": "minimal-wear",
+    "localizedName": "AK-47 | Redline",
+    "localizedExteriorName": "Minimal Wear",
+    "itemPrice": 139.99,
+    "isSoldAndPaid": false
+   }
+  },
+  {
+   "appId": 730,
+   "id": 66364104,
+   "extendedProductInformation": {
+    "localizedName": "AK-47 | Redline"
+   },
+   "steamMarketPrice": 71.98,
+   "singleOffer": {
+    "exteriorClassName": "field-tested",
+    "statTrakString": "StatTrak™",
+    "localizedName": "AK-47 | Redline",
+    "localizedExteriorName": "Field-Tested",
+    "itemPrice": 65.99,
+    "isSoldAndPaid": false
+   }
+  },
+  {
+   "appId": 730,
+   "id": 67029254,
+   "extendedProductInformation": {
+    "localizedName": "AK-47 | Redline"
+   },
+   "steamMarketPrice": 320.63,
+   "singleOffer": {
+    "exteriorClassName": "minimal-wear",
+    "statTrakString": "StatTrak™",
+    "localizedName": "AK-47 | Redline",
+    "localizedExteriorName": "Minimal Wear",
+    "itemPrice": 234.65,
+    "isSoldAndPaid": false
+   }
+  },
+  {
+   "appId": 730,
+   "id": 66509280,
+   "extendedProductInformation": {
+    "localizedName": "AK-47 | Redline"
+   },
+   "steamMarketPrice": 47.67,
+   "singleOffer": {
+    "exteriorClassName": "well-worn",
+    "statTrakString": "StatTrak™",
+    "localizedName": "AK-47 | Redline",
+    "localizedExteriorName": "Well-Worn",
+    "itemPrice": 39.99,
+    "isSoldAndPaid": false
+   }
+  },
+  {
+   "appId": 730,
+   "id": 59713762,
+   "extendedProductInformation": {
+    "localizedName": "AK-47 | Redline"
+   },
+   "steamMarketPrice": 37.0,
+   "singleOffer": {
+    "exteriorClassName": "battle-scarred",
+    "statTrakString": "StatTrak™",
+    "localizedName": "AK-47 | Redline",
+    "localizedExteriorName": "Battle-Scarred",
+    "itemPrice": 78.0,
+    "isSoldAndPaid": false
+   }
+  },
+  {
+   "appId": 730,
+   "id": 67093988,
+   "extendedProductInformation": {
+    "localizedName": "★ Karambit | Doppler"
+   },
+   "steamMarketPrice": 1302.34,
+   "singleOffer": {
+    "exteriorClassName": "factory-new",
+    "dopplerClassName": "doppler-phase2",
+    "statTrakString": "StatTrak™",
+    "localizedName": "★ Karambit | Doppler",
+    "localizedExteriorName": "Factory New",
+    "itemPrice": 1365.87,
+    "isSoldAndPaid": false
+   }
+  },
+  {
+   "appId": 730,
+   "id": 67092915,
+   "extendedProductInformation": {
+    "localizedName": "★ Karambit | Doppler"
+   },
+   "steamMarketPrice": 1439.96,
+   "singleOffer": {
+    "exteriorClassName": "factory-new",
+    "dopplerClassName": "doppler-phase2",
+    "localizedName": "★ Karambit | Doppler",
+    "localizedExteriorName": "Factory New",
+    "itemPrice": 1435.61,
+    "isSoldAndPaid": false
+   }
+  },
+  {
+   "appId": 730,
+   "id": 65254381,
+   "extendedProductInformation": {
+    "localizedName": "★ Karambit | Doppler"
+   },
+   "steamMarketPrice": 1439.96,
+   "singleOffer": {
+    "exteriorClassName": "factory-new",
+    "dopplerClassName": "doppler-phase2",
+    "localizedName": "★ Karambit | Doppler",
+    "localizedExteriorName": "Factory New",
+    "itemPrice": 1500.0,
+    "isSoldAndPaid": false
+   }
+  },
+  {
+   "appId": 730,
+   "id": 65724514,
+   "extendedProductInformation": {
+    "localizedName": "★ Karambit | Doppler"
+   },
+   "steamMarketPrice": 1302.34,
+   "singleOffer": {
+    "exteriorClassName": "factory-new",
+    "dopplerClassName": "doppler-phase2",
+    "statTrakString": "StatTrak™",
+    "localizedName": "★ Karambit | Doppler",
+    "localizedExteriorName": "Factory New",
+    "itemPrice": 2200.0,
+    "isSoldAndPaid": false
+   }
+  },
+  {
+   "appId": 730,
+   "id": 67076984,
+   "extendedProductInformation": {
+    "localizedName": "AK-47 | Redline"
+   },
+   "steamMarketPrice": 22.79,
+   "singleOffer": {
+    "exteriorClassName": "well-worn",
+    "localizedName": "AK-47 | Redline",
+    "localizedExteriorName": "Well-Worn",
+    "itemPrice": 1.0,
+    "isSoldAndPaid": true
+   }
+  },
+  {
+   "appId": 730,
+   "id": 3
+  }
+ ],
+ "itemsPerPage": 60,
+ "numberOfOffers": 14,
+ "numberOfPages": 0,
+ "page": 1
+}

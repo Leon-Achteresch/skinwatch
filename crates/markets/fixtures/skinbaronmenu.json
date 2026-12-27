@@ -1,0 +1,165 @@
+{
+ "nodes": [
+  {
+   "n": {
+    "de": "Messer",
+    "en": "Knife"
+   },
+   "c": [
+    {
+     "n": {
+      "de": "Karambit",
+      "en": "Karambit"
+     },
+     "c": [
+      {
+       "n": {
+        "de": "Karambit (★)",
+        "en": "Karambit"
+       },
+       "vId": 40668
+      },
+      {
+       "n": {
+        "de": "Doppler Phase 1",
+        "en": "Doppler Phase 1"
+       },
+       "vId": 39407
+      },
+      {
+       "n": {
+        "de": "Doppler Phase 2",
+        "en": "Doppler Phase 2"
+       },
+       "vId": 39408
+      },
+      {
+       "n": {
+        "de": "Gamma Doppler Emerald",
+        "en": "Gamma Doppler Emerald"
+       },
+       "vId": 40746
+      }
+     ]
+    },
+    {
+     "n": {
+      "de": "Klassisches Messer",
+      "en": "Classic Knife"
+     },
+     "c": [
+      {
+       "n": {
+        "de": "Klassisches Messer (★)",
+        "en": "★ Classic Knife"
+       },
+       "vId": 77895
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": {
+    "de": "Gewehr",
+    "en": "Rifle"
+   },
+   "c": [
+    {
+     "n": {
+      "de": "AK-47",
+      "en": "AK-47"
+     },
+     "c": [
+      {
+       "n": {
+        "de": "Rote Linie",
+        "en": "Redline"
+       },
+       "vId": 38868
+      },
+      {
+       "n": {
+        "de": "Vulcanus",
+        "en": "Vulcan"
+       },
+       "vId": 38870
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": {
+    "de": "Agenten",
+    "en": "Agents"
+   },
+   "c": [
+    {
+     "n": {
+      "de": "Überlegen",
+      "en": "Superior"
+     },
+     "c": [
+      {
+       "n": {
+        "de": "Oberleutnantin Farlow | SWAT",
+        "en": "1st Lieutenant Farlow | SWAT"
+       },
+       "vId": 91552
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": {
+    "de": "Sonstiges",
+    "en": "Miscellaneous"
+   },
+   "c": [
+    {
+     "n": {
+      "de": "Zeus",
+      "en": "Zeus"
+     },
+     "c": [
+      {
+       "n": {
+        "de": "Olympus",
+        "en": "Olympus"
+       },
+       "vId": 106850
+      }
+     ]
+    },
+    {
+     "n": {
+      "de": "Anhänger",
+      "en": "Charm"
+     },
+     "c": [
+      {
+       "n": {
+        "de": "Dr Boom Charm Collection",
+        "en": "Dr Boom Charm Collection"
+       },
+       "c": [
+        {
+         "n": {
+          "de": "Charm | Big Brain",
+          "en": "Charm | Big Brain"
+         },
+         "vId": 109879
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": null
+  }
+ ]
+}

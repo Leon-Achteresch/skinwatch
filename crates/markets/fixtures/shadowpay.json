@@ -1,0 +1,16 @@
+{
+  "data": [
+    {"steam_market_hash_name": "MAG-7 | Storm (Battle-Scarred)", "price": 0.13, "volume": 9, "phase": null, "liquidity": 38.03},
+    {"steam_market_hash_name": "★ Bayonet | Marble Fade (Minimal Wear)", "price": 1000, "volume": 1, "phase": "Ruby", "liquidity": 80},
+    {"steam_market_hash_name": "AK-47 | Redline (Field-Tested)", "price": 42.5, "volume": 17, "phase": null, "liquidity": 80},
+    {"steam_market_hash_name": "StatTrak™ AK-47 | Redline (Field-Tested)", "price": 121.99, "volume": 4, "phase": null, "liquidity": 80},
+    {"steam_market_hash_name": "★ Karambit | Doppler (Factory New)", "price": 8000, "volume": 1, "phase": "Ruby", "liquidity": 80},
+    {"steam_market_hash_name": "★ Karambit | Doppler (Factory New)", "price": 1200, "volume": 3, "phase": "Phase 2", "liquidity": 80},
+    {"steam_market_hash_name": "Souvenir SG 553 | Damascus Steel (Field-Tested)", "price": 5.74, "volume": 2, "phase": null, "liquidity": 57.47},
+    {"steam_market_hash_name": "Fracture Case", "price": 0.87, "volume": 300, "phase": null, "liquidity": 80},
+    {"steam_market_hash_name": "AWP | Dragon Lore (Factory New)", "price": 14500, "volume": 0, "phase": null, "liquidity": 80},
+    {"steam_market_hash_name": "Glock-18 | Fade (Factory New)", "price": "1850", "volume": 1, "phase": null, "liquidity": 80},
+    {"steam_market_hash_name": "AWP | Asiimov (Field-Tested)", "volume": 3, "phase": null, "liquidity": 90}
+  ],
+  "status": "success"
+}

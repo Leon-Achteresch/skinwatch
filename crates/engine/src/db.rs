@@ -1,0 +1,403 @@
+use std::fs::OpenOptions;
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use skinwatch_core::types::{AlertEvent, CatalogItem, Cents, PricePoint, Side, UnixMs};
+
+use crate::EngineError;
+use crate::state::Entry;
+
+pub const FILE: &str = "skinwatch.db";
+const ALERTS_KEPT: u32 = 500;
+const POINT_PAUSE: i64 = 30 * 60_000;
+
+const MIGRATIONS: [&str; 1] = ["
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        side TEXT NOT NULL CHECK (side IN ('sell', 'buy')),
+        name TEXT NOT NULL,
+        quantity INTEGER NOT NULL,
+        target_cents INTEGER,
+        alert_enabled INTEGER NOT NULL,
+        armed INTEGER NOT NULL,
+        in_plan INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        UNIQUE (side, name)
+    );
+    CREATE TABLE alerts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        entry_id INTEGER NOT NULL REFERENCES entries (id) ON DELETE CASCADE,
+        market_name TEXT NOT NULL,
+        total_cents INTEGER NOT NULL,
+        target_cents INTEGER NOT NULL,
+        url TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        seen INTEGER NOT NULL
+    );
+    CREATE INDEX alerts_by_entry ON alerts (entry_id);
+    CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+    CREATE TABLE price_points (
+        item_id INTEGER NOT NULL REFERENCES items (id),
+        market_id TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        ask_cents INTEGER,
+        bid_cents INTEGER,
+        PRIMARY KEY (item_id, market_id, at)
+    ) WITHOUT ROWID;
+"];
+
+#[derive(Debug, Clone)]
+pub struct Db(Arc<Mutex<Connection>>);
+
+enum OpenError {
+    Damaged,
+    TooNew,
+    Io(std::io::Error),
+    Sql(rusqlite::Error),
+}
+
+impl From<std::io::Error> for OpenError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<rusqlite::Error> for OpenError {
+    fn from(error: rusqlite::Error) -> Self {
+        match error.sqlite_error_code() {
+            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => Self::Damaged,
+            _ => Self::Sql(error),
+        }
+    }
+}
+
+impl From<OpenError> for EngineError {
+    fn from(error: OpenError) -> Self {
+        match error {
+            OpenError::Damaged => Self::new("storage", "Die Datenbank ist beschädigt."),
+            OpenError::TooNew => Self::new(
+                "storage",
+                "Die Daten stammen von einer neueren Skinwatch-Version. Bitte aktualisiere die App.",
+            ),
+            OpenError::Io(error) => Self::new(
+                "storage",
+                format!("Der Datenordner ist nicht nutzbar: {error}"),
+            ),
+            OpenError::Sql(error) => error.into(),
+        }
+    }
+}
+
+impl From<rusqlite::Error> for EngineError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::new(
+            "storage",
+            format!("Die Datenbank meldet einen Fehler: {error}"),
+        )
+    }
+}
+
+impl Db {
+    pub fn open(dir: &Path, now: UnixMs) -> Result<(Self, Option<String>), EngineError> {
+        std::fs::create_dir_all(dir).map_err(OpenError::from)?;
+        let file = dir.join(FILE);
+        let (connection, notice) = match connect(&file) {
+            Err(OpenError::Damaged) => {
+                let backup = format!("skinwatch-beschaedigt-{now}.db");
+                for suffix in ["", "-wal", "-shm"] {
+                    let old = dir.join(format!("{FILE}{suffix}"));
+                    if old.exists() {
+                        std::fs::rename(old, dir.join(format!("{backup}{suffix}")))
+                            .map_err(OpenError::from)?;
+                    }
+                }
+                let notice = format!(
+                    "Die gespeicherten Daten waren beschädigt. Skinwatch beginnt neu, die alte Datei heißt jetzt {backup}."
+                );
+                (connect(&file)?, Some(notice))
+            }
+            other => (other?, None),
+        };
+        Ok((Self(Arc::new(Mutex::new(connection))), notice))
+    }
+
+    pub fn now<T>(
+        &self,
+        work: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
+    ) -> Result<T, EngineError> {
+        Ok(work(
+            &mut self.0.lock().unwrap_or_else(PoisonError::into_inner),
+        )?)
+    }
+
+    pub async fn call<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<T, EngineError> {
+        let db = self.clone();
+        crate::blocking(move || db.now(work)).await?
+    }
+}
+
+fn connect(file: &Path) -> Result<Connection, OpenError> {
+    let mut options = OpenOptions::new();
+    options.append(true).create(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let handle = options.open(file)?;
+    #[cfg(unix)]
+    handle.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    drop(handle);
+
+    let mut connection = Connection::open(file)?;
+    connection.busy_timeout(Duration::from_secs(5))?;
+    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let version = usize::try_from(version).unwrap_or(usize::MAX);
+    if version > MIGRATIONS.len() {
+        return Err(OpenError::TooNew);
+    }
+    connection.pragma_update(None, "journal_mode", "WAL")?;
+    connection.pragma_update(None, "synchronous", "NORMAL")?;
+    connection.pragma_update(None, "journal_size_limit", 16 * 1024 * 1024)?;
+    connection.pragma_update(None, "foreign_keys", true)?;
+    let check: String = connection.pragma_query_value(None, "quick_check", |row| row.get(0))?;
+    if check != "ok" {
+        return Err(OpenError::Damaged);
+    }
+    for (index, migration) in MIGRATIONS.iter().enumerate().skip(version) {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(migration)?;
+        transaction.pragma_update(None, "user_version", index as i64 + 1)?;
+        transaction.commit()?;
+    }
+    Ok(connection)
+}
+
+pub fn json(value: &impl Serialize) -> String {
+    serde_json::to_string(value).expect("eigene Daten sind immer als JSON darstellbar")
+}
+
+pub fn put(connection: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
+    connection
+        .prepare_cached("INSERT INTO meta VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value")?
+        .execute([key, value])?;
+    Ok(())
+}
+
+pub fn remove(connection: &Connection, key: &str) -> rusqlite::Result<()> {
+    connection.execute("DELETE FROM meta WHERE key = ?1", [key])?;
+    Ok(())
+}
+
+pub fn get<T: DeserializeOwned>(connection: &Connection, key: &str) -> rusqlite::Result<Option<T>> {
+    let value: Option<String> = connection
+        .prepare_cached("SELECT value FROM meta WHERE key = ?1")?
+        .query_row([key], |row| row.get(0))
+        .optional()?;
+    Ok(value.and_then(|value| serde_json::from_str(&value).ok()))
+}
+
+fn side(text: String) -> Side {
+    if text == "sell" {
+        Side::Sell
+    } else {
+        Side::Buy
+    }
+}
+
+fn side_text(side: Side) -> &'static str {
+    match side {
+        Side::Sell => "sell",
+        Side::Buy => "buy",
+    }
+}
+
+pub fn entries(connection: &Connection) -> rusqlite::Result<Vec<Entry>> {
+    connection
+        .prepare(
+            "SELECT id, side, name, quantity, target_cents, alert_enabled, armed, in_plan, created_at
+             FROM entries ORDER BY id",
+        )?
+        .query_map([], |row| {
+            Ok(Entry {
+                id: row.get(0)?,
+                side: side(row.get(1)?),
+                name: row.get(2)?,
+                quantity: row.get(3)?,
+                target_cents: row.get(4)?,
+                alert_enabled: row.get(5)?,
+                armed: row.get(6)?,
+                in_plan: row.get(7)?,
+                created_at: row.get(8)?,
+            })
+        })?
+        .collect()
+}
+
+pub fn insert_entry(connection: &Connection, entry: &Entry) -> rusqlite::Result<i64> {
+    connection.execute(
+        "INSERT INTO entries (side, name, quantity, target_cents, alert_enabled, armed, in_plan, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            side_text(entry.side),
+            entry.name,
+            entry.quantity,
+            entry.target_cents,
+            entry.alert_enabled,
+            entry.armed,
+            entry.in_plan,
+            entry.created_at
+        ],
+    )?;
+    Ok(connection.last_insert_rowid())
+}
+
+pub fn update_entry(connection: &Connection, entry: &Entry) -> rusqlite::Result<()> {
+    connection.execute(
+        "UPDATE entries SET quantity = ?2, target_cents = ?3, alert_enabled = ?4, armed = ?5, in_plan = ?6
+         WHERE id = ?1",
+        params![entry.id, entry.quantity, entry.target_cents, entry.alert_enabled, entry.armed, entry.in_plan],
+    )?;
+    Ok(())
+}
+
+pub fn remove_entry(connection: &Connection, id: i64) -> rusqlite::Result<()> {
+    connection.execute("DELETE FROM entries WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+pub fn set_armed(connection: &Connection, id: i64, armed: bool) -> rusqlite::Result<()> {
+    connection.execute(
+        "UPDATE entries SET armed = ?2 WHERE id = ?1",
+        params![id, armed],
+    )?;
+    Ok(())
+}
+
+pub fn insert_alert(connection: &Connection, alert: &AlertEvent) -> rusqlite::Result<i64> {
+    connection.execute(
+        "INSERT INTO alerts (entry_id, market_name, total_cents, target_cents, url, at, seen)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+        params![
+            alert.entry_id,
+            alert.market_name,
+            alert.total_cents,
+            alert.target_cents,
+            alert.url,
+            alert.at
+        ],
+    )?;
+    let id = connection.last_insert_rowid();
+    connection.execute(
+        "DELETE FROM alerts WHERE id NOT IN (SELECT id FROM alerts ORDER BY id DESC LIMIT ?1)",
+        [ALERTS_KEPT],
+    )?;
+    Ok(id)
+}
+
+pub fn alerts(connection: &Connection) -> rusqlite::Result<Vec<AlertEvent>> {
+    connection
+        .prepare(
+            "SELECT a.id, a.entry_id, e.side, e.name, a.market_name, a.total_cents, a.target_cents, a.url, a.at, a.seen
+             FROM alerts a JOIN entries e ON e.id = a.entry_id ORDER BY a.id DESC",
+        )?
+        .query_map([], |row| {
+            Ok(AlertEvent {
+                id: row.get(0)?,
+                entry_id: row.get(1)?,
+                side: side(row.get(2)?),
+                item: CatalogItem { name: row.get(3)?, image_url: None, category: None, rarity_color: None },
+                market_name: row.get(4)?,
+                total_cents: row.get(5)?,
+                target_cents: row.get(6)?,
+                url: row.get(7)?,
+                at: row.get(8)?,
+                seen: row.get(9)?,
+            })
+        })?
+        .collect()
+}
+
+pub fn unseen(connection: &Connection) -> rusqlite::Result<u32> {
+    connection.query_row("SELECT count(*) FROM alerts WHERE seen = 0", [], |row| {
+        row.get(0)
+    })
+}
+
+pub struct Point {
+    pub name: String,
+    pub ask_cents: Option<Cents>,
+    pub bid_cents: Option<Cents>,
+}
+
+pub fn insert_points(
+    connection: &Connection,
+    market_id: &str,
+    at: UnixMs,
+    points: &[Point],
+) -> rusqlite::Result<()> {
+    let mut item = connection.prepare_cached("INSERT OR IGNORE INTO items (name) VALUES (?1)")?;
+    let mut price = connection.prepare_cached(
+        "INSERT INTO price_points SELECT id, ?2, ?3, ?4, ?5 FROM items WHERE name = ?1 AND NOT EXISTS (
+             SELECT 1 FROM price_points p
+             WHERE p.item_id = items.id AND p.market_id = ?2 AND p.at BETWEEN ?3 - ?6 AND ?3
+         )",
+    )?;
+    for point in points {
+        item.execute([&point.name])?;
+        price.execute(params![
+            point.name,
+            market_id,
+            at,
+            point.ask_cents,
+            point.bid_cents,
+            POINT_PAUSE - 1
+        ])?;
+    }
+    Ok(())
+}
+
+pub fn thin_points(
+    connection: &Connection,
+    daily_before: UnixMs,
+    gone_before: UnixMs,
+) -> rusqlite::Result<()> {
+    connection.execute("DELETE FROM price_points WHERE at < ?1", [gone_before])?;
+    connection.execute(
+        "DELETE FROM price_points WHERE at < ?1 AND EXISTS (
+             SELECT 1 FROM price_points later
+             WHERE later.item_id = price_points.item_id AND later.market_id = price_points.market_id
+               AND later.at > price_points.at AND later.at < ?1
+               AND later.at / 86400000 = price_points.at / 86400000
+         )",
+        [daily_before],
+    )?;
+    Ok(())
+}
+
+pub fn points(
+    connection: &Connection,
+    name: &str,
+    since: UnixMs,
+) -> rusqlite::Result<Vec<PricePoint>> {
+    connection
+        .prepare(
+            "SELECT p.at, p.market_id, p.ask_cents, p.bid_cents
+             FROM price_points p JOIN items i ON i.id = p.item_id
+             WHERE i.name = ?1 AND p.at >= ?2 ORDER BY p.at, p.market_id",
+        )?
+        .query_map(params![name, since], |row| {
+            Ok(PricePoint {
+                at: row.get(0)?,
+                market_id: row.get(1)?,
+                ask_cents: row.get(2)?,
+                bid_cents: row.get(3)?,
+            })
+        })?
+        .collect()
+}

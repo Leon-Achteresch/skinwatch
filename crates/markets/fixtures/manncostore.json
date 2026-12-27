@@ -1,0 +1,15 @@
+{
+  "err": false,
+  "success": true,
+  "content": [
+    {"name": "AK-47 | Redline (Field-Tested)", "craftable": 1, "effect": "", "url": "730-ak-47-redline-field-tested", "assetcount": 12, "price": 4250},
+    {"name": "StatTrak™ AK-47 | Redline (Field-Tested)", "craftable": 1, "effect": "", "url": "730-stattrak-ak-47-redline-field-tested", "assetcount": 2, "price": 12199},
+    {"name": "MAG-7 | Storm (Battle-Scarred)", "craftable": 1, "effect": "", "url": "730-mag-7-storm-battle-scarred", "assetcount": 809, "price": 1},
+    {"name": "★ Karambit | Doppler (Factory New)", "craftable": 1, "effect": "", "url": "730-karambit-doppler-factory-new", "assetcount": 1, "price": 100000},
+    {"name": "Souvenir M4A1-S | Imminent Danger (Field-Tested)", "craftable": 1, "effect": "", "url": "730-souvenir-m4a1-s-imminent-danger-field-tested", "assetcount": 1, "price": 71708},
+    {"name": "Fracture Case", "craftable": 1, "effect": "", "url": "730-fracture-case", "assetcount": 130, "price": 87},
+    {"name": "AWP | Dragon Lore (Factory New)", "craftable": 1, "effect": "", "url": "730-awp-dragon-lore-factory-new", "assetcount": 0, "price": 1450000},
+    {"name": "Glock-18 | Fade (Factory New)", "craftable": 1, "effect": "", "url": "730-glock-18-fade-factory-new", "assetcount": 1, "price": "185000"},
+    {"name": "AWP | Asiimov (Field-Tested)", "assetcount": 3}
+  ]
+}

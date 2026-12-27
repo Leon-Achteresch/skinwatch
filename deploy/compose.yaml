@@ -1,0 +1,76 @@
+name: skinwatch
+
+x-common: &common
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: local
+
+services:
+  server:
+    <<: *common
+    image: skinwatch
+    pull_policy: never
+    environment:
+      SKINWATCH_PUBLIC_URL: https://${SKINWATCH_HOST:?fehlt}
+    volumes:
+      - data:/data
+
+  backup:
+    <<: *common
+    image: skinwatch
+    pull_policy: never
+    init: true
+    network_mode: none
+    depends_on: [server]
+    volumes:
+      - data:/data
+      - backup:/backup
+    entrypoint:
+      - sh
+      - -c
+      - |
+        umask 077
+        until [ -f /data/skinwatch.db ]; do sleep 5; done
+        while :; do
+          sqlite3 -cmd '.timeout 10000' /data/skinwatch.db '.backup /backup/neu.db' \
+            && mv /backup/neu.db "/backup/skinwatch-$$(date +%u).db"
+          sleep 86400
+        done
+
+  caddy:
+    <<: *common
+    image: caddy:2.11-alpine
+    read_only: false
+    cap_add: [NET_BIND_SERVICE]
+    depends_on: [server]
+    ports:
+      - 80:80
+      - 443:443
+      - 443:443/udp
+    configs:
+      - source: caddy
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
+configs:
+  caddy:
+    content: |
+      ${SKINWATCH_HOST} {
+        encode /assets/* zstd gzip
+        reverse_proxy server:47800 {
+          transport http {
+            keepalive 10s
+          }
+        }
+      }
+
+volumes:
+  data:
+  backup:
+  caddy_data:
+  caddy_config:

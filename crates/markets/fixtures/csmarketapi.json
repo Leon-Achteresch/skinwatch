@@ -1,0 +1,65 @@
+{
+  "market_hash_name": "AK-47 | Redline (Field-Tested)",
+  "listings": [
+    {
+      "ask_price": 17.9,
+      "available": true,
+      "listings": 142,
+      "market": "CSFLOAT",
+      "market_link": "https://csfloat.com/search?sort_by=lowest_price&market_hash_name=AK-47%20%7C%20Redline%20%28Field-Tested%29",
+      "max_price": 24.0,
+      "mean_price": 18.4,
+      "median_price": 18.2,
+      "timestamp": "2026-08-31T12:00:00Z"
+    },
+    {
+      "ask_price": 17.9,
+      "available": true,
+      "listings": 142,
+      "market": "CSMONEY",
+      "market_link": "https://cs.money/market/buy/?search=AK-47%20%7C%20Redline%20(Field-Tested)&sort=price&order=asc",
+      "max_price": 24.0,
+      "mean_price": 18.4,
+      "median_price": 18.2,
+      "timestamp": "2026-08-31T12:00:00Z"
+    },
+    {
+      "ask_price": 17.9,
+      "available": true,
+      "listings": 142,
+      "market": "BUFFMARKET",
+      "market_link": "https://buff.market/market/goods/cs2/AK-47%20%7C%20Redline%20(Field-Tested)",
+      "max_price": 24.0,
+      "mean_price": 18.4,
+      "median_price": 18.2,
+      "timestamp": "2026-08-31T12:00:00Z",
+      "bid_price": 16.5,
+      "bid_volume": 12
+    },
+    {
+      "ask_price": 17.9,
+      "available": false,
+      "listings": 142,
+      "market": "SKINLAND",
+      "market_link": "https://skin.land/market/csgo/ak-47-redline-field-tested/",
+      "max_price": 24.0,
+      "mean_price": 18.4,
+      "median_price": 18.2,
+      "timestamp": "2026-08-31T12:00:00Z"
+    },
+    {
+      "available": true,
+      "listings": 0,
+      "market": "SKINFLOW",
+      "market_link": "https://skinflow.gg/buy?search=AK-47%20%7C%20Redline%20(Field-Tested)",
+      "max_price": 24.0,
+      "mean_price": 18.4,
+      "median_price": 18.2,
+      "timestamp": "2026-08-31T12:00:00Z"
+    },
+    {
+      "market": "CSMONEY",
+      "ask_price": "n/a"
+    }
+  ]
+}

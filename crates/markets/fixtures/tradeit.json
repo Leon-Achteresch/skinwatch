@@ -1,0 +1,23 @@
+{"items":[
+  {"name": "AK-47 | Redline (Field-Tested)", "groupId": 35154, "storePrice": 2590, "priceForTrade": 4586, "price": 4586, "sitePrice": 4586, "onlyStore": false, "urlSlug": "ak-47-redline"},
+  {"name": "StatTrak™ AK-47 | Redline (Minimal Wear)", "groupId": 39261, "storePrice": 27063, "priceForTrade": 48817, "price": 48817, "sitePrice": 48817, "onlyStore": false, "urlSlug": "ak-47-redline"},
+  {"name": "AK-47 | Redline (Well-Worn)", "groupId": 35156, "storePrice": 2158, "priceForTrade": 3817, "price": 3817, "sitePrice": 3817, "onlyStore": true, "urlSlug": "ak-47-redline"},
+  {"name": "AK-47 | Redline (Minimal Wear)", "groupId": 35155, "storePrice": 13472, "priceForTrade": 23906, "price": 23906, "sitePrice": 23906, "onlyStore": false, "urlSlug": "ak-47-redline"},
+  {"name": "StatTrak™ AK-47 | Redline (Well-Worn)", "groupId": 39262, "storePrice": 4463, "priceForTrade": 7871, "price": 7871, "sitePrice": 7871, "onlyStore": true, "urlSlug": "ak-47-redline"},
+  {"name": "StatTrak™ AK-47 | Redline (Battle-Scarred)", "groupId": 39259, "storePrice": 3247, "priceForTrade": 5727, "price": 5727, "sitePrice": 5727, "onlyStore": false, "urlSlug": "ak-47-redline"},
+  {"name": "AK-47 | Redline (Battle-Scarred)", "groupId": 35153, "storePrice": 1681, "priceForTrade": 2973, "price": 2973, "sitePrice": 2973, "onlyStore": true, "urlSlug": "ak-47-redline"},
+  {"name": "StatTrak™ AK-47 | Redline (Field-Tested)", "groupId": 39260, "storePrice": 5986, "priceForTrade": 10622, "price": 10622, "sitePrice": 10622, "onlyStore": false, "urlSlug": "ak-47-redline"},
+  {"name": "★ Karambit | Doppler Ruby (Factory New)", "phase": "Ruby", "groupId": 185375, "storePrice": 712138, "priceForTrade": 1361162, "price": 1361162, "sitePrice": 1361162, "onlyStore": false, "urlSlug": "karambit-doppler"},
+  {"name": "★ Karambit | Gamma Doppler Emerald (Factory New)", "phase": "Emerald", "groupId": 185370, "storePrice": 666890, "priceForTrade": 1264301, "price": 1264301, "sitePrice": 1264301, "onlyStore": false, "urlSlug": "karambit-gamma-doppler"},
+  {"name": "★ Karambit | Doppler Phase 1 (Factory New)", "phase": "Phase 1", "groupId": 185445, "storePrice": 111337, "priceForTrade": 214420, "price": 214420, "sitePrice": 214420, "onlyStore": true, "urlSlug": "karambit-doppler"},
+  {"name": "★ Karambit | Doppler Phase 4 (Factory New)", "phase": "Phase 4", "groupId": 185437, "storePrice": 113832, "priceForTrade": 221266, "price": 221266, "sitePrice": 221266, "onlyStore": false, "urlSlug": "karambit-doppler"},
+  {"name": "★ Karambit | Doppler Phase 3 (Factory New)", "phase": "Phase 3", "groupId": 185447, "storePrice": 109603, "priceForTrade": 211373, "price": 211373, "sitePrice": 211373, "onlyStore": false, "urlSlug": "karambit-doppler"},
+  {"name": "★ Karambit | Gamma Doppler Phase 3 (Factory New)", "phase": "Phase 3", "groupId": 185411, "storePrice": 153650, "priceForTrade": 294602, "price": 294602, "sitePrice": 294602, "onlyStore": false, "urlSlug": "karambit-gamma-doppler"},
+  {"name": "★ Karambit | Gamma Doppler Phase 4 (Factory New)", "phase": "Phase 4", "groupId": 185410, "storePrice": 142604, "priceForTrade": 274499, "price": 274499, "sitePrice": 274499, "onlyStore": false, "urlSlug": "karambit-gamma-doppler"},
+  {"name": "★ Karambit | Gamma Doppler Phase 2 (Factory New)", "phase": "Phase 2", "groupId": 185399, "storePrice": 219645, "priceForTrade": 422943, "price": 422943, "sitePrice": 422943, "onlyStore": false, "urlSlug": "karambit-gamma-doppler"},
+  {"name": "★ Karambit | Doppler Phase 2 (Factory New)", "phase": "Phase 2", "groupId": 185423, "storePrice": 169380, "priceForTrade": 327243, "price": 327243, "sitePrice": 327243, "onlyStore": false, "urlSlug": "karambit-doppler"},
+  {"name": "Fracture Case", "groupId": 321195, "storePrice": 36, "priceForTrade": 64, "price": 64, "sitePrice": 64, "onlyStore": false, "urlSlug": "fracture-case"},
+  {"name": "★ Nomad Knife | Rust Coat (Battle-Scarred)", "groupId": 345618, "storePrice": 7091, "priceForTrade": 12581, "price": 12581, "sitePrice": 12581, "onlyStore": false, "urlSlug": "nomad-knife-rust-coat"},
+  {"name": "Broken Row", "groupId": "x", "storePrice": "n/a"}
+],
+"counts":{"35153": 12, "35154": 34, "35155": 1, "35156": 38, "39259": 2, "39260": 5, "39261": 2, "39262": 6, "185370": 1, "185375": 1, "185399": 1, "185410": 5, "185411": 2, "185423": 1, "185437": 3, "185445": 10, "185447": 8, "321195": 41, "345618": 0}}

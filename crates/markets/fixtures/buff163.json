@@ -1,0 +1,14 @@
+{
+  "AK-47 | Redline (Field-Tested)": {"starting_at":{"price":24.98},"highest_order":{"price":24.43}},
+  "StatTrak™ AK-47 | Redline (Field-Tested)": {"starting_at":{"price":56.84},"highest_order":{"price":53.21}},
+  "★ Karambit | Doppler (Factory New)": {"starting_at":{"price":1114.23,"doppler":{"Ruby":7162.52,"Phase 2":1600.41,"Sapphire":4292.7,"Phase 4":1141.98,"Phase 1":1114.23,"Black Pearl":8974.28,"Phase 3":1114.31}},"highest_order":{"price":1047.77,"doppler":{"Ruby":6190.7,"Phase 2":1453.99,"Sapphire":3852.32,"Phase 4":1079.25,"Phase 1":1065.76,"Black Pearl":6557.94,"Phase 3":1059.76}}},
+  "★ StatTrak™ Karambit | Doppler (Factory New)": {"starting_at":{"price":1133.75,"doppler":{"Black Pearl":null,"Sapphire":5085.43,"Phase 1":1136.59,"Phase 4":1133.75,"Phase 2":1628.53,"Phase 3":1136.74,"Ruby":7029.85}},"highest_order":{"price":1031.28,"doppler":{"Black Pearl":6048.3,"Sapphire":1032.78,"Phase 1":1032.78,"Phase 4":1032.78,"Phase 2":1446.49,"Phase 3":1032.78,"Ruby":5478.69}}},
+  "Glock-18 | Gamma Doppler (Factory New)": {"starting_at":{"price":110.53,"doppler":{"Phase 1":110.53,"Emerald":478.55,"Phase 3":114.71,"Phase 4":110.68,"Phase 2":117.56}},"highest_order":{"price":103.43,"doppler":{"Phase 1":103.58,"Emerald":422.71,"Phase 3":103.58,"Phase 4":103.58,"Phase 2":103.58}}},
+  "★ StatTrak™ Huntsman Knife | Doppler (Minimal Wear)": {"starting_at":{"price":null,"doppler":{"Phase 4":null,"Phase 1":null,"Black Pearl":null,"Phase 2":null,"Phase 3":null,"Sapphire":null,"Ruby":null}},"highest_order":{"price":292.3,"doppler":{"Phase 4":292.3,"Phase 1":292.3,"Black Pearl":292.3,"Phase 2":292.3,"Phase 3":292.3,"Sapphire":292.3,"Ruby":292.3}}},
+  "Fracture Case": {"starting_at":{"price":0.33},"highest_order":{"price":0.33}},
+  "Desert Eagle | Emerald Jörmungandr (Well-Worn)": {"starting_at":{"price":null},"highest_order":{"price":29.98}},
+  "★ StatTrak™ Shadow Daggers | Crimson Web (Field-Tested)": {"starting_at":{"price":178.89},"highest_order":{"price":null}},
+  "Sticker Slab | f0rest (Foil) | Berlin 2019": {"starting_at":{"price":null},"highest_order":{"price":null}},
+  "Broken Row": {"starting_at":{"price":"n/a"},"highest_order":7},
+  "Negative Row": {"starting_at":{"price":-3},"highest_order":{"price":0}}
+}

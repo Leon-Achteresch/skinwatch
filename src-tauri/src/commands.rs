@@ -1,0 +1,191 @@
+use std::sync::atomic::Ordering;
+
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use skinwatch_client::ClientError;
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri_plugin_opener::OpenerExt;
+use url::Url;
+
+use crate::{Shell, autostart, connection, links, popover, windows};
+
+const POPOVER_COMMANDS: [&str; 14] = [
+    "get_state",
+    "search_items",
+    "compare_item",
+    "item_history",
+    "list_entries",
+    "compute_plan",
+    "get_inventory",
+    "list_alerts",
+    "refresh_prices",
+    "mark_alerts_seen",
+    "open_url",
+    "connection_status",
+    "show_main_window",
+    "hide_popover",
+];
+
+fn permitted(window: &str, command: &str) -> bool {
+    match window {
+        windows::MAIN => true,
+        windows::POPOVER => POPOVER_COMMANDS.contains(&command),
+        _ => false,
+    }
+}
+
+pub fn arg<T: DeserializeOwned>(args: &Value, name: &str) -> Result<T, ClientError> {
+    args.get(name)
+        .and_then(|value| T::deserialize(value).ok())
+        .ok_or_else(|| {
+            ClientError::new(
+                "invalid_input",
+                "Die Angaben passen nicht zu diesem Befehl.",
+            )
+        })
+}
+
+#[tauri::command]
+pub async fn call(
+    window: WebviewWindow,
+    name: String,
+    args: Option<Value>,
+) -> Result<Value, ClientError> {
+    if !permitted(window.label(), &name) {
+        return Err(ClientError::new(
+            "unsupported",
+            "Das geht nur im Hauptfenster von Skinwatch.",
+        ));
+    }
+    let app = window.app_handle();
+    let result = run(app, &name, args.unwrap_or_default()).await;
+    if window.label() == windows::MAIN && ["get_state", "connection_status"].contains(&&*name) {
+        links::page_loaded(app);
+    }
+    let leaving = app.state::<Shell>().leaving.load(Ordering::Relaxed);
+    if !leaving && result.as_ref().is_err_and(|error| error.code == "unpaired") {
+        let _ = app.emit("unpaired", ());
+    }
+    result
+}
+
+async fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, ClientError> {
+    let service = &app.state::<Shell>().service;
+    match name {
+        "connection_status" => Ok(service.status()),
+        "connection_open" => {
+            let link: String = arg(&args, "link")?;
+            let device_name: String = arg(&args, "deviceName")?;
+            connection::open(app, &link, &device_name).await
+        }
+        "connection_close" => connection::close(app).await,
+        "get_state" => {
+            let mut state = service.call(name, args).await?;
+            autostart::fill_in(app, state.get_mut("settings"));
+            Ok(state)
+        }
+        "update_settings" => autostart::update_settings(app, service, args).await,
+        "steam_login" => {
+            let account = service.steam_login(|url| open_browser(app, url)).await?;
+            windows::show_main(app);
+            Ok(account)
+        }
+        "open_url" => open_page(app, &service.call("check_url", args).await?),
+        "open_inventory_page" => {
+            open_page(app, &service.call("inventory_page_url", Value::Null).await?)
+        }
+        "show_main_window" => {
+            windows::show_main(app);
+            Ok(Value::Null)
+        }
+        "hide_popover" => {
+            popover::hide(app);
+            Ok(Value::Null)
+        }
+        _ => service.call(name, args).await,
+    }
+}
+
+fn open_page(app: &AppHandle, url: &Value) -> Result<Value, ClientError> {
+    open_browser(app, url.as_str().unwrap_or_default()).map(|()| Value::Null)
+}
+
+fn open_browser(app: &AppHandle, url: &str) -> Result<(), ClientError> {
+    let failed = || ClientError::new("browser", "Der Browser ließ sich nicht öffnen.");
+    if !Url::parse(url).is_ok_and(|url| url.scheme() == "https") {
+        return Err(failed());
+    }
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|_| failed())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use skinwatch_engine::COMMANDS;
+
+    use super::*;
+
+    #[test]
+    fn popover_reads_but_changes_nothing() {
+        let writing = [
+            "add_entry",
+            "update_entry",
+            "remove_entry",
+            "refresh_inventory",
+            "import_inventory",
+            "open_item",
+            "steam_login",
+            "steam_cancel_login",
+            "steam_set_profile",
+            "steam_logout",
+            "set_market_enabled",
+            "set_market_key",
+            "set_market_fees",
+            "update_settings",
+            "open_inventory_page",
+            "phone_status",
+            "phone_set_enabled",
+            "phone_create_pairing",
+            "phone_revoke",
+            "connection_open",
+            "connection_close",
+            "steam_begin_login",
+            "steam_await_login",
+            "check_url",
+            "inventory_page_url",
+            "get_widget",
+        ];
+        for command in writing {
+            assert!(!permitted(windows::POPOVER, command), "{command}");
+            assert!(permitted(windows::MAIN, command), "{command}");
+        }
+        for command in COMMANDS {
+            assert_ne!(
+                writing.contains(command),
+                permitted(windows::POPOVER, command),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_windows_may_do_nothing() {
+        for command in COMMANDS.iter().chain(&POPOVER_COMMANDS) {
+            assert!(!permitted("other", command), "{command}");
+        }
+    }
+
+    #[test]
+    fn missing_and_wrong_arguments_are_refused() {
+        let args = json!({ "enabled": "yes", "id": "a" });
+        assert_eq!(arg::<String>(&args, "id").unwrap(), "a");
+        assert_eq!(
+            arg::<bool>(&args, "enabled").unwrap_err().code,
+            "invalid_input"
+        );
+        assert!(arg::<String>(&args, "url").is_err());
+        assert!(arg::<String>(&Value::Null, "url").is_err());
+    }
+}

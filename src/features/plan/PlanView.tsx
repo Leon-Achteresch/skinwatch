@@ -1,0 +1,136 @@
+import { CircleAlert, Scale } from 'lucide-react'
+import { useRef } from 'react'
+import type { ViewProps } from '@/App'
+import type { AppState } from '@/bindings/AppState'
+import type { PlanOptions } from '@/bindings/PlanOptions'
+import type { WatchEntry } from '@/bindings/WatchEntry'
+import { Button } from '@/components/ui/Button'
+import { Card, EmptyState, Skeleton } from '@/components/ui/Display'
+import { useToast } from '@/components/ui/Overlay'
+import { errorCode, errorMessage } from '@/lib/api'
+import { useAppState, useCommand, usePlan } from '@/lib/queries'
+import { EntryColumn } from './EntryColumn'
+import { PlanOptionsBar } from './PlanOptionsBar'
+import { ResultCard, ResultSkeleton } from './ResultCard'
+import { StepList } from './StepList'
+import { type EntryChange, useWatchEntries } from './useWatchEntries'
+
+const PAGE = 'mx-auto max-w-[1200px] space-y-3 p-5 max-md:p-4'
+
+function PlanSkeleton() {
+  return (
+    <div className={PAGE}>
+      <ResultSkeleton />
+      <Skeleton className="h-8 w-2/3 rounded-full" />
+      <div className="grid gap-3 desk:grid-cols-2">
+        <Skeleton className="h-80 rounded-2xl" />
+        <Skeleton className="h-80 rounded-2xl" />
+      </div>
+    </div>
+  )
+}
+
+function ErrorState({ title, error, onRetry }: { title: string; error: unknown; onRetry: () => void }) {
+  return (
+    <EmptyState icon={<CircleAlert />} title={title} text={errorMessage(error)}>
+      <Button variant="primary" onClick={onRetry}>
+        Nochmal versuchen
+      </Button>
+    </EmptyState>
+  )
+}
+
+function PlanContent({ state, entries, onUpdate, onRemove, openItem, openSearch, goTo }: ViewProps & {
+  state: AppState
+  entries: WatchEntry[]
+  onUpdate: (change: EntryChange) => void
+  onRemove: (entry: WatchEntry) => void
+}) {
+  const toast = useToast()
+  const save = useCommand('update_settings')
+  const settings = save.isPending ? save.variables.settings : state.settings
+  const options = settings.planOptions
+  const plan = usePlan(options)
+  const stepsHeading = useRef<HTMLHeadingElement>(null)
+
+  const setOptions = (planOptions: PlanOptions) =>
+    save.mutate({ settings: { ...settings, planOptions } }, {
+      onError: (error) => toast({ tone: 'error', text: `Nicht gespeichert: ${errorMessage(error)}` }),
+    })
+  const showSteps = () => {
+    stepsHeading.current?.focus({ preventScroll: true })
+    stepsHeading.current?.scrollIntoView({ behavior: 'smooth' })
+  }
+  const column = {
+    plan: plan.data,
+    planPending: plan.isFetching,
+    options,
+    onUpdate,
+    onRemove,
+    openItem,
+    openSearch,
+    openInventory: () => goTo('inventory'),
+  }
+
+  return (
+    <div className={PAGE}>
+      {plan.data ? (
+        <ResultCard
+          plan={plan.data}
+          busy={plan.isFetching}
+          failed={plan.isError && errorCode(plan.error) !== 'offline'}
+          onRetry={() => void plan.refetch()}
+          onShowSteps={showSteps}
+        />
+      ) : plan.isError ? (
+        <Card>
+          <ErrorState title="Plan ließ sich nicht berechnen" error={plan.error} onRetry={() => void plan.refetch()} />
+        </Card>
+      ) : (
+        <ResultSkeleton />
+      )}
+      <PlanOptionsBar options={options} onChange={setOptions} />
+      <div className="grid gap-3 desk:grid-cols-2">
+        <EntryColumn side="sell" entries={entries.filter((entry) => entry.side === 'sell')} {...column} />
+        <EntryColumn side="buy" entries={entries.filter((entry) => entry.side === 'buy')} {...column} />
+      </div>
+      {!!plan.data?.steps.length && <StepList plan={plan.data} headingRef={stepsHeading} />}
+    </div>
+  )
+}
+
+export function PlanView(props: ViewProps) {
+  const state = useAppState()
+  const { query, entries, update, remove } = useWatchEntries()
+
+  if (state.data && entries) {
+    if (entries.length) {
+      return <PlanContent state={state.data} entries={entries} onUpdate={update} onRemove={remove} {...props} />
+    }
+    return (
+      <div className="flex h-full items-center justify-center">
+        <EmptyState
+          icon={<Scale />}
+          title="Was willst du tauschen?"
+          text="Füge Skins zum Verkaufen und Kaufen hinzu. Dann siehst du, was du am Ende zahlst."
+        >
+          <Button variant="primary" onClick={props.openSearch}>
+            Skin suchen
+          </Button>
+        </EmptyState>
+      </div>
+    )
+  }
+  const error = state.error ?? query.error
+  if (!error) return <PlanSkeleton />
+  return (
+    <ErrorState
+      title="Plan ließ sich nicht laden"
+      error={error}
+      onRetry={() => {
+        void state.refetch()
+        void query.refetch()
+      }}
+    />
+  )
+}

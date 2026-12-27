@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBundleCommand": "widget/build.sh"
+  },
+  "bundle": {
+    "macOS": {
+      "minimumSystemVersion": "14.0",
+      "signingIdentity": "-",
+      "entitlements": "../widget/build/app.entitlements",
+      "files": { "PlugIns/SkinwatchWidget.appex": "../widget/build/SkinwatchWidget.appex" }
+    }
+  }
+}

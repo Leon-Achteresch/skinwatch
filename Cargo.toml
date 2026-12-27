@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "src-tauri", "mobile"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util", "fs"] }
+thiserror = "2"
+async-trait = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+url = "2"
+futures = "0.3"
+wiremock = "0.6"
+proptest = "1"
+reqwest = { version = "0.13", default-features = false, features = ["json", "gzip", "brotli", "rustls", "stream"] }
+skinwatch-core = { path = "crates/core" }
+skinwatch-markets = { path = "crates/markets" }
+skinwatch-steam = { path = "crates/steam" }
+skinwatch-planner = { path = "crates/planner" }
+skinwatch-engine = { path = "crates/engine" }
+skinwatch-server = { path = "crates/server" }
+skinwatch-client = { path = "crates/client" }
+
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "unpacked"
+
+[profile.dev.package.skinwatch-planner]
+opt-level = 3
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
