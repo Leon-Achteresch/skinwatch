@@ -29,14 +29,14 @@ impl App {
     }
 
     async fn is_stale(&self, name: &str, market: &str) -> bool {
-        let comparison = self.engine.compare_item(name).await.unwrap();
+        let comparison = self.engine.compare_item(name, 1).await.unwrap();
         let mut offers = comparison.buy.iter();
         let offer = offers.find(|offer| offer.market_id == market).unwrap();
         offer.warnings.contains(&PriceWarning::Stale)
     }
 
     async fn sale_is_an_estimate(&self) -> bool {
-        let comparison = self.engine.compare_item(REDLINE).await.unwrap();
+        let comparison = self.engine.compare_item(REDLINE, 1).await.unwrap();
         comparison.sell[0]
             .warnings
             .contains(&PriceWarning::AskingPriceOnly)
@@ -286,7 +286,7 @@ async fn a_phase_shows_the_price_of_an_item_market_that_merges_phases() {
     app.settle().await;
     app.open(second).await;
     app.advance(5).await;
-    let offers = app.engine.compare_item(second).await.unwrap().buy;
+    let offers = app.engine.compare_item(second, 1).await.unwrap().buy;
     let offer = offers.iter().find(|offer| offer.market_id == "steam");
     let offer = offer.unwrap();
     assert_eq!(offer.price_cents, 90_000);
@@ -365,7 +365,7 @@ async fn a_price_file_keeps_its_own_time() {
     }
     let app = running(dir.path(), &[&market]);
     app.settle().await;
-    let offer = app.engine.compare_item(REDLINE).await.unwrap().buy;
+    let offer = app.engine.compare_item(REDLINE, 1).await.unwrap().buy;
     assert_eq!(offer[0].fetched_at, written);
     assert_eq!(app.market("file").await.updated_at, Some(written));
     assert!(!app.is_stale(REDLINE, "file").await);

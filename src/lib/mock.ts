@@ -1,3 +1,4 @@
+import { rankOffers } from '@/features/compare/ranking'
 import type { AlertEvent } from '@/bindings/AlertEvent'
 import type { AppState } from '@/bindings/AppState'
 import type { CatalogItem } from '@/bindings/CatalogItem'
@@ -94,11 +95,15 @@ function mockQr() {
 
 const percentage = (cents: number, bps: number) => Math.ceil((cents * bps) / 10_000)
 
+export function amountOf(side: PlanStep['side'], priceCents: number, quantity: number, fees: FeeProfile) {
+  const sellBps = fees.sellTiers.findLast((tier) => priceCents >= tier.fromCents)?.bps ?? fees.sellBps
+  return (side === 'sell' ? priceCents - percentage(priceCents, sellBps) : priceCents) * quantity
+}
+
 export function cashFlowOf(steps: PlanStep[], fees: FeeProfile) {
   const total = (side: PlanStep['side'], cents: (priceCents: number) => number) =>
     steps.filter((step) => step.side === side).reduce((sum, { offer, quantity }) => sum + cents(offer.priceCents) * quantity, 0)
-  const sellBps = (priceCents: number) => fees.sellTiers.findLast((tier) => priceCents >= tier.fromCents)?.bps ?? fees.sellBps
-  const proceedsCents = total('sell', (cents) => cents - percentage(cents, sellBps(cents)))
+  const proceedsCents = total('sell', (cents) => amountOf('sell', cents, 1, fees))
   const purchasesCents = total('buy', (cents) => cents)
   const surplus = fees.balanceReusable ? Math.max(0, proceedsCents - purchasesCents) : proceedsCents
   const shortfall = fees.balanceReusable ? Math.max(0, purchasesCents - proceedsCents) : purchasesCents
@@ -295,9 +300,12 @@ export function createMockBackend(): Backend {
               }
             })
             .sort((a, b) => (side === 'sell' ? b.totalCents - a.totalCents : a.totalCents - b.totalCents))
+    const [sell, buy] = [offers('sell'), offers('buy')]
     return {
       item: byName(name),
-      sell: offers('sell'),
+      sell,
+      bestSell: rankOffers(sell, 'sell').best ?? null,
+      bestBuy: rankOffers(buy, 'buy').best ?? null,
       sellNow: offers('sell')
         .filter((offer) => ['marketcsgo', 'buff163', 'csfloat'].includes(offer.marketId))
         .map((offer) => ({
@@ -308,7 +316,7 @@ export function createMockBackend(): Backend {
           feeCents: Math.round(offer.feeCents * 0.88),
           totalCents: Math.round(offer.totalCents * 0.88),
         })),
-      buy: offers('buy'),
+      buy,
       links: state.markets
         .filter((market) => market.health === 'linkOnly')
         .map((market) => ({ marketId: market.info.id, marketName: market.info.name, url: `https://${market.info.id}.example/item` })),
@@ -323,7 +331,10 @@ export function createMockBackend(): Backend {
         const offer = (candidate.side === 'sell' ? comparison.sell : comparison.buy).find(
           (option) => candidate.side === 'buy' || !option.warnings.includes('noPayoutToGermany'),
         )
-        return offer ? [{ side: candidate.side, entryId: candidate.id, item: candidate.item, quantity: candidate.quantity, offer }] : []
+        if (!offer) return []
+        const { side, id: entryId, item, quantity } = candidate
+        const { fees } = state.markets.find((market) => market.info.id === offer.marketId)!
+        return [{ side, entryId, item, quantity, amountCents: amountOf(side, offer.priceCents, quantity, fees), offer }]
       })
     const cashFlows = [...new Set(steps.map((step) => step.offer.marketId))].map((marketId) =>
       cashFlowOf(

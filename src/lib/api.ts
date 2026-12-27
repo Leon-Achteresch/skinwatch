@@ -22,7 +22,7 @@ export interface Commands {
   refresh_prices: { args: undefined; result: null }
   search_items: { args: { query: string; limit: number }; result: CatalogItem[] }
   open_item: { args: { name: string }; result: null }
-  compare_item: { args: { name: string }; result: Comparison }
+  compare_item: { args: { name: string; quantity: number }; result: Comparison }
   item_history: { args: { name: string; days: number }; result: History }
   list_entries: { args: undefined; result: WatchEntry[] }
   add_entry: { args: { entry: NewWatchEntry }; result: WatchEntry }

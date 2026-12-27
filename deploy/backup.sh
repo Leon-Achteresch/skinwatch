@@ -16,14 +16,31 @@ is_healthy() {
 }
 
 list() {
-  for copy in /backup/skinwatch-[1-7].db; do
+  for copy in /backup/skinwatch-[1-7].db /backup/skinwatch-vor-schaden.db; do
     [ -f "$copy" ] || continue
     day=${copy#/backup/skinwatch-}
     echo "${day%.db}  $(date -u -r "$copy" '+%d.%m.%Y %H:%M') UTC"
   done
 }
 
+keep_copy_from_before_damage() {
+  for damaged in /data/skinwatch-beschaedigt-*.db; do
+    marker=/backup/$(basename "$damaged" .db).gesichert
+    [ -f "$damaged" ] && [ ! -e "$marker" ] || continue
+    newest=$(ls -t /backup/skinwatch-[1-7].db 2>/dev/null | head -n 1)
+    if [ -n "$newest" ]; then
+      cp -p "$newest" /backup/skinwatch-vor-schaden.db || return 1
+      echo "FEHLER: Die Datenbank war beschädigt, der Server hat neu begonnen. Die letzte gute Sicherung holst du so zurück: docker compose run --rm backup restore vor-schaden" >&2
+    fi
+    : >"$marker" || return 1
+  done
+}
+
 backup() {
+  if ! keep_copy_from_before_damage; then
+    echo "FEHLER: Die letzte gute Sicherung ließ sich nicht aufheben, heute kommt keine neue dazu." >&2
+    return
+  fi
   copy=/backup/skinwatch-$(date -u +%u).db
   rm -f "$fresh" "$fresh-journal" "$fresh-wal" "$fresh-shm"
   if ! sqlite3 -cmd '.timeout 10000' "file:$database?mode=rw" ".backup $fresh"; then
@@ -65,7 +82,7 @@ case "${1:-}" in
   ;;
 restore)
   case "${2:-}" in
-  [1-7]) restore "$2" ;;
+  [1-7] | vor-schaden) restore "$2" ;;
   *)
     echo "Vorhandene Sicherungen:"
     list

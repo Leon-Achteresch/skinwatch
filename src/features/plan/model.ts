@@ -55,7 +55,7 @@ export function useEntryStatus(entry: WatchEntry, plan: Plan | undefined, option
   const reason = (entry.inPlan && plan?.unplaced.find((unplaced) => unplaced.entryId === entry.id)?.reason) || null
   const placed = steps.length > 0
   const searchBest = !placed && (!entry.inPlan || reason !== null)
-  const comparison = useComparison(searchBest ? entry.item.name : null)
+  const comparison = useComparison(searchBest ? entry.item.name : null, entry.quantity)
   const list = entry.side === 'buy' ? 'buy' : options.instantOnly ? 'sellNow' : 'sell'
   const best = searchBest ? comparison.data?.[list].find(matches(entry.side, options)) : undefined
   const offers = placed ? steps.map((step) => step.offer) : best ? [best] : []

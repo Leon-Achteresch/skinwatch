@@ -135,7 +135,7 @@ it('names a rarity only when it is certain', () => {
 describe('ItemDrawer', () => {
   it('recommends nothing when no offer can be trusted', async () => {
     const risky = [offer('Steam', 169_016, { warnings: ['noPayoutToGermany', 'anyPhase'] }), offer('DMarket', 154_156, { warnings: ['anyPhase'] })]
-    show(REDLINE, { compare_item: () => ({ item: { ...plainItem, name: REDLINE }, sell: risky, sellNow: risky, buy: risky, links: [] }) })
+    show(REDLINE, { compare_item: () => ({ item: { ...plainItem, name: REDLINE }, sell: risky, sellNow: risky, buy: risky, links: [], bestSell: null, bestBuy: null }) })
     expect(await screen.findByText('Gerade kein verlässliches Angebot')).toBeInTheDocument()
     expect(screen.queryByText('Hier bekommst du am meisten')).not.toBeInTheDocument()
     expect(within(screen.getByRole('list', { name: 'Angebote mit Vorsicht' })).getAllByRole('listitem')).toHaveLength(2)
@@ -174,7 +174,7 @@ describe('ItemDrawer', () => {
   })
 
   it('says when no buy orders are known and leads back', async () => {
-    show(CASE, { compare_item: () => ({ item: plainItem, sell: [offer('a', 10)], sellNow: [], buy: [], links: [] }) })
+    show(CASE, { compare_item: () => ({ item: plainItem, sell: [offer('a', 10)], sellNow: [], buy: [], links: [], bestSell: null, bestBuy: null }) })
     await userEvent.click(await screen.findByRole('radio', { name: 'Sofort verkaufen' }))
     expect(await screen.findByText('Keine Kaufangebote bekannt')).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'Preise mit Warten zeigen' }))
@@ -183,7 +183,7 @@ describe('ItemDrawer', () => {
 
   it('shows the lowest ask next to the realistic price only when they really differ', async () => {
     const sell = [offer('far', 2100, { priceCents: 2310, askCents: 2547 }), offer('near', 2000, { priceCents: 2310, askCents: 2311 })]
-    show(CASE, { compare_item: () => ({ item: plainItem, sell, sellNow: [], buy: [], links: [] }) })
+    show(CASE, { compare_item: () => ({ item: plainItem, sell, sellNow: [], buy: [], links: [], bestSell: null, bestBuy: null }) })
     expect(await screen.findByRole('button', { name: /far.*Günstigstes Angebot 25,47\s€, realistisch 23,10\s€/ })).toBeVisible()
     expect(screen.getByRole('button', { name: /near.*Verkaufspreis 23,10\s€/ })).not.toHaveTextContent('realistisch')
   })
@@ -199,7 +199,7 @@ describe('ItemDrawer', () => {
 
   it('says that an unknown supply and median are unknown', async () => {
     show(CASE, {
-      compare_item: () => ({ item: plainItem, sell: [offer('a', 10, { count: null })], sellNow: [], buy: [], links: [] }),
+      compare_item: () => ({ item: plainItem, sell: [offer('a', 10, { count: null })], sellNow: [], buy: [], links: [], bestSell: null, bestBuy: null }),
       item_history: () => ({ points: [], sales: [{ days: 7, medianCents: null, minCents: null, maxCents: null, volume: 0 }] }),
     })
     expect(await screen.findByText(/Anzahl unbekannt/)).toBeVisible()
@@ -225,7 +225,7 @@ describe('ItemDrawer', () => {
   it('offers a retry when the comparison fails', async () => {
     let failing = true
     const mock = createMockBackend()
-    const good = await mock.call('compare_item', { name: REDLINE })
+    const good = await mock.call('compare_item', { name: REDLINE, quantity: 1 })
     show(REDLINE, {
       compare_item: () => {
         if (failing) throw { code: 'x', message: 'Zeitüberschreitung' }

@@ -432,7 +432,7 @@ async fn check_ages(
 ) {
     for _ in 0..3 {
         let name = item(random.below(WATCHED as i64) as usize);
-        let comparison = app.engine.compare_item(&name).await.unwrap();
+        let comparison = app.engine.compare_item(&name, 1).await.unwrap();
         let world = world.lock().unwrap();
         for offer in comparison.buy {
             let market = MARKETS.iter().position(|rules| rules.id == offer.market_id);

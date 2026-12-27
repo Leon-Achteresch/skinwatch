@@ -296,7 +296,7 @@ impl App {
     }
 
     async fn sellers(&self, name: &str) -> Vec<(String, i64)> {
-        let comparison = self.engine.compare_item(name).await.unwrap();
+        let comparison = self.engine.compare_item(name, 1).await.unwrap();
         comparison
             .buy
             .into_iter()

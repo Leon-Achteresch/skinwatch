@@ -10,10 +10,12 @@ import { useToast } from '@/components/ui/Overlay'
 import { CATALOG_LOADING } from '@/features/search/SearchPalette'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
+import { useMedia } from '@/lib/media'
 import { useCommand, useEntries, useSearch } from '@/lib/queries'
 
 export function ListSearch() {
   const [query, setQuery] = useState('')
+  const touch = useMedia('(pointer: coarse)')
   const search = useSearch(query)
   const entries = useEntries()
   const searching = query.trim().length >= 2
@@ -27,7 +29,7 @@ export function ListSearch() {
     <div className="w-full space-y-3">
       <TextInput
         type="search"
-        autoFocus
+        autoFocus={!touch}
         aria-label="Skin suchen"
         placeholder="Skin suchen, zum Beispiel AK-47 Redline"
         value={query}

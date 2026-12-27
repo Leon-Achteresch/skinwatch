@@ -35,6 +35,7 @@ struct Stored {
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Lists {
     begun: bool,
+    #[serde(default)]
     adding: bool,
     entries: Vec<WatchEntry>,
     steam_id: Option<String>,

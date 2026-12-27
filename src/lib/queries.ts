@@ -37,10 +37,10 @@ export const usePlan = (options: PlanOptions) =>
     queryFn: () => call('compute_plan', { options }),
     placeholderData: (previous) => previous,
   })
-export const useComparison = (name: string | null) =>
+export const useComparison = (name: string | null, quantity = 1) =>
   useQuery({
-    queryKey: ['comparison', name],
-    queryFn: () => call('compare_item', { name: name! }),
+    queryKey: ['comparison', name, quantity],
+    queryFn: () => call('compare_item', { name: name!, quantity }),
     enabled: name !== null,
   })
 export const useHistory = (name: string, days: number) =>

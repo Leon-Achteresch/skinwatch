@@ -48,7 +48,7 @@ async fn one_broken_market_never_affects_the_others() {
     app.advance(600).await;
     let stale = app.market("bad").await;
     assert_eq!((stale.health, stale.item_count), (MarketHealth::Stale, 1));
-    let offers = app.engine.compare_item(REDLINE).await.unwrap().buy;
+    let offers = app.engine.compare_item(REDLINE, 1).await.unwrap().buy;
     let old = offers
         .iter()
         .find(|offer| offer.market_id == "bad")
@@ -76,7 +76,7 @@ async fn prices_are_stale_only_after_their_own_rhythm_is_overdue() {
     ] {
         let start = START + hours * 3_600_000;
         let app = open_at(config(dir.path(), &[&quick, &slow]), Arc::default(), start).unwrap();
-        let offers = app.engine.compare_item(REDLINE).await.unwrap().buy;
+        let offers = app.engine.compare_item(REDLINE, 1).await.unwrap().buy;
         let stale = offers
             .iter()
             .filter(|offer| offer.warnings.contains(&PriceWarning::Stale));
@@ -392,7 +392,7 @@ async fn phases_fall_back_to_the_plain_name_only_where_phases_are_merged() {
     let app = running(dir.path(), &[&splits, &merges, &exact]);
     app.settle().await;
 
-    let offers = app.engine.compare_item(second).await.unwrap().buy;
+    let offers = app.engine.compare_item(second, 1).await.unwrap().buy;
     let found: Vec<_> = offers
         .iter()
         .map(|offer| {
@@ -462,7 +462,7 @@ async fn the_price_of_any_phase_never_reaches_the_target_of_a_phase() {
     exact.set(&[(REDLINE, 2_000)]);
     app.advance(630).await;
 
-    let comparison = app.engine.compare_item(second).await.unwrap();
+    let comparison = app.engine.compare_item(second, 1).await.unwrap();
     assert_eq!(comparison.sell[0].market_id, "merges");
     assert!(app.engine.list_alerts().await.unwrap().is_empty());
     let widget = app.engine.widget_snapshot().await.unwrap();
@@ -540,7 +540,7 @@ async fn live_engine() {
     let doppler = "★ Karambit | Doppler Phase 2 (Factory New)";
     for name in [REDLINE, doppler] {
         let begin = Instant::now();
-        let comparison = engine.compare_item(name).await.unwrap();
+        let comparison = engine.compare_item(name, 1).await.unwrap();
         println!(
             "{name}: {} Verkauf, {} Kauf, {:?}",
             comparison.sell.len(),
@@ -597,5 +597,5 @@ async fn live_engine() {
         "{updates} Preismeldungen, Datenbank {size} Bytes, Neustart {:?}",
         begin.elapsed()
     );
-    assert!(again.compare_item(REDLINE).await.unwrap().buy.len() > 3);
+    assert!(again.compare_item(REDLINE, 1).await.unwrap().buy.len() > 3);
 }

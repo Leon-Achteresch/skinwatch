@@ -572,3 +572,20 @@ fn a_buy_order_for_all_units_can_be_the_best_sale() {
     assert_eq!(best(1_100, 3, 3), ("a".into(), false, 999));
     assert_eq!(best(9_000, 3, 3), ("a".into(), false, 999));
 }
+
+#[test]
+fn the_comparison_names_the_offer_that_goals_and_alerts_use() {
+    let item = prices(
+        "★ Karambit | Doppler (Factory New)",
+        vec![
+            quote("a", 1_000, Some((990, 5))),
+            quote("b", 1_010, None),
+            quote("c", 1_020, None),
+        ],
+    );
+    let result = compared(&item, &abc());
+    assert_eq!(result.best_sell.unwrap().total_cents, 1_000);
+    assert_eq!(result.best_buy.unwrap().market_id, "a");
+    let empty = compared(&prices("A", Vec::new()), &abc());
+    assert_eq!((empty.best_sell, empty.best_buy), (None, None));
+}

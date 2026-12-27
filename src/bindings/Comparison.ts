@@ -3,4 +3,4 @@ import type { CatalogItem } from "./CatalogItem";
 import type { MarketLink } from "./MarketLink";
 import type { Offer } from "./Offer";
 
-export type Comparison = { item: CatalogItem, sell: Array<Offer>, sellNow: Array<Offer>, buy: Array<Offer>, links: Array<MarketLink>, };
+export type Comparison = { item: CatalogItem, sell: Array<Offer>, sellNow: Array<Offer>, buy: Array<Offer>, bestSell: Offer | null, bestBuy: Offer | null, links: Array<MarketLink>, };

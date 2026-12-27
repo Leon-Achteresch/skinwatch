@@ -129,7 +129,7 @@ impl Engine {
         Ok(())
     }
 
-    pub async fn compare_item(&self, name: &str) -> Result<Comparison, EngineError> {
+    pub async fn compare_item(&self, name: &str, quantity: u32) -> Result<Comparison, EngineError> {
         let now = self.now();
         let view = {
             let state = self.state();
@@ -139,7 +139,7 @@ impl Engine {
             state.view()
         };
         let name = name.to_owned();
-        crate::blocking(move || view.compare(&name, 1, now)).await
+        crate::blocking(move || view.compare(&name, quantity.max(1), now)).await
     }
 
     pub async fn item_history(&self, name: &str, days: u32) -> Result<History, EngineError> {
@@ -347,23 +347,38 @@ impl Engine {
                 None => secrets.delete(&stored_under),
             })
             .await??;
-            let mut state = self.state();
-            for market in state
-                .markets
-                .iter_mut()
-                .filter(|market| market.takes_key() && market.key_id == key_id)
-            {
-                market.has_key = has_key;
-                if market
-                    .failure
-                    .as_ref()
-                    .is_some_and(|failure| failure.key_refused)
+            let changed = {
+                let mut state = self.state();
+                let mut changed = Vec::new();
+                for market in state
+                    .markets
+                    .iter_mut()
+                    .filter(|market| market.takes_key() && market.key_id == key_id)
                 {
-                    market.failure = Some(Failure::new("Neuer Schlüssel noch nicht geprüft"));
-                    market.schedule = Schedule::success(market.finished_at, market.pause());
+                    market.has_key = has_key;
+                    if market
+                        .failure
+                        .as_ref()
+                        .is_some_and(|failure| failure.key_refused)
+                    {
+                        market.failure = Some(Failure::new("Neuer Schlüssel noch nicht geprüft"));
+                        market.schedule = Schedule::success(market.finished_at, market.pause());
+                        changed.push((
+                            format!("next:{}", market.info.id),
+                            json(&(market.schedule, &market.failure)),
+                        ));
+                    }
                 }
-            }
-            state.prices_changed();
+                state.prices_changed();
+                changed
+            };
+            self.db
+                .call(move |connection| {
+                    changed
+                        .iter()
+                        .try_for_each(|(key, value)| db::put(connection, key, value))
+                })
+                .await?;
         }
         self.publish().await;
         self.wake.notify_one();

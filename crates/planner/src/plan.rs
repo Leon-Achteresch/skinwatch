@@ -218,6 +218,7 @@ fn step_of(placement: &Placement) -> PlanStep {
         entry_id: entry.id,
         item: entry.prices.item.clone(),
         quantity: placement.units,
+        amount_cents: placement.offer.lot.unit_cents * Cents::from(placement.units),
         offer: placement.offer.offer.clone(),
     }
 }

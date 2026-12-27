@@ -156,7 +156,7 @@ export function App() {
           </IconButton>
         </header>
         {!unreachable && <OfflineBar />}
-        <main className="min-h-0 flex-1 overflow-y-auto">
+        <main key={viewId} className="min-h-0 flex-1 overflow-y-auto">
           {unreachable && viewId !== 'settings' ? (
             <OfflineState onChangeServer={native ? () => setViewId('settings') : undefined} />
           ) : (

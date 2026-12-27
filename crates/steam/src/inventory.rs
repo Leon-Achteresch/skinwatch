@@ -196,7 +196,8 @@ impl<'a> Collector<'a> {
                 .or_else(|| self.catalog.get(&name)?.image_url),
             name,
             quantity: u32::try_from(quantity).ok()?,
-            marketable: number(description.get("marketable")) == Some(1),
+            marketable: number(description.get("marketable")) == Some(1)
+                || tradable_after.is_some(),
             tradable,
             tradable_after,
             float_value,
@@ -456,6 +457,7 @@ mod tests {
             locked.tradable_after,
             Some(at("2026-10-27T16:00:00Z").timestamp_millis())
         );
+        assert!(locked.marketable);
     }
 
     #[test]

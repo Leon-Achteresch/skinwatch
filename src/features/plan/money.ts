@@ -28,8 +28,8 @@ export function siteMoney(flow: MarketCashFlow, sales: PlanStep[]): SiteMoney {
 }
 
 function share(cents: number, steps: PlanStep[]): number[] {
-  const alone = steps.map(standAlone)
-  const weights = sum(alone) > 0 ? alone : steps.map(priceOf)
+  const amounts = steps.map((step) => step.amountCents)
+  const weights = sum(amounts) > 0 ? amounts : steps.map(priceOf)
   const all = sum(weights)
   let weight = 0
   let given = 0

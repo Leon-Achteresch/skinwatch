@@ -43,7 +43,7 @@ Ohne Domain nutzt das Skript `1-2-3-4.sslip.io`, einen fremden DNS-Dienst. Dasse
 
 Jeden Tag prüft der Server die Datenbank und legt eine Kopie an (1 = Montag bis 7 = Sonntag). Steht in `docker compose logs backup` ein `FEHLER`, ist die Datenbank beschädigt, und die alten Kopien bleiben erhalten. Der Stand vor dem Zurückholen bleibt als `skinwatch-vor-restore-….db` im Volume `data`.
 
-- Sind deine Listen plötzlich leer, hole innerhalb einer Woche eine Kopie zurück. Danach sind die guten Kopien ersetzt.
+- Sind deine Listen plötzlich leer, war die Datenbank beschädigt und der Server hat neu begonnen. Die letzte gute Kopie heißt dann `vor-schaden`: `docker compose run --rm backup restore vor-schaden`, davor den Server stoppen, danach starten.
 - Die Kopien liegen auf derselben Festplatte und enthalten weder API-Schlüssel noch Geräte.
 
 ## API-Schlüssel

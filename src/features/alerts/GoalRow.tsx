@@ -8,7 +8,6 @@ import { useToast } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { formatMoney } from '@/lib/format'
-import { rankOffers } from '@/features/compare/ranking'
 import { WARNING_TEXT, warningTone } from '@/lib/labels'
 import { useCommand, useComparison } from '@/lib/queries'
 import { goalProgress, hasGoal, ROW_BUTTON } from './logic'
@@ -18,8 +17,8 @@ export function GoalRow({ entry, onOpen }: { entry: WatchEntry; onOpen: () => vo
   const client = useQueryClient()
   const toast = useToast()
   const { item, side } = entry
-  const comparison = useComparison(item.name)
-  const best = comparison.data ? rankOffers(comparison.data[side], side).best : null
+  const comparison = useComparison(item.name, entry.quantity)
+  const best = comparison.data?.[side === 'sell' ? 'bestSell' : 'bestBuy']
 
   const save = async (change: Partial<WatchEntry>) => {
     const entries = client.getQueryData<WatchEntry[]>(['entries']) ?? []

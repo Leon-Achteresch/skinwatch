@@ -206,6 +206,8 @@ pub struct Comparison {
     pub sell: Vec<Offer>,
     pub sell_now: Vec<Offer>,
     pub buy: Vec<Offer>,
+    pub best_sell: Option<Offer>,
+    pub best_buy: Option<Offer>,
     pub links: Vec<MarketLink>,
 }
 
@@ -227,6 +229,8 @@ pub struct PlanStep {
     pub entry_id: i64,
     pub item: CatalogItem,
     pub quantity: u32,
+    #[ts(type = "number")]
+    pub amount_cents: Cents,
     pub offer: Offer,
 }
 

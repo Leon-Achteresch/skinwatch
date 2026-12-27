@@ -68,7 +68,11 @@ impl Engine {
             }
             "compare_item" => {
                 let name: String = arg(args, "name")?;
-                reply(self.compare_item(&name).await?)
+                let quantity = match args.get("quantity") {
+                    Some(_) => arg(args, "quantity")?,
+                    None => 1,
+                };
+                reply(self.compare_item(&name, quantity).await?)
             }
             "item_history" => {
                 let name: String = arg(args, "name")?;

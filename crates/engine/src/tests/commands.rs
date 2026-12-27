@@ -266,6 +266,13 @@ async fn a_new_key_ends_the_long_pause_after_a_refused_one() {
     assert_eq!(waiting.health, MarketHealth::Failed);
     let error = waiting.error.unwrap();
     assert!(error.starts_with("Neuer Schlüssel noch nicht geprüft, neuer Versuch"));
+    let next: Value = app
+        .engine
+        .db
+        .call(|connection| Ok(crate::db::get(connection, "next:keyed")?.unwrap()))
+        .await
+        .unwrap();
+    assert!(next.to_string().contains("Neuer Schlüssel"));
     app.settle().await;
     assert_eq!(market.calls().len(), calls + 1);
     assert_eq!(app.health("keyed").await, MarketHealth::Ok);
@@ -310,13 +317,13 @@ async fn own_fees_change_the_result_and_stay_in_range() {
         (Confidence::User, None)
     );
     assert_eq!(
-        app.engine.compare_item(REDLINE).await.unwrap().sell[0].total_cents,
+        app.engine.compare_item(REDLINE, 1).await.unwrap().sell[0].total_cents,
         1_800
     );
     app.engine.set_market_fees("good", None).await.unwrap();
     assert!(!app.market("good").await.fees_customized);
     assert_eq!(
-        app.engine.compare_item(REDLINE).await.unwrap().sell[0].total_cents,
+        app.engine.compare_item(REDLINE, 1).await.unwrap().sell[0].total_cents,
         2_000
     );
 }
@@ -547,7 +554,7 @@ async fn everything_can_be_called_at_the_same_time() {
             engine.set_market_enabled("good", true).await.unwrap();
             engine.refresh_prices().await.unwrap();
             engine.open_item(ASIIMOV).await.unwrap();
-            engine.compare_item(ASIIMOV).await.unwrap();
+            engine.compare_item(ASIIMOV, 1).await.unwrap();
             engine
                 .compute_plan(PlanOptions {
                     max_markets: Some(1 + index % 3),
@@ -611,6 +618,16 @@ async fn dispatch_knows_every_command_of_the_interface() {
         ("search_items", json!({ "query": "ak", "limit": 30 }), None),
         ("open_item", json!({ "name": REDLINE }), None),
         ("compare_item", json!({ "name": REDLINE }), None),
+        (
+            "compare_item",
+            json!({ "name": REDLINE, "quantity": 10 }),
+            None,
+        ),
+        (
+            "compare_item",
+            json!({ "name": REDLINE, "quantity": -1 }),
+            Some("invalid_input"),
+        ),
         ("item_history", json!({ "name": REDLINE, "days": 30 }), None),
         ("list_entries", Value::Null, None),
         ("add_entry", json!({ "entry": new }), None),

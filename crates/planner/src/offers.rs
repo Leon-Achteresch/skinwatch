@@ -27,13 +27,18 @@ pub fn compare(
     now: UnixMs,
 ) -> Comparison {
     let pricing = Pricing::new(prices, markets, quantity, now);
-    Comparison {
+    let mut comparison = Comparison {
         item: prices.item.clone(),
         sell: ranked(pricing.sell(), Reverse),
         sell_now: ranked(pricing.sell_now(), Reverse),
         buy: ranked(pricing.buy(), |total| total),
+        best_sell: None,
+        best_buy: None,
         links,
-    }
+    };
+    comparison.best_sell = best_offer(Side::Sell, &comparison, quantity).cloned();
+    comparison.best_buy = best_offer(Side::Buy, &comparison, quantity).cloned();
+    comparison
 }
 
 fn ranked<K: Ord>(mut offers: Vec<Offer>, best_first: impl Fn(Cents) -> K) -> Vec<Offer> {

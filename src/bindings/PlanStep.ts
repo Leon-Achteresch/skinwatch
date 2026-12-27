@@ -3,4 +3,4 @@ import type { CatalogItem } from "./CatalogItem";
 import type { Offer } from "./Offer";
 import type { Side } from "./Side";
 
-export type PlanStep = { side: Side, entryId: number, item: CatalogItem, quantity: number, offer: Offer, };
+export type PlanStep = { side: Side, entryId: number, item: CatalogItem, quantity: number, amountCents: number, offer: Offer, };

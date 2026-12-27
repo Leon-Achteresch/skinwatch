@@ -188,8 +188,10 @@ impl MarketState {
             return Some(failure.message.clone());
         }
         let minutes = (self.schedule.next_at - now + MINUTE - 1) / MINUTE;
+        let waits_for_user = self.trigger == Trigger::UserOnly;
         let retry = match minutes {
             _ if self.fetching => "neuer Versuch läuft".into(),
+            ..=0 if waits_for_user => "neuer Versuch beim nächsten Aktualisieren".into(),
             ..=0 => "neuer Versuch gleich".into(),
             1..=90 => format!("neuer Versuch in {minutes} Min."),
             _ => format!("neuer Versuch in {} Std.", (minutes + 59) / 60),
@@ -698,6 +700,8 @@ impl View {
         ]
         .into_iter()
         .flatten()
+        .chain(&mut comparison.best_sell)
+        .chain(&mut comparison.best_buy)
         {
             show_fetch_time(offer, &times);
         }

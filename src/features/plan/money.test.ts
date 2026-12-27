@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { FeeProfile } from '@/bindings/FeeProfile'
 import type { Plan } from '@/bindings/Plan'
 import type { PlanStep } from '@/bindings/PlanStep'
-import { cashFlowOf, createMockBackend } from '@/lib/mock'
+import { amountOf, cashFlowOf, createMockBackend } from '@/lib/mock'
 import { planMoney, siteMoney } from './money'
 
 const { fees: FREE } = (await createMockBackend().call('get_state')).markets.find(({ info }) => info.id === 'lisskins')!
@@ -14,6 +14,7 @@ const step = (side: PlanStep['side'], priceCents: number, quantity = 1, marketId
   entryId: 1,
   item: { name: 'Skin', imageUrl: null, category: null, rarityColor: null },
   quantity,
+  amountCents: priceCents * quantity,
   offer: {
     marketId,
     marketName: marketId,
@@ -30,6 +31,9 @@ const step = (side: PlanStep['side'], priceCents: number, quantity = 1, marketId
 })
 
 function planOf(sites: { steps: PlanStep[]; fees: FeeProfile }[]) {
+  for (const { steps, fees } of sites) {
+    for (const own of steps) own.amountCents = amountOf(own.side, own.offer.priceCents, own.quantity, fees)
+  }
   const flows = sites.map((site) => cashFlowOf(site.steps, site.fees))
   const plan = {
     steps: sites.flatMap((site) => site.steps),
@@ -58,6 +62,12 @@ test('units and fees are shared so that the rows add up to the cent', () => {
   const steps = [step('sell', 333, 3, 'site', 300), step('sell', 1_001, 1, 'site', 950), step('sell', 7, 2, 'site', 5)]
   const { money, plan } = planOf([{ steps, fees: fees({ sellBps: 750, payoutBps: 330, payoutFixedCents: 25 }) }])
   expect(sum(steps.map((own) => money.step(own).cents))).toBe(plan.netCents)
+})
+
+test('a fixed payout fee is not put on the cheapest skin alone', () => {
+  const [cheap, dear] = [step('sell', 90, 1, 'site', 0), step('sell', 2_000, 1, 'site', 1_866)]
+  const { money } = planOf([{ steps: [cheap, dear], fees: fees({ sellBps: 200, payoutFixedCents: 94 }) }])
+  expect([cheap, dear].map((own) => money.step(own).cents)).toEqual([84, 1_870])
 })
 
 function random(seed: number) {
