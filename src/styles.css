@@ -109,6 +109,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+@utility own-money {
+  :root[data-private] & {
+    filter: blur(0.38em);
+    user-select: none;
+  }
+}
+
 @media (pointer: coarse) {
   input,
   select,

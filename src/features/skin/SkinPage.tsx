@@ -25,6 +25,7 @@ import { ImageViewer } from './ImageViewer'
 import { CaseCard } from './CaseCard'
 import { EditionPicker, PhasePicker, WearPicker } from './Pickers'
 import { SavingTips } from './SavingTips'
+import { ShareButton } from './ShareButton'
 import { SignalCard } from './SignalCard'
 import { OriginCard, OwnedCard, WearCard } from './SkinFacts'
 import { useWorthMore } from './specimen'
@@ -203,15 +204,20 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
 
           <div className="flex min-w-0 flex-col gap-4">
             <div>
-              <p className="text-soft">{subtitle ?? item.category}</p>
-              <h2
-                ref={heading}
-                tabIndex={-1}
-                title={name}
-                className="text-[26px] leading-8 font-semibold tracking-tight outline-none select-text max-md:text-[22px] max-md:leading-7"
-              >
-                {finish}
-              </h2>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-soft">{subtitle ?? item.category}</p>
+                  <h2
+                    ref={heading}
+                    tabIndex={-1}
+                    title={name}
+                    className="text-[26px] leading-8 font-semibold tracking-tight outline-none select-text max-md:text-[22px] max-md:leading-7"
+                  >
+                    {finish}
+                  </h2>
+                </div>
+                <ShareButton name={name} />
+              </div>
               <p className="mt-2 flex flex-wrap gap-1.5">
                 {rarity && (
                   <Badge>

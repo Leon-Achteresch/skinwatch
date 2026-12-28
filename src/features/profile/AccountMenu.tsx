@@ -34,7 +34,7 @@ export function AccountMenu({ goTo, active }: Pick<ViewProps, 'goTo'> & { active
             {person('size-8')}
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{me.name}</span>
-              <span className="text-dim money block truncate text-[11px] leading-4">{worth ? formatMoney(worth) : (me.email ?? 'Dein Konto')}</span>
+              <span className={cx('text-dim money block truncate text-[11px] leading-4', !!worth && 'own-money')}>{worth ? formatMoney(worth) : (me.email ?? 'Dein Konto')}</span>
             </span>
             {fresh && <span aria-hidden className="bg-accent size-1.5 rounded-full" />}
             <ChevronsUpDown className="text-dim size-3.5 shrink-0" aria-hidden />

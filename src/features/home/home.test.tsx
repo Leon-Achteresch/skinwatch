@@ -76,6 +76,16 @@ test('shows depot, tips and the skins seen last and leads on', async () => {
   expect(props.goTo).toHaveBeenCalledWith('alerts', 'bargains')
 })
 
+test('hides the own amounts until they are asked for again', async () => {
+  renderWithBackend(<HomeView openItem={vi.fn()} openSearch={vi.fn()} goTo={vi.fn()} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Depotwert verbergen' }))
+  expect(document.documentElement).toHaveAttribute('data-private')
+  expect(localStorage.getItem('skinwatch.private')).toBe('yes')
+  await userEvent.click(screen.getByRole('button', { name: 'Depotwert anzeigen' }))
+  expect(document.documentElement).not.toHaveAttribute('data-private')
+  expect(localStorage.getItem('skinwatch.private')).toBeNull()
+})
+
 test('leads a new account through the first steps instead of empty boxes', async () => {
   const props = { openItem: vi.fn(), openSearch: vi.fn(), goTo: vi.fn() }
   const mock = createMockBackend()

@@ -127,9 +127,9 @@ function Numbers({ items }: { items: InventoryItem[] }) {
   const hits = alerts.length
   return (
     <dl className="border-line divide-line grid grid-cols-4 divide-x border-t max-md:grid-cols-2 max-md:[&>*:nth-child(-n+2)]:border-b max-md:[&>*:nth-child(2)]:border-r-0">
-      <Figure label="Depotwert">{totalCents ? <AnimatedMoney cents={totalCents} format={formatRoundMoney} /> : 'offen'}</Figure>
+      <Figure label="Depotwert" tone="own-money">{totalCents ? <AnimatedMoney cents={totalCents} format={formatRoundMoney} /> : 'offen'}</Figure>
       <Figure label={countPieces(items) === 1 ? 'Skin' : 'Skins'}>{formatCount(countPieces(items))}</Figure>
-      <Figure label="Gewinn" tone={gainCents === null ? undefined : gainCents < 0 ? 'text-warn' : 'text-accent'}>
+      <Figure label="Gewinn" tone={gainCents === null ? undefined : cx('own-money', gainCents < 0 ? 'text-warn' : 'text-accent')}>
         {gainCents === null ? 'offen' : formatSignedMoney(gainCents)}
       </Figure>
       <Figure label={hits === 1 ? 'Ziel erreicht' : 'Ziele erreicht'}>{formatCount(hits)}</Figure>

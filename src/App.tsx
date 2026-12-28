@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, Bell, BellRing, Boxes, Contrast, Crosshair, Download, Home, KeyRound, LifeBuoy, type LucideIcon, RefreshCw, Scale, Search, Settings2, Shirt, Store, UserRound } from 'lucide-react'
+import { ArrowDown, ArrowLeft, Bell, BellRing, Boxes, Contrast, Crosshair, Download, Eye, EyeOff, Home, KeyRound, LifeBuoy, type LucideIcon, RefreshCw, Scale, Search, Settings2, Shirt, Store, UserRound } from 'lucide-react'
 import { AnimatePresence, motion, useTransform } from 'motion/react'
 import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IconButton } from './components/ui/Button'
@@ -30,6 +30,7 @@ import { cx } from './lib/cx'
 import { formatAgo, splitName } from './lib/format'
 import { useViewInHistory } from './lib/navigation'
 import { shortcut, usePlatform } from './lib/platform'
+import { setPrivate, usePrivate } from './lib/privacy'
 import { PULL_DISTANCE, usePull } from './lib/pull'
 import { useAppState, useFreshInventory, useLiveUpdates } from './lib/queries'
 import { useRefreshPrices } from './lib/refresh'
@@ -102,17 +103,19 @@ export function App() {
   )
   useEarnBadges(goTo, !!state.data?.settings.onboardingDone)
   const theme = useTheme()
+  const hides = usePrivate()
   const actions = useMemo<Action[]>(
     () => [
       ...VIEWS.map(({ id, label, words, icon }, index) => ({ label, words, icon, hint: <Kbd>{shortcut(id === 'settings' ? ',' : String(index + 1))}</Kbd>, run: () => goTo(id) })),
       { label: 'Preise aktualisieren', words: 'neu laden', icon: RefreshCw, hint: <Kbd>{shortcut('R')}</Kbd>, run: refreshPrices },
       { label: theme === 'light' ? 'Dunkel anzeigen' : 'Hell anzeigen', words: 'Aussehen Theme Modus hell dunkel', icon: Contrast, run: () => setTheme(theme === 'light' ? 'dark' : 'light') },
+      { label: hides ? 'Depotwert anzeigen' : 'Depotwert verbergen', words: 'Beträge Geld ausblenden privat', icon: hides ? Eye : EyeOff, run: () => setPrivate(!hides) },
       { label: 'Passwort und Sicherheit', words: 'Geräte Code Konto', icon: KeyRound, run: () => goTo('settings', 'security') },
       { label: 'Mitteilungen einstellen', words: 'Benachrichtigungen Push', icon: BellRing, run: () => goTo('settings', 'notifications') },
       { label: 'Daten exportieren', words: 'Konto löschen Datenschutz Export', icon: Download, run: () => goTo('settings', 'data') },
       { label: 'Hilfe', words: 'Fragen Tastenkürzel Fehler melden', icon: LifeBuoy, run: () => goTo('settings', 'help') },
     ],
-    [goTo, refreshPrices, theme],
+    [goTo, refreshPrices, theme, hides],
   )
 
   useEffect(() => {

@@ -14,6 +14,7 @@ import { type Balance, balanceOf, type DepotPoint } from './depot'
 import { DepotChart } from './DepotChart'
 import { countPieces, hiddenText } from './model'
 import { OwnInventoryButton } from './OwnInventoryButton'
+import { PrivacyButton } from './PrivacyButton'
 import { PurchaseDialog } from './PurchaseDialog'
 import { dayName, useDepotCurve } from './useDepotCurve'
 
@@ -62,7 +63,7 @@ export function DepotHeader({ inventory, reloading, onReload, onImport, openItem
               {picked ? dayName(picked) : 'Dein Depot'}
               {picked?.estimated && ' · geschätzt'}
             </p>
-            <p className="money mt-1 text-3xl leading-9 font-semibold tracking-tight">
+            <p className="money own-money mt-1 text-3xl leading-9 font-semibold tracking-tight">
               {!isPriced ? 'unbekannt' : picked ? formatMoney(picked.cents) : <AnimatedMoney cents={totalBestCents} />}
             </p>
             <p className="mt-2 flex h-6 items-center gap-1.5">
@@ -81,12 +82,13 @@ export function DepotHeader({ inventory, reloading, onReload, onImport, openItem
           </div>
           <div className="relative min-w-0 flex-1">
             {shown.length > 1 && isPriced ? <DepotChart points={shown} picker={picker} /> : <div className="desk:h-36" />}
-            <div className="desk:right-19 absolute top-3 right-3 flex items-center gap-2 max-desk:top-1">
+            <div className="desk:right-27 absolute top-3 right-3 flex items-center gap-2 max-desk:top-1">
               {guessed && <span className="text-dim text-[11px]">gestrichelt = geschätzt</span>}
               {ranges.length > 1 && <Segmented label="Zeitraum" value={range} onChange={setRange} options={ranges.map((option) => ({ ...option }))} />}
             </div>
           </div>
           <div className="absolute top-3.5 right-3 z-10 flex items-center gap-0.5 max-desk:top-2 max-desk:right-1.5">
+            <PrivacyButton />
             <IconButton label="Inventar selbst importieren" onClick={onImport}>
               <ClipboardPaste />
             </IconButton>
@@ -131,7 +133,7 @@ function Movements({ point, isToday, started }: { point: DepotPoint | undefined;
     <>
       <Movement cents={point.movedCents} label={isToday ? 'heute' : 'durch Preise'} />
       {Math.abs(added) >= NOTEWORTHY_CENTS && (
-        <span className="text-soft money text-[11px]">
+        <span className="text-soft money own-money text-[11px]">
           {formatSignedMoney(added)} {added > 0 ? 'neue Skins' : 'abgegeben'}
         </span>
       )}
@@ -149,7 +151,7 @@ export function Movement({ cents, label }: { cents: number; label: string }) {
       )}
     >
       <Icon className="size-3.5" aria-hidden />
-      {formatSignedMoney(cents)}
+      <span className="own-money">{formatSignedMoney(cents)}</span>
       <span className="font-normal opacity-80">{label}</span>
     </span>
   )
@@ -157,11 +159,12 @@ export function Movement({ cents, label }: { cents: number; label: string }) {
 
 const WIGGLE = { rest: { rotate: 0, scale: 1 }, hover: { rotate: [0, -14, 11, -6, 0], scale: 1.12, transition: { duration: 0.5 } } }
 
-function Tile({ icon, label, value, tone, note, onClick, hint }: {
+function Tile({ icon, label, value, tone, own, note, onClick, hint }: {
   icon: ReactNode
   label: string
   value: string
   tone?: string
+  own?: boolean
   note: string
   onClick?: () => void
   hint?: string
@@ -173,8 +176,8 @@ function Tile({ icon, label, value, tone, note, onClick, hint }: {
       </motion.span>
       <span className="min-w-0 flex-1">
         <span className="text-dim block truncate text-[11px] leading-4">{label}</span>
-        <span className={cx('money block truncate text-[15px] leading-5 font-semibold max-md:text-sm', tone)}>{value}</span>
-        <span className="text-dim money line-clamp-4 text-[11px] leading-4" title={note}>
+        <span className={cx('money block truncate text-[15px] leading-5 font-semibold max-md:text-sm', own && 'own-money', tone)}>{value}</span>
+        <span className={cx('text-dim money line-clamp-4 text-[11px] leading-4', own && 'own-money')} title={own ? undefined : note}>
           {note}
         </span>
       </span>
@@ -201,6 +204,7 @@ function InstantTile({ balance: { instantCents, patientCents, withoutBuyer } }: 
       icon={<Zap className="size-4.5 fill-current text-warn" />}
       label="Sofort verkaufen"
       value={instantCents ? `≈ ${formatRoundMoney(instantCents)}` : 'unbekannt'}
+      own={!!instantCents}
       note={!instantCents ? 'Kein Sofortkäufer bekannt' : withoutBuyer ? `${less} · ${formatCount(withoutBuyer)} ohne Käufer` : less}
     />
   )
@@ -218,6 +222,7 @@ function GainTile({ balance, onEdit }: { balance: Balance; onEdit: () => void })
       label="Dein Gewinn"
       value={gainCents === null ? 'Eintragen' : formatSignedMoney(gainCents)}
       tone={gainCents === null ? undefined : gainCents < 0 ? 'text-warn' : 'text-accent'}
+      own={gainCents !== null}
       note={notes.filter(Boolean).join(' · ')}
       onClick={onEdit}
       hint="Kaufpreise ansehen und eintragen"

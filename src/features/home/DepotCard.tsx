@@ -10,6 +10,7 @@ import { balanceOf } from '@/features/inventory/depot'
 import { DepotChart } from '@/features/inventory/DepotChart'
 import { Movement } from '@/features/inventory/DepotHeader'
 import { countPieces, stackValue } from '@/features/inventory/model'
+import { PrivacyButton } from '@/features/inventory/PrivacyButton'
 import { dayName, useDepotCurve } from '@/features/inventory/useDepotCurve'
 import { cx } from '@/lib/cx'
 import { formatCount, formatMoney, formatRoundMoney, formatSignedMoney } from '@/lib/format'
@@ -37,20 +38,21 @@ function Depot({ inventory: { items, totalBestCents }, onOpen }: { inventory: In
   const top = useMemo(() => [...items].sort((a, b) => (stackValue(b) ?? 0) - (stackValue(a) ?? 0)).slice(0, STACK.length), [items])
   const isPriced = items.some(({ bestSellCents }) => bestSellCents !== null)
   const facts = [
-    { label: 'Skins', value: formatCount(countPieces(items)) },
-    { label: 'Sofort weg für', value: balance.instantCents ? `≈ ${formatRoundMoney(balance.instantCents)}` : null },
-    { label: 'Dein Gewinn', value: balance.gainCents === null ? null : formatSignedMoney(balance.gainCents), tone: (balance.gainCents ?? 0) < 0 ? 'text-warn' : 'text-accent' },
+    { label: 'Skins', value: formatCount(countPieces(items)), tone: 'text-ink' },
+    { label: 'Sofort weg für', value: balance.instantCents ? `≈ ${formatRoundMoney(balance.instantCents)}` : null, tone: 'own-money' },
+    { label: 'Dein Gewinn', value: balance.gainCents === null ? null : formatSignedMoney(balance.gainCents), tone: cx('own-money', (balance.gainCents ?? 0) < 0 ? 'text-warn' : 'text-accent') },
   ].filter(({ value }) => value !== null)
   return (
     <Rise index={1} role="region" aria-label="Dein Depot">
       <Card className="overflow-hidden">
         <div className="flex items-start gap-3 px-5 pt-4 max-md:px-4">
           <div className="min-w-0 flex-1">
-            <p className="label-mono">
+            <p className="label-mono flex h-4 items-center gap-0.5">
               {picked ? dayName(picked) : 'Dein Depot'}
               {picked?.estimated && ' · geschätzt'}
+              <PrivacyButton />
             </p>
-            <p className="money mt-1 truncate text-[34px] leading-10 font-semibold tracking-tight max-md:text-3xl">
+            <p className="money own-money mt-1 truncate text-[34px] leading-10 font-semibold tracking-tight max-md:text-3xl">
               {!isPriced ? 'unbekannt' : picked ? formatMoney(picked.cents) : <AnimatedMoney cents={totalBestCents} />}
             </p>
             <p className="mt-1.5 flex h-6 items-center gap-1.5">

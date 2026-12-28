@@ -347,6 +347,15 @@ describe('SkinPage', () => {
     expect(await within(dialog).findByText(/Durchschnitt, kein Versprechen/)).toBeVisible()
   })
 
+  it('copies a link that opens this very skin', async () => {
+    const user = userEvent.setup()
+    show(REDLINE)
+    await user.click(await screen.findByRole('button', { name: 'Teilen' }))
+    expect(await screen.findByText('Link kopiert')).toBeInTheDocument()
+    const link = new URL(await navigator.clipboard.readText())
+    expect(link.searchParams.get('item')).toBe(REDLINE)
+  })
+
   it('remembers the skin for the start page and the search', async () => {
     localStorage.clear()
     show(REDLINE)
