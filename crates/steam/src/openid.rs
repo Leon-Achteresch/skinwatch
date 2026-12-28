@@ -430,11 +430,14 @@ mod tests {
     async fn signs_in_and_forwards_all_fields_unchanged() {
         let server = steam(ResponseTemplate::new(200).set_body_string(VALID), 1).await;
         let request = LoginRequest::new(RETURN_URL).unwrap();
-        assert_eq!(sign_in(&request, &server).await.unwrap(), STEAM_ID);
+        let params = assertion(&request.return_to);
+        let http = Http::default();
+        let steam_id = request.verify(&http, &server.uri(), &params).await;
+        assert_eq!(steam_id.unwrap(), STEAM_ID);
 
         let body = &server.received_requests().await.unwrap()[0].body;
         let received: Params = form_urlencoded::parse(body).into_owned().collect();
-        let sent = assertion(&request.return_to).into_iter();
+        let sent = params.into_iter();
         let mut expected: Params = sent.filter(|(key, _)| key != "state").collect();
         expected
             .iter_mut()
