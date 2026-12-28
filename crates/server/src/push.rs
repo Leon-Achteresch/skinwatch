@@ -193,7 +193,9 @@ pub async fn deliver(shared: Arc<Shared>, messages: broadcast::Receiver<Addresse
         loop {
             match messages.recv().await {
                 Ok(message) => return Some((message, messages)),
-                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Lagged(lost)) => {
+                    eprintln!("Mitteilungen, die nicht verschickt wurden: {lost}");
+                }
                 Err(RecvError::Closed) => return None,
             }
         }

@@ -636,7 +636,10 @@ export function createMockBackend(): Backend {
     },
     change_password: ({ current, signOutOthers }) => {
       checkPassword(current)
-      if (signOutOthers) account.devices = [here()]
+      if (signOutOthers) {
+        account.devices = [here()]
+        account.recoveryAt = null
+      }
       return account
     },
     change_email: ({ password, email }) => {

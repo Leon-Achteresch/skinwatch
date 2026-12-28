@@ -53,7 +53,7 @@ impl People {
 impl Respond for People {
     fn respond(&self, request: &Request) -> ResponseTemplate {
         let answer = self.answer(request);
-        let is_change = request.method != "POST";
+        let is_change = request.method == "PUT" || request.method == "DELETE";
         match is_change && self.loses_an_answer.swap(false, Ordering::Relaxed) {
             true => ResponseTemplate::new(504),
             false => answer,
@@ -427,7 +427,14 @@ async fn a_new_password_can_sign_out_the_other_devices() {
     expect_error(answer, StatusCode::FORBIDDEN, "invalid_login").await;
     session_of(&setup.log_in(GUEST, NEXT).await);
 
+    let code = setup.answer(&phone, "create_recovery_code", json!({ "password": NEXT }));
+    let code = code.await["code"].as_str().unwrap().to_owned();
+    let account: Value = change(NEXT, NEXT, false).await.json().await.unwrap();
+    assert!(account["recoveryAt"].is_i64());
     let account: Value = change(NEXT, PASSWORD, true).await.json().await.unwrap();
+    assert!(account["recoveryAt"].is_null());
+    let answer = setup.recover(GUEST, NEXT, &code).await;
+    expect_error(answer, StatusCode::FORBIDDEN, "invalid_code").await;
     assert_eq!(account["devices"].as_array().unwrap().len(), 1);
     assert_eq!(account["devices"][0]["current"], true);
     assert!(setup.is_in(&mac).await && setup.is_in(&stranger).await);
@@ -521,6 +528,25 @@ async fn a_taken_or_odd_address_changes_nothing() {
     assert_eq!(world.people.all(), before);
     let account = setup.answer(&guest, "get_account", json!({})).await;
     assert_eq!(account["email"], GUEST);
+}
+
+#[tokio::test]
+async fn asking_for_taken_addresses_ends_after_the_same_tries() {
+    let world = World::new(None).await;
+    let setup = &world.setup;
+    let guest = setup.enter(GUEST).await;
+    let change = |email: &str| {
+        let args = json!({ "password": PASSWORD, "email": email });
+        setup.call(&guest, "change_email", args)
+    };
+    let taken = [OTHER, "ich@example.org"].into_iter().cycle();
+    for email in taken.take(TRIES_PER_ACCOUNT) {
+        expect_error(change(email).await, StatusCode::CONFLICT, "account_exists").await;
+    }
+    for email in [OTHER, NEW] {
+        let answer = change(email).await;
+        expect_error(answer, StatusCode::TOO_MANY_REQUESTS, "too_many_tries").await;
+    }
 }
 
 #[tokio::test]
@@ -933,6 +959,12 @@ async fn a_deletion_that_failed_can_be_repeated_and_nothing_comes_back() {
     let guest = running.enter(GUEST).await;
     running.save(&guest, "Vom Gast").await;
     home.store().await;
+
+    fails(&running.supabase, "GET", 401, 1).await;
+    let answer = home.delete(&guest).await;
+    expect_error(answer, StatusCode::FAILED_DEPENDENCY, "login_unavailable").await;
+    assert_eq!(running.loadouts(&guest).await, ["Vom Gast"]);
+    assert_eq!(shelf.loadouts(GUEST_ID), ["Vom Gast"]);
 
     shelf.breaks("load");
     let answer = home.delete(&guest).await;

@@ -7,13 +7,15 @@ use std::time::Duration;
 use futures::future::{BoxFuture, FutureExt, join_all};
 use serde_json::Value;
 use skinwatch_core::message::Message;
+use skinwatch_core::now_ms;
+use skinwatch_core::types::UnixMs;
 use skinwatch_engine::{AccountArchive, Engine, EngineConfig, EngineError, EngineEvent, Secrets};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::sync::{Mutex, broadcast};
 use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::timeout;
 
-use crate::login::is_uuid;
+use crate::login::{Limit, is_uuid};
 use crate::{Addressed, Answer, Backend, Device, ServerEvent, create_private_dir};
 
 const FOLDER: &str = "accounts";
@@ -21,6 +23,8 @@ const MOST_ACCOUNTS: usize = 100;
 const EVENTS_FOR_OWNER: usize = 256;
 const EVENTS_PER_GUEST: usize = 64;
 const MESSAGES: usize = 1_024;
+const MESSAGE_WINDOW: UnixMs = 10 * 60 * 1000;
+const MOST_MESSAGES: usize = 60;
 const LAST_SAVE: Duration = Duration::from_secs(5);
 
 pub type Archives = Box<dyn Fn(&str) -> Arc<dyn AccountArchive> + Send + Sync>;
@@ -74,9 +78,12 @@ fn forward(
 ) -> broadcast::Sender<ServerEvent> {
     let events = broadcast::Sender::new(kept);
     let forwarded = events.clone();
+    let letters = Limit::new(MESSAGE_WINDOW, MOST_MESSAGES, MOST_MESSAGES);
     tokio::spawn(async move {
         while let Some(event) = received.recv().await {
-            if let Some(message) = message(&event) {
+            if let Some(message) = message(&event)
+                && letters.take((), now_ms())
+            {
                 let _ = messages.send((guest.clone(), message));
             }
             if let Some(name) = event.name() {
@@ -293,5 +300,44 @@ impl Backend for Arc<Accounts> {
 
     fn reopen(&self, guest: &str) {
         self.leaving().remove(guest);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use skinwatch_core::types::{Notice, NoticeKind};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_flood_of_messages_ends_early_while_every_event_still_arrives() {
+        let (sender, received) = unbounded_channel();
+        let messages = broadcast::Sender::new(MESSAGES);
+        let mut letters = messages.subscribe();
+        let events = forward(received, MESSAGES, None, messages);
+        let mut shown = events.subscribe();
+        drop(events);
+        let sent = 2 * MOST_MESSAGES;
+        for number in 0..sent {
+            let notice = Notice {
+                key: number.to_string(),
+                kind: NoticeKind::Bargain,
+                title: String::new(),
+                text: String::new(),
+                item: None,
+                at: 0,
+                seen: false,
+            };
+            sender.send(EngineEvent::Notice(notice)).unwrap();
+        }
+        drop(sender);
+        for _ in 0..sent {
+            shown.recv().await.unwrap();
+        }
+        assert!(shown.recv().await.is_err());
+        for _ in 0..MOST_MESSAGES {
+            letters.recv().await.unwrap();
+        }
+        assert!(letters.recv().await.is_err());
     }
 }

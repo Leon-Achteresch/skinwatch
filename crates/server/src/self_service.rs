@@ -127,9 +127,10 @@ impl Request {
             .change_password(&proof, &given.next)
             .await?;
         if given.sign_out_others {
-            self.shared
-                .sign_out(self.device.guest(), Some(&self.device.id))
-                .map_err(|_| Failure::internal())?;
+            let forgotten = self.shared.recovery().remove(&proof.account.id);
+            let own = Some(&*self.device.id);
+            let signed_out = self.shared.sign_out(self.device.guest(), own);
+            forgotten.and(signed_out).map_err(|_| Failure::internal())?;
         }
         Ok(account(&self.shared, &self.device))
     }
@@ -137,7 +138,8 @@ impl Request {
     async fn change_email(&self, given: NewEmail) -> Result<Value, Failure> {
         self.only_guests()?;
         let id = self.prove(&given.password).await?.account.id;
-        let email = self.shared.login.change_email(&id, &given.email).await?;
+        let changed = self.shared.login.change_email(&id, &given.email, now_ms());
+        let email = changed.await?;
         let renamed = self.shared.devices().rename(&id, &email);
         let followed = self.shared.recovery().rename(&id, &email);
         renamed.and(followed).map_err(|_| Failure::internal())?;
@@ -155,6 +157,7 @@ impl Request {
     async fn delete_account(&self, given: Confirmation) -> Result<Value, Failure> {
         self.only_guests()?;
         let id = self.prove(&given.password).await?.account.id;
+        self.shared.login.can_remove(&id).await?;
         self.shared.backend.erase(id.clone()).await?;
         if let Err(refusal) = self.shared.login.remove_user(&id).await {
             self.shared.backend.reopen(&id);

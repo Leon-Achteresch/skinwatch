@@ -57,6 +57,9 @@ function PasswordForm({ onClose }: { onClose: () => void }) {
           <Toggle label="Andere Geräte abmelden" checked={signOutOthers} onChange={setSignOutOthers} />
         </div>
       )}
+      {data?.recoveryAt && signOutOthers && (
+        <p className="text-dim text-xs">Dein Wiederherstellungscode gilt danach nicht mehr. Erstell dir gleich einen neuen.</p>
+      )}
     </SecretForm>
   )
 }

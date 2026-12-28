@@ -58,6 +58,22 @@ test('leaves the other devices signed in when asked to', async () => {
   expect(devices()).toHaveLength(2)
 })
 
+test('says that a password changed everywhere ends the recovery code', async () => {
+  const { mock } = renderWithBackend(<Security />)
+  await mock.call('create_recovery_code', { password: 'altes geheim' })
+  await userEvent.click(await screen.findByRole('button', { name: 'Ändern' }))
+  const dialog = dialogNamed('Passwort ändern')
+  const warning = () => dialog.queryByText(/^Dein Wiederherstellungscode gilt danach nicht mehr/)
+  await waitFor(() => expect(warning()).toBeInTheDocument())
+  await userEvent.click(dialog.getByRole('switch', { name: 'Andere Geräte abmelden' }))
+  expect(warning()).not.toBeInTheDocument()
+  await userEvent.click(dialog.getByRole('switch', { name: 'Andere Geräte abmelden' }))
+  enter(dialog.getByLabelText('Jetziges Passwort'), 'altes geheim')
+  enter(dialog.getByLabelText('Neues Passwort'), 'neues geheim')
+  await userEvent.click(dialog.getByRole('button', { name: 'Passwort ändern' }))
+  expect(await screen.findByText(/^Fehlt noch\./)).toBeInTheDocument()
+})
+
 test('creates a recovery code, shows it once and keeps neither code nor password', async () => {
   const user = userEvent.setup()
   setConnection({ device: 'browser', mode: 'remote', online: true })

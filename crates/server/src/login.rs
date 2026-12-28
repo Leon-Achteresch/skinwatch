@@ -336,18 +336,29 @@ impl Login {
         self.manage(Method::PUT, id, &body).await.map(|_| ())
     }
 
-    pub async fn change_email(&self, id: &str, next: &str) -> Result<String, Refusal> {
+    pub async fn change_email(&self, id: &str, next: &str, now: UnixMs) -> Result<String, Refusal> {
         let next = next.trim().to_ascii_lowercase();
         if !is_email(&next) {
             return Err(Refusal::InvalidEmail);
         }
-        if self.is_owner(&next) {
-            return Err(Refusal::Taken);
+        let refused_at = Instant::now() + REFUSAL_TAKES;
+        let result = if self.is_owner(&next) {
+            Err(Refusal::Taken)
+        } else {
+            self.store_email(id, &next).await
+        };
+        if result == Err(Refusal::Taken) {
+            self.proofs.take(Some(id.into()), now);
+            sleep_until(refused_at).await;
         }
+        result.map(|()| next)
+    }
+
+    async fn store_email(&self, id: &str, next: &str) -> Result<(), Refusal> {
         let body = json!({ "email": next, "email_confirm": true });
         match self.manage(Method::PUT, id, &body).await {
-            Ok(_) => Ok(next),
-            Err(Refusal::Unavailable) if self.is_taken(id, &next).await => Err(Refusal::Taken),
+            Ok(_) => Ok(()),
+            Err(Refusal::Unavailable) if self.is_taken(id, next).await => Err(Refusal::Taken),
             Err(refusal) => Err(refusal),
         }
     }
@@ -367,9 +378,17 @@ impl Login {
         })
     }
 
+    pub async fn can_remove(&self, id: &str) -> Result<(), Refusal> {
+        self.manage_if_there(Method::GET, id, &json!({})).await
+    }
+
     pub async fn remove_user(&self, id: &str) -> Result<(), Refusal> {
         let body = json!({ "should_soft_delete": false });
-        match self.manage(Method::DELETE, id, &body).await {
+        self.manage_if_there(Method::DELETE, id, &body).await
+    }
+
+    async fn manage_if_there(&self, method: Method, id: &str, body: &Value) -> Result<(), Refusal> {
+        match self.manage(method, id, body).await {
             Ok(_) | Err(Refusal::Gone) => Ok(()),
             Err(refusal) => Err(refusal),
         }
