@@ -1,3 +1,4 @@
+import { motion } from 'motion/react'
 import type { FeeProfile } from '@/bindings/FeeProfile'
 import type { MarketStatus } from '@/bindings/MarketStatus'
 import { Toggle } from '@/components/ui/Controls'
@@ -31,7 +32,7 @@ export function statusDetail(market: MarketStatus): string | null {
   return `${formatCount(market.itemCount)} ${market.itemCount === 1 ? 'Skin' : 'Skins'}, ${formatAgo(market.updatedAt).replace(/Minuten?/, 'Min.')}`
 }
 
-export function MarketRow({ market, onOpen }: { market: MarketStatus; onOpen: () => void }) {
+export function MarketRow({ market, order, onOpen }: { market: MarketStatus; order: string; onOpen: () => void }) {
   const { info, fees } = market
   const health = HEALTH[market.health]
   const confidence = CONFIDENCE[fees.confidence]
@@ -55,16 +56,18 @@ export function MarketRow({ market, onOpen }: { market: MarketStatus; onOpen: ()
   }
 
   return (
-    <div
+    <motion.div
+      layout="position"
+      layoutDependency={order}
       role="group"
       aria-label={info.name}
       className={cx(
         MARKET_GRID,
-        'border-line hover:bg-raised/60 relative min-h-14 border-b py-2 transition-colors last:rounded-b-2xl last:border-b-0 max-desk:py-3',
+        'border-line hover:bg-raised/60 relative min-h-14 border-b py-2 last:rounded-b-2xl last:border-b-0 max-desk:py-3',
       )}
     >
       <div className="flex min-w-0 items-center gap-2.5 max-desk:col-span-2">
-        <MarketMark id={info.id} name={info.name} className={cx('size-7 text-xs', !market.enabled && 'opacity-50')} />
+        <MarketMark id={info.id} name={info.name} className={cx('size-8 text-xs', !market.enabled && 'opacity-50 grayscale')} />
         <div className="min-w-0">
           <button
             type="button"
@@ -104,7 +107,7 @@ export function MarketRow({ market, onOpen }: { market: MarketStatus; onOpen: ()
       <div className="relative z-10 flex max-desk:col-start-3 max-desk:row-start-1 max-desk:justify-self-end">
         <Toggle checked={toggle.enabled} onChange={(enabled) => void change(enabled)} label={`${info.name} nutzen`} />
       </div>
-    </div>
+    </motion.div>
   )
 }
 

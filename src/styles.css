@@ -23,26 +23,6 @@
   --color-warn: #f5a524;
   --color-bad: #ef4444;
   --color-good: #22c55e;
-  --animate-rise: rise 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  --animate-slide-in: slide-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-  }
-  --animate-sheet: sheet 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  @keyframes sheet {
-    from {
-      transform: translateY(100%);
-    }
-  }
-  @keyframes slide-in {
-    from {
-      opacity: 0;
-      transform: translateX(24px);
-    }
-  }
 }
 
 @layer base {
@@ -77,14 +57,6 @@
   }
   ::selection {
     background: rgb(184 240 60 / 0.3);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    ::before,
-    ::after {
-      animation-duration: 1ms !important;
-      transition-duration: 1ms !important;
-    }
   }
 }
 

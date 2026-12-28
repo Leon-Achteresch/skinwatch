@@ -1,8 +1,9 @@
-import { ExternalLink, LoaderCircle } from 'lucide-react'
+import { ExternalLink } from 'lucide-react'
 import { type ReactNode, useId, useRef, useState } from 'react'
 import { errorCode, errorMessage } from '@/lib/api'
 import { Button } from '@/components/ui/Button'
 import { Kbd } from '@/components/ui/Display'
+import { ErrorText, Spinner } from '@/components/ui/Motion'
 import { cx } from '@/lib/cx'
 import { useMedia } from '@/lib/media'
 import { shortcut } from '@/lib/platform'
@@ -34,9 +35,9 @@ export function InventoryImport({ onDone }: { onDone: () => void }) {
           <ExternalLink className="size-3.5" aria-hidden />
         </Button>
         {openPage.isError && (
-          <p role="alert" className="mt-2 text-red-300">
+          <ErrorText className="mt-2 text-red-300">
             Der Browser lässt sich nicht öffnen: {errorMessage(openPage.error)}
-          </p>
+          </ErrorText>
         )}
       </Step>
       <Step number={2}>
@@ -70,16 +71,16 @@ export function InventoryImport({ onDone }: { onDone: () => void }) {
           />
           {importInventory.isPending && (
             <p role="status" className="absolute inset-0 flex items-center justify-center gap-2">
-              <LoaderCircle className="text-accent size-4 animate-spin" aria-hidden />
+              <Spinner className="text-accent size-4" />
               Inventar wird gelesen
             </p>
           )}
         </div>
         {importInventory.isError && (
-          <p id={errorId} role="alert" className="mt-2 text-red-300">
+          <ErrorText id={errorId} className="mt-2 text-red-300">
             {errorMessage(error)}
             {isInvalid && ' In Firefox vorher „Rohdaten“ öffnen.'}
-          </p>
+          </ErrorText>
         )}
       </Step>
     </ol>

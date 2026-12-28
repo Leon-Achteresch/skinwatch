@@ -5,7 +5,7 @@ mod solver;
 #[cfg(test)]
 mod testing;
 
-pub use offers::best_offer;
+pub use offers::{best_offer, trustworthy_offers};
 use skinwatch_core::types::{
     CatalogItem, Cents, Comparison, FeeProfile, MarketLink, Plan, PlanOptions, Quote, SalesWindow,
     Side, UnixMs,

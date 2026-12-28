@@ -7,7 +7,7 @@ use url::Url;
 
 use crate::db::{self, json};
 use crate::schedule::{Failure, MINUTE, Schedule};
-use crate::state::{StoredInventory, best_offer};
+use crate::state::{StoredInventory, best_offer, trustworthy_offers};
 use crate::{Engine, EngineError};
 
 const INVENTORY_INTERVAL: i64 = 30 * MINUTE;
@@ -139,6 +139,12 @@ impl Engine {
                 let best = comparison
                     .as_ref()
                     .and_then(|comparison| best_offer(Side::Sell, comparison, owned.quantity));
+                let lowest = comparison.as_ref().and_then(|comparison| {
+                    trustworthy_offers(Side::Sell, comparison, owned.quantity)
+                        .into_iter()
+                        .map(|offer| offer.total_cents)
+                        .min()
+                });
                 let mut item = view.item(&owned.name);
                 item.image_url = item.image_url.or_else(|| owned.image_url.clone());
                 InventoryItem {
@@ -149,6 +155,9 @@ impl Engine {
                     tradable: owned.tradable,
                     tradable_after: owned.tradable_after,
                     float_value: owned.float_value,
+                    paint_seed: owned.paint_seed,
+                    inspect_url: owned.inspect_url.clone(),
+                    lowest_sell_cents: lowest,
                     best_sell_cents: best.map(|offer| offer.total_cents),
                     best_sell_market: best.map(|offer| offer.market_name.clone()),
                 }

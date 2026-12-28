@@ -1,3 +1,4 @@
+use serde_json::json;
 use skinwatch_core::types::{AlertEvent, Settings};
 
 use super::*;
@@ -174,6 +175,9 @@ async fn doubtful_offers_never_fire() {
 #[tokio::test(start_paused = true)]
 async fn the_widget_shows_net_and_rows_and_stays_quiet_without_changes() {
     let dir = tempfile::tempdir().unwrap();
+    let image = "https://community.akamai.steamstatic.com/economy/image/a";
+    let catalog = json!({ "items": [{ "name": ASIIMOV, "imageUrl": image }], "phases": [] });
+    std::fs::write(dir.path().join("catalog.json"), catalog.to_string()).unwrap();
     let market = Arc::new(fake("good", &[(REDLINE, 2_000), (ASIIMOV, 9_000)]));
     let mut app = running(dir.path(), &[&market]);
     app.settle().await;
@@ -197,6 +201,9 @@ async fn the_widget_shows_net_and_rows_and_stays_quiet_without_changes() {
         (shown.buy[0].market.as_str(), shown.buy[0].target_reached),
         ("GOOD", true)
     );
+    assert_eq!(shown.buy[0].market_id, "good");
+    assert_eq!(shown.buy[0].image_url.as_deref(), Some(image));
+    assert_eq!(shown.sell[0].image_url, None);
     app.advance(1_300).await;
     assert!(widgets(&mut app).is_empty());
 }

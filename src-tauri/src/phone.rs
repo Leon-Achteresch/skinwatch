@@ -113,6 +113,7 @@ impl Phone {
                 data_dir: self.data_dir.clone(),
                 public_url: None,
                 assets: Arc::clone(&self.assets),
+                login: None,
             };
             Server::start(config, Arc::clone(&self.engine), self.events.clone())
         };

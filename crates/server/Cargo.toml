@@ -3,7 +3,19 @@ name = "skinwatch-server"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = ["database"]
+database = ["dep:async-trait", "dep:chrono", "dep:tokio-postgres"]
+
+[[bin]]
+name = "skinwatch-server"
+path = "src/main.rs"
+required-features = ["database"]
+
 [dependencies]
+async-trait = { workspace = true, optional = true }
+chrono = { workspace = true, optional = true }
+tokio-postgres = { version = "0.7", features = ["with-chrono-0_4"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["signal"] }
@@ -22,6 +34,7 @@ skinwatch-core.workspace = true
 skinwatch-engine.workspace = true
 
 [dev-dependencies]
+wiremock.workspace = true
 base64 = "0.22"
 reqwest.workspace = true
 tempfile = "3"

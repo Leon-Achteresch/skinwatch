@@ -45,7 +45,18 @@ pub async fn call(
             Ok(shell.status())
         }
         "connection_open" => {
-            session::open(&app, arg(&args, "link")?, arg(&args, "deviceName")?).await?;
+            let pair = skinwatch_client::pair(arg(&args, "link")?, arg(&args, "deviceName")?);
+            session::open(&app, pair).await?;
+            Ok(shell.status())
+        }
+        "connection_login" => {
+            let login = skinwatch_client::login(
+                arg(&args, "server")?,
+                arg(&args, "email")?,
+                arg(&args, "password")?,
+                arg(&args, "deviceName")?,
+            );
+            session::open(&app, login).await?;
             Ok(shell.status())
         }
         "connection_close" => {

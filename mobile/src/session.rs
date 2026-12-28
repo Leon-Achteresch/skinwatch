@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use skinwatch_client::{Client, ClientError, ClientEvent};
+use skinwatch_client::{Client, ClientError, ClientEvent, Connection};
 use tauri::async_runtime::{self, JoinHandle};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
@@ -77,8 +77,11 @@ pub fn restore(app: &AppHandle) {
     }
 }
 
-pub async fn open(app: &AppHandle, link: &str, device_name: &str) -> Result<(), ClientError> {
-    let connection = skinwatch_client::pair(link, device_name).await?;
+pub async fn open(
+    app: &AppHandle,
+    entering: impl Future<Output = Result<Connection, ClientError>>,
+) -> Result<(), ClientError> {
+    let connection = entering.await?;
     let client = Client::new(connection.clone())?;
     if let Err(error) = keychain::store(&connection) {
         let _ = timeout(LOGOUT_LIMIT, client.logout()).await;

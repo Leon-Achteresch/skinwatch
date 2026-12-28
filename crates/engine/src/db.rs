@@ -3,10 +3,13 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use rusqlite::types::Type;
 use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use skinwatch_core::types::{AlertEvent, CatalogItem, Cents, PricePoint, Side, UnixMs};
+use skinwatch_core::types::{
+    AlertEvent, CatalogItem, Cents, Loadout, LoadoutDraft, PricePoint, Side, UnixMs,
+};
 
 use crate::EngineError;
 use crate::schedule::DAY;
@@ -22,7 +25,8 @@ const HISTORY_STEPS: [(i64, Option<i64>); 3] = [
 ];
 pub const THINNED_AT_ONCE: u32 = 2_000;
 
-const MIGRATIONS: [&str; 1] = ["
+const MIGRATIONS: [&str; 2] = [
+    "
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE entries (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -56,7 +60,16 @@ const MIGRATIONS: [&str; 1] = ["
         bid_cents INTEGER,
         PRIMARY KEY (item_id, market_id, at)
     ) WITHOUT ROWID;
-"];
+",
+    "
+    CREATE TABLE loadouts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        budget_cents INTEGER,
+        slots TEXT NOT NULL
+    );
+",
+];
 
 #[derive(Debug, Clone)]
 pub struct Db(Arc<Mutex<Connection>>);
@@ -335,6 +348,58 @@ pub fn unseen(connection: &Connection) -> rusqlite::Result<u32> {
     connection.query_row("SELECT count(*) FROM alerts WHERE seen = 0", [], |row| {
         row.get(0)
     })
+}
+
+pub fn loadouts(connection: &Connection) -> rusqlite::Result<Vec<Loadout>> {
+    connection
+        .prepare("SELECT id, name, budget_cents, slots FROM loadouts ORDER BY id")?
+        .query_map([], |row| {
+            let slots: String = row.get(3)?;
+            Ok(Loadout {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                budget_cents: row.get(2)?,
+                slots: serde_json::from_str(&slots).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(3, Type::Text, Box::new(error))
+                })?,
+                skins: Vec::new(),
+            })
+        })?
+        .collect()
+}
+
+pub fn insert_loadout(
+    connection: &Connection,
+    loadout: &LoadoutDraft,
+    limit: usize,
+) -> rusqlite::Result<Option<i64>> {
+    let inserted = connection.execute(
+        "INSERT INTO loadouts (name, budget_cents, slots)
+         SELECT ?1, ?2, ?3 WHERE (SELECT count(*) FROM loadouts) < ?4",
+        params![
+            loadout.name,
+            loadout.budget_cents,
+            json(&loadout.slots),
+            i64::try_from(limit).unwrap_or(i64::MAX)
+        ],
+    )?;
+    Ok((inserted == 1).then(|| connection.last_insert_rowid()))
+}
+
+pub fn update_loadout(
+    connection: &Connection,
+    id: i64,
+    loadout: &LoadoutDraft,
+) -> rusqlite::Result<bool> {
+    let updated = connection.execute(
+        "UPDATE loadouts SET name = ?2, budget_cents = ?3, slots = ?4 WHERE id = ?1",
+        params![id, loadout.name, loadout.budget_cents, json(&loadout.slots)],
+    )?;
+    Ok(updated == 1)
+}
+
+pub fn remove_loadout(connection: &Connection, id: i64) -> rusqlite::Result<bool> {
+    Ok(connection.execute("DELETE FROM loadouts WHERE id = ?1", [id])? == 1)
 }
 
 pub struct Point {

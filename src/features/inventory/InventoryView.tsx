@@ -1,4 +1,5 @@
 import { Boxes, ClipboardPaste, CloudOff, LayoutGrid, PackageOpen, RefreshCw, Rows3, SearchX } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { type ReactNode, useMemo, useRef, useState } from 'react'
 import type { ViewProps } from '@/App'
 import type { Inventory } from '@/bindings/Inventory'
@@ -6,10 +7,11 @@ import type { MarketStatus } from '@/bindings/MarketStatus'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Segmented, TextInput, Toggle } from '@/components/ui/Controls'
 import { Badge, EmptyState, Skeleton } from '@/components/ui/Display'
+import { AnimatedMoney, Rise, Spin } from '@/components/ui/Motion'
 import { Dialog, DialogHeader, useToast } from '@/components/ui/Overlay'
 import { SteamConnect } from '@/features/settings/SteamConnect'
 import { errorCode, errorMessage } from '@/lib/api'
-import { formatAgo, formatCount, formatMoney } from '@/lib/format'
+import { formatAgo, formatCount } from '@/lib/format'
 import { useAppState, useCommand, useEntries, useInventory } from '@/lib/queries'
 import { InventoryImport } from './InventoryImport'
 import { InventoryItems, type Layout } from './InventoryItems'
@@ -199,15 +201,18 @@ function LoadedInventory({ inventory, markets, problem, reloading, onReload, onI
           </EmptyState>
         )}
       </div>
-      {summary.pieces > 0 && (
-        <SelectionBar
-          summary={summary}
-          busy={addToSell.isPending}
-          error={sellError}
-          onSell={sell}
-          onClear={() => setSelection(new Map())}
-        />
-      )}
+      <AnimatePresence>
+        {summary.pieces > 0 && (
+          <SelectionBar
+            summary={summary}
+            selected={items.filter((owned) => selection.has(owned.assetId))}
+            busy={addToSell.isPending}
+            error={sellError}
+            onSell={sell}
+            onClear={() => setSelection(new Map())}
+          />
+        )}
+      </AnimatePresence>
     </div>
   )
 }
@@ -229,12 +234,12 @@ function InventoryHeader({ inventory, layout, onLayout, reloading, onReload, onI
     fetchedAt !== null && `Stand ${formatAgo(fetchedAt)}`,
   ].filter(Boolean)
   return (
-    <div className="flex flex-wrap items-end gap-x-3 px-5 pt-5 pb-4 max-desk:items-center max-md:gap-x-1 max-md:px-4 max-md:pt-4 max-md:pb-3">
+    <Rise className="flex flex-wrap items-end gap-x-3 px-5 pt-5 pb-4 max-desk:items-center max-md:gap-x-1 max-md:px-4 max-md:pt-4 max-md:pb-3">
       <div className="min-w-0 flex-1 max-desk:mb-3 max-desk:basis-full">
         <p className="label-mono">Bestmöglicher Erlös</p>
         <p className="mt-1 flex items-center gap-2.5">
           <span className="money text-3xl leading-9 font-semibold tracking-tight">
-            {items.some((owned) => owned.bestSellCents !== null) ? formatMoney(totalBestCents) : 'unbekannt'}
+            {items.some((owned) => owned.bestSellCents !== null) ? <AnimatedMoney cents={totalBestCents} /> : 'unbekannt'}
           </span>
           {hiddenCount > 0 && <Badge tone="warn">unvollständig</Badge>}
         </p>
@@ -253,11 +258,13 @@ function InventoryHeader({ inventory, layout, onLayout, reloading, onReload, onI
         <ClipboardPaste />
       </IconButton>
       <Button onClick={onReload} disabled={reloading} aria-busy={reloading}>
-        <RefreshCw className={reloading ? 'size-3.5 animate-spin' : 'size-3.5'} aria-hidden />
+        <Spin active={reloading}>
+          <RefreshCw className="size-3.5" />
+        </Spin>
         Neu laden
       </Button>
       {hiddenCount > 0 && <p className="text-dim money w-full">{hiddenText(hiddenCount)}</p>}
-    </div>
+    </Rise>
   )
 }
 

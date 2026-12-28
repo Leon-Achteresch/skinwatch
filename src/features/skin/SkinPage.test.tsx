@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Offer } from '@/bindings/Offer'
@@ -7,13 +7,12 @@ import { ToastProvider } from '@/components/ui/Overlay'
 import { type Backend, type Commands, setBackend } from '@/lib/api'
 import { createMockBackend } from '@/lib/mock'
 import { createQueryClient } from '@/lib/queries'
-import { ItemDrawer } from './ItemDrawer'
-import { marketsByRelevance, rankOffers } from './ranking'
-import { rarityName } from './rarity'
-import { dailySeries, priceTicks, startOfDay } from './series'
+import { SkinPage } from './SkinPage'
 
 const REDLINE = 'AK-47 | Redline (Field-Tested)'
+const KARAMBIT = '★ Karambit | Doppler Phase 2 (Factory New)'
 const CASE = 'Kilowatt Case'
+const VIEWER_URL = 'https://skinport.com/3d?link=steam%3A%2F%2Frun%2F730%2F%2F%2Bcsgo_econ_action_preview%252000180720D30228'
 const plainItem = { name: CASE, imageUrl: null, category: null, rarityColor: null }
 
 const offer = (marketId: string, totalCents: number, more: Partial<Offer> = {}): Offer => ({
@@ -33,7 +32,7 @@ const offer = (marketId: string, totalCents: number, more: Partial<Offer> = {}):
 
 type Overrides = { [K in keyof Commands]?: (args: Commands[K]['args']) => Commands[K]['result'] }
 
-function show(name: string, overrides: Overrides = {}) {
+function show(name: string, overrides: Overrides = {}, onClose = () => undefined) {
   const mock = createMockBackend()
   const calls = vi.fn()
   const backend: Backend = {
@@ -48,7 +47,7 @@ function show(name: string, overrides: Overrides = {}) {
   render(
     <QueryClientProvider client={createQueryClient()}>
       <ToastProvider>
-        <ItemDrawer name={name} onClose={() => undefined} />
+        <SkinPage name={name} onClose={onClose} />
       </ToastProvider>
     </QueryClientProvider>,
   )
@@ -61,81 +60,10 @@ beforeEach(() => {
   }
 })
 
-describe('rankOffers', () => {
-  it('ranks by the amount after fees for each side', () => {
-    const offers = [offer('a', 100), offer('b', 300), offer('c', 200)]
-    expect(rankOffers(offers, 'sell').best?.marketId).toBe('b')
-    expect(rankOffers(offers, 'buy').best?.marketId).toBe('a')
-    expect(rankOffers(offers, 'buy').spreadCents).toBe(200)
-  })
-
-  it('keeps risky offers out of the best place and out of the spread', () => {
-    const offers = [offer('trap', 9_000, { warnings: ['noPayoutToGermany'] }), offer('a', 300), offer('b', 200)]
-    const sell = rankOffers(offers, 'sell')
-    expect(sell.best?.marketId).toBe('a')
-    expect(sell.spreadCents).toBe(100)
-    expect(sell.risky.map(({ marketId }) => marketId)).toEqual(['trap'])
-    expect(rankOffers(offers, 'buy').risky).toEqual([])
-  })
-
-  it('does not compare a price that belongs to another phase', () => {
-    const offers = [offer('phase', 100, { warnings: ['anyPhase'] }), offer('a', 300, { warnings: ['askingPriceOnly', 'rarelySold'] })]
-    expect(rankOffers(offers, 'buy').best?.marketId).toBe('a')
-    expect(rankOffers(offers, 'sell').spreadCents).toBe(0)
-  })
-
-  it('names no best offer when every offer is risky', () => {
-    const { best, others, risky } = rankOffers([offer('a', 1, { warnings: ['stale'] }), offer('b', 2, { warnings: ['stale'] })], 'sell')
-    expect([best, others.length, risky.map(({ marketId }) => marketId)]).toEqual([undefined, 0, ['b', 'a']])
-  })
-
-  it('mixes both sides into one market order without duplicates', () => {
-    expect(marketsByRelevance({ sell: [offer('a', 3), offer('b', 2)], buy: [offer('c', 1), offer('a', 2)] })).toEqual(['a', 'c', 'b'])
-  })
-})
-
-describe('dailySeries', () => {
-  const today = startOfDay(Date.now())
-  const point = (marketId: string, at: number, askCents: number | null) => ({ marketId, at, askCents, bidCents: null })
-
-  it('keeps the last price of a day, skips unknown prices and old points', () => {
-    const { days, series } = dailySeries(
-      [point('a', today + 2, 20), point('a', today + 1, 10), point('a', today + 3, null), point('a', today - 5, 99)],
-      ['a'],
-      today,
-    )
-    expect(days).toEqual([today])
-    expect([...series[0]!.byDay]).toEqual([[today, 20]])
-  })
-
-  it('shows at most four markets in order of relevance', () => {
-    const points = ['a', 'b', 'c', 'd', 'e'].map((id) => point(id, today, 1))
-    expect(dailySeries(points, ['e', 'x', 'b'], today).series.map(({ marketId }) => marketId)).toEqual(['e', 'b', 'a', 'c'])
-  })
-
-  it('finds round ticks that enclose the data, also for flat and tiny prices', () => {
-    expect(priceTicks(2425, 2790)).toEqual([2400, 2500, 2600, 2700, 2800])
-    for (const [min, max] of [[3, 3], [2380, 2380], [31, 34], [140_000, 160_500]] as const) {
-      const ticks = priceTicks(min, max)
-      expect(ticks.length).toBeGreaterThan(1)
-      expect(ticks.length).toBeLessThan(7)
-      expect(ticks[0]).toBeLessThanOrEqual(min)
-      expect(ticks.at(-1)).toBeGreaterThanOrEqual(max)
-    }
-  })
-})
-
-it('names a rarity only when it is certain', () => {
-  expect(rarityName({ name: REDLINE, rarityColor: '#D32CE6' })).toBe('Classified')
-  expect(rarityName({ name: '★ Sport Gloves | Vice (Field-Tested)', rarityColor: '#eb4b4b' })).toBe('Extraordinary')
-  expect(rarityName({ name: 'Sticker | Crown (Foil)', rarityColor: '#d32ce6' })).toBe('Exotic')
-  expect(rarityName({ name: 'Sir Bloody Darryl | The Professionals', rarityColor: '#eb4b4b' })).toBeNull()
-})
-
-describe('ItemDrawer', () => {
+describe('SkinPage', () => {
   it('recommends nothing when no offer can be trusted', async () => {
     const risky = [offer('Steam', 169_016, { warnings: ['noPayoutToGermany', 'anyPhase'] }), offer('DMarket', 154_156, { warnings: ['anyPhase'] })]
-    show(REDLINE, { compare_item: () => ({ item: { ...plainItem, name: REDLINE }, sell: risky, sellNow: risky, buy: risky, links: [], bestSell: null, bestBuy: null }) })
+    show(KARAMBIT, { compare_item: () => ({ item: { ...plainItem, name: KARAMBIT }, sell: risky, sellNow: risky, buy: risky, links: [], bestSell: null, bestBuy: null }) })
     expect(await screen.findByText('Gerade kein verlässliches Angebot')).toBeInTheDocument()
     expect(screen.queryByText('Hier bekommst du am meisten')).not.toBeInTheDocument()
     expect(within(screen.getByRole('list', { name: 'Angebote mit Vorsicht' })).getAllByRole('listitem')).toHaveLength(2)
@@ -154,7 +82,7 @@ describe('ItemDrawer', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Hier bekommst du am meisten.*Market\.CSGO/ }))
     expect(calls).toHaveBeenCalledWith('open_item', { name: REDLINE })
     expect(calls).toHaveBeenCalledWith('open_url', { url: 'https://marketcsgo.example/item' })
-    await userEvent.click(screen.getByRole('radio', { name: 'Kaufen' }))
+    await userEvent.click(screen.getByRole('radio', { name: /^Kaufen/ }))
     expect(screen.getByRole('button', { name: /Hier zahlst du am wenigsten.*BUFF163/ })).toBeVisible()
   })
 
@@ -169,12 +97,13 @@ describe('ItemDrawer', () => {
     show(REDLINE)
     await userEvent.click(await screen.findByRole('radio', { name: 'Sofort verkaufen' }))
     expect(await screen.findByRole('button', { name: /Hier bekommst du sofort am meisten.*Market\.CSGO.*Kaufangebote/ })).toBeVisible()
-    await userEvent.click(screen.getByRole('radio', { name: 'Kaufen' }))
+    await userEvent.click(screen.getByRole('radio', { name: /^Kaufen/ }))
     expect(screen.queryByRole('radio', { name: 'Sofort verkaufen' })).toBeNull()
   })
 
   it('says when no buy orders are known and leads back', async () => {
     show(CASE, { compare_item: () => ({ item: plainItem, sell: [offer('a', 10)], sellNow: [], buy: [], links: [], bestSell: null, bestBuy: null }) })
+    await userEvent.click(await screen.findByRole('radio', { name: /^Verkaufen/ }))
     await userEvent.click(await screen.findByRole('radio', { name: 'Sofort verkaufen' }))
     expect(await screen.findByText('Keine Kaufangebote bekannt')).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'Preise mit Warten zeigen' }))
@@ -184,13 +113,16 @@ describe('ItemDrawer', () => {
   it('shows the lowest ask next to the realistic price only when they really differ', async () => {
     const sell = [offer('far', 2100, { priceCents: 2310, askCents: 2547 }), offer('near', 2000, { priceCents: 2310, askCents: 2311 })]
     show(CASE, { compare_item: () => ({ item: plainItem, sell, sellNow: [], buy: [], links: [], bestSell: null, bestBuy: null }) })
+    await userEvent.click(await screen.findByRole('radio', { name: /^Verkaufen/ }))
     expect(await screen.findByRole('button', { name: /far.*Günstigstes Angebot 25,47\s€, realistisch 23,10\s€/ })).toBeVisible()
     expect(screen.getByRole('button', { name: /near.*Verkaufspreis 23,10\s€/ })).not.toHaveTextContent('realistisch')
   })
 
   it('adds an item, then offers removal and undo with the old target', async () => {
     const calls = show(REDLINE)
-    await userEvent.click(await screen.findByRole('button', { name: 'Ich will das kaufen' }))
+    await screen.findByText('Du verkaufst das')
+    await userEvent.click(screen.getByRole('radio', { name: /^Kaufen/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Ich will das kaufen' }))
     expect(calls).toHaveBeenCalledWith('add_entry', { entry: { side: 'buy', name: REDLINE, quantity: 1, targetCents: null } })
     await userEvent.click(await screen.findByRole('button', { name: 'Nicht mehr kaufen' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Rückgängig' }))
@@ -202,11 +134,12 @@ describe('ItemDrawer', () => {
       compare_item: () => ({ item: plainItem, sell: [offer('a', 10, { count: null })], sellNow: [], buy: [], links: [], bestSell: null, bestBuy: null }),
       item_history: () => ({ points: [], sales: [{ days: 7, medianCents: null, minCents: null, maxCents: null, volume: 0 }] }),
     })
+    await userEvent.click(await screen.findByRole('radio', { name: /^Verkaufen/ }))
     expect(await screen.findByText(/Anzahl unbekannt/)).toBeVisible()
     expect(screen.getByText('Nur eine Seite hat gerade einen verlässlichen Preis')).toBeVisible()
     expect(await screen.findByText('Verlauf wird ab heute aufgezeichnet')).toBeVisible()
     expect(screen.getByText('Keine Verkäufe')).toBeVisible()
-    await userEvent.click(screen.getByRole('radio', { name: 'Kaufen' }))
+    await userEvent.click(screen.getByRole('radio', { name: /^Kaufen/ }))
     expect(screen.getByText('Kein Kaufpreis bekannt')).toBeVisible()
   })
 
@@ -238,7 +171,7 @@ describe('ItemDrawer', () => {
     expect(await screen.findByRole('button', { name: /Hier bekommst du am meisten/ })).toBeVisible()
   })
 
-  it('shows a failed page opening inside the drawer', async () => {
+  it('shows a failed page opening on the page', async () => {
     show(REDLINE, {
       open_url: () => {
         throw { code: 'x', message: 'Browser nicht gefunden' }
@@ -246,5 +179,97 @@ describe('ItemDrawer', () => {
     })
     await userEvent.click(await screen.findByRole('button', { name: /Hier bekommst du am meisten/ }))
     expect(await screen.findByText('Browser nicht gefunden')).toBeVisible()
+  })
+
+  it('shows what the skin costs and brings, from the lowest to the highest page', async () => {
+    show(REDLINE)
+    expect(await screen.findByRole('radio', { name: /^Kaufen.*von\s*21,42\s€\s*bis\s*25,70\s€.*BUFF163/ })).toBeVisible()
+    expect(screen.getByRole('radio', { name: /^Verkaufen.*von\s*20,83\s€\s*bis\s*23,19\s€.*Market\.CSGO/ })).toBeVisible()
+  })
+
+  it('loads picture and prices of the chosen wear and edition', async () => {
+    const calls = show(REDLINE)
+    await userEvent.click(await screen.findByRole('radio', { name: /^Minimal Wear, ab/ }))
+    await waitFor(() => expect(calls).toHaveBeenCalledWith('compare_item', { name: 'AK-47 | Redline (Minimal Wear)', quantity: 1 }))
+    expect(screen.getByRole('radio', { name: /^Factory New/ })).toBeDisabled()
+    expect(screen.getByText(/^Minimal Wear: Float 0,10 bis 0,15$/)).toBeVisible()
+    await userEvent.click(screen.getByRole('radio', { name: 'StatTrak™' }))
+    await waitFor(() => expect(calls).toHaveBeenCalledWith('open_item', { name: expect.stringMatching(/^StatTrak™ AK-47 \| Redline/) }))
+  })
+
+  it('changes the phase and says that it decides the price', async () => {
+    const calls = show(KARAMBIT)
+    await userEvent.click(await screen.findByRole('radio', { name: 'Phase 4' }))
+    await waitFor(() => expect(calls).toHaveBeenCalledWith('compare_item', { name: '★ Karambit | Doppler Phase 4 (Factory New)', quantity: 1 }))
+    expect(screen.getByRole('heading', { name: 'Doppler' })).toBeVisible()
+    expect(screen.getByText('Zählt für den Preis')).toBeVisible()
+  })
+
+  it('opens the large picture, zooms and walks through the wears', async () => {
+    show(REDLINE)
+    await userEvent.click(await screen.findByRole('button', { name: 'Bild groß ansehen' }))
+    const viewer = await screen.findByRole('dialog', { name: `Bild von ${REDLINE}` })
+    const field = await within(viewer).findByRole('radio', { name: 'Field-Tested' })
+    expect(field).toBeChecked()
+    field.focus()
+    await userEvent.keyboard('{ArrowRight}')
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Well-Worn' })).toBeChecked())
+    within(viewer).getByRole('button', { name: 'Bild heranholen' }).focus()
+    await userEvent.keyboard(' ')
+    await userEvent.click(within(viewer).getByRole('button', { name: 'Bild verkleinern' }))
+    expect(within(viewer).getByRole('button', { name: 'Bild heranholen' })).toBeVisible()
+  })
+
+  it('leads from the sample picture to the own copy in 3D', async () => {
+    const calls = show(REDLINE)
+    await screen.findAllByRole('button', { name: 'In 3D ansehen' })
+    await userEvent.click(screen.getByRole('button', { name: 'Bild groß ansehen' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Dein Exemplar in 3D' }))
+    expect(calls).toHaveBeenCalledWith('open_url', { url: VIEWER_URL })
+  })
+
+  it('shows float and pattern of the own copy and opens the real view', async () => {
+    const calls = show(REDLINE)
+    expect(await screen.findAllByText(/^Float 0,\d{4}$/)).toHaveLength(2)
+    expect(screen.getByText(/^Field-Tested · Muster \d+$/)).toBeVisible()
+    expect(screen.getByText(/^StatTrak™ · Field-Tested · Muster \d+$/)).toBeVisible()
+    await userEvent.click(screen.getAllByRole('button', { name: 'In 3D ansehen' })[0]!)
+    expect(calls).toHaveBeenCalledWith('open_url', { url: VIEWER_URL })
+  })
+
+  it('names the buy order that pays more than waiting and shows that list first', async () => {
+    const compare = { item: { ...plainItem, name: CASE }, sell: [offer('waits', 100)], sellNow: [offer('pays', 150, { instant: true })], buy: [], links: [], bestSell: null, bestBuy: null }
+    show(CASE, { compare_item: () => compare })
+    const sell = await screen.findByRole('radio', { name: /^Verkaufen.*Am meisten auf pays/ })
+    expect(sell).toHaveTextContent(/1,00.*1,50/)
+    await userEvent.click(sell)
+    expect(await screen.findByRole('radio', { name: 'Sofort verkaufen' })).toBeChecked()
+    expect(screen.getByRole('button', { name: /Hier bekommst du sofort am meisten.*pays/ })).toBeVisible()
+    await userEvent.click(screen.getByRole('radio', { name: 'Warten' }))
+    expect(screen.getByRole('button', { name: /Hier bekommst du am meisten.*waits/ })).toBeVisible()
+  })
+
+  it('gives the focus back when it closes, but only when nothing else took it', async () => {
+    const opener = document.body.appendChild(document.createElement('button'))
+    const other = document.body.appendChild(document.createElement('button'))
+    opener.focus()
+    show(REDLINE)
+    expect(screen.getByRole('heading', { name: 'Redline' })).toHaveFocus()
+    cleanup()
+    expect(opener).toHaveFocus()
+    show(REDLINE)
+    other.focus()
+    cleanup()
+    expect(other).toHaveFocus()
+    opener.remove()
+    other.remove()
+  })
+
+  it('closes with Escape', async () => {
+    const onClose = vi.fn()
+    show(REDLINE, {}, onClose)
+    await screen.findByRole('radio', { name: /^Kaufen/ })
+    await userEvent.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledOnce()
   })
 })

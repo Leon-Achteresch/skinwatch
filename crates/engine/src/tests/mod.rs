@@ -1,7 +1,10 @@
+mod archive;
 mod commands;
 mod faults;
+mod loadouts;
 mod login;
 mod prices;
+mod skins;
 mod soak;
 mod storage;
 mod watching;
@@ -205,6 +208,7 @@ fn config(dir: &Path, markets: &[&Arc<Fake>]) -> EngineConfig {
             .iter()
             .map(|market| (*market).clone() as SharedMarket)
             .collect(),
+        archive: None,
     }
 }
 

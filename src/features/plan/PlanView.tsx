@@ -6,6 +6,7 @@ import type { PlanOptions } from '@/bindings/PlanOptions'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { Button } from '@/components/ui/Button'
 import { Card, EmptyState, Skeleton } from '@/components/ui/Display'
+import { Rise } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
 import { errorCode, errorMessage } from '@/lib/api'
 import { useAppState, useCommand, usePlan } from '@/lib/queries'
@@ -40,7 +41,15 @@ function ErrorState({ title, error, onRetry }: { title: string; error: unknown; 
   )
 }
 
-function PlanContent({ state, entries, onUpdate, onRemove, openItem, openSearch, goTo }: ViewProps & {
+function PlanContent({
+  state,
+  entries,
+  onUpdate,
+  onRemove,
+  openItem,
+  openSearch,
+  goTo,
+}: ViewProps & {
   state: AppState
   entries: WatchEntry[]
   onUpdate: (change: EntryChange) => void
@@ -54,9 +63,12 @@ function PlanContent({ state, entries, onUpdate, onRemove, openItem, openSearch,
   const stepsHeading = useRef<HTMLHeadingElement>(null)
 
   const setOptions = (planOptions: PlanOptions) =>
-    save.mutate({ settings: { ...settings, planOptions } }, {
-      onError: (error) => toast({ tone: 'error', text: `Nicht gespeichert: ${errorMessage(error)}` }),
-    })
+    save.mutate(
+      { settings: { ...settings, planOptions } },
+      {
+        onError: (error) => toast({ tone: 'error', text: `Nicht gespeichert: ${errorMessage(error)}` }),
+      },
+    )
   const showSteps = () => {
     stepsHeading.current?.focus({ preventScroll: true })
     stepsHeading.current?.scrollIntoView({ behavior: 'smooth' })
@@ -74,27 +86,39 @@ function PlanContent({ state, entries, onUpdate, onRemove, openItem, openSearch,
 
   return (
     <div className={PAGE}>
-      {plan.data ? (
-        <ResultCard
-          plan={plan.data}
-          busy={plan.isFetching}
-          failed={plan.isError && errorCode(plan.error) !== 'offline'}
-          onRetry={() => void plan.refetch()}
-          onShowSteps={showSteps}
-        />
-      ) : plan.isError ? (
-        <Card>
-          <ErrorState title="Plan ließ sich nicht berechnen" error={plan.error} onRetry={() => void plan.refetch()} />
-        </Card>
-      ) : (
-        <ResultSkeleton />
-      )}
-      <PlanOptionsBar options={options} onChange={setOptions} />
+      <Rise>
+        {plan.data ? (
+          <ResultCard
+            plan={plan.data}
+            busy={plan.isFetching}
+            failed={plan.isError && errorCode(plan.error) !== 'offline'}
+            onRetry={() => void plan.refetch()}
+            onShowSteps={showSteps}
+          />
+        ) : plan.isError ? (
+          <Card>
+            <ErrorState title="Plan ließ sich nicht berechnen" error={plan.error} onRetry={() => void plan.refetch()} />
+          </Card>
+        ) : (
+          <ResultSkeleton />
+        )}
+      </Rise>
+      <Rise index={2}>
+        <PlanOptionsBar options={options} onChange={setOptions} />
+      </Rise>
       <div className="grid gap-3 desk:grid-cols-2">
-        <EntryColumn side="sell" entries={entries.filter((entry) => entry.side === 'sell')} {...column} />
-        <EntryColumn side="buy" entries={entries.filter((entry) => entry.side === 'buy')} {...column} />
+        <Rise index={4} className="grid min-w-0">
+          <EntryColumn side="sell" entries={entries.filter((entry) => entry.side === 'sell')} {...column} />
+        </Rise>
+        <Rise index={6} className="grid min-w-0">
+          <EntryColumn side="buy" entries={entries.filter((entry) => entry.side === 'buy')} {...column} />
+        </Rise>
       </div>
-      {!!plan.data?.steps.length && <StepList plan={plan.data} headingRef={stepsHeading} />}
+      {!!plan.data?.steps.length && (
+        <Rise index={8}>
+          <StepList plan={plan.data} headingRef={stepsHeading} />
+        </Rise>
+      )}
     </div>
   )
 }

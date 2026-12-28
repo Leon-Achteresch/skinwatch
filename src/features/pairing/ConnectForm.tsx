@@ -1,15 +1,14 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { TextInput } from '@/components/ui/Controls'
 import { errorCode, errorMessage } from '@/lib/api'
-import { setConnection, usePlatform } from '@/lib/platform'
+import { usePlatform } from '@/lib/platform'
 import { useCommand } from '@/lib/queries'
 import { PairingError } from './PairingPage'
 import { guessDeviceName, serverOf } from './pairingCode'
+import { useEntered } from './useEntered'
 
-export function ConnectForm({ initialLink, onConnected }: { initialLink: string; onConnected: () => void }) {
-  const client = useQueryClient()
+export function ConnectForm({ initialLink, onConnected }: { initialLink: string; onConnected?: () => void }) {
   const { desktop } = usePlatform()
   const [typed, setTyped] = useState(initialLink)
   const [name, setName] = useState(guessDeviceName)
@@ -18,6 +17,7 @@ export function ConnectForm({ initialLink, onConnected }: { initialLink: string;
   const nameId = useId()
   const errorId = useId()
   const connect = useCommand('connection_open')
+  const onSuccess = useEntered(onConnected)
   const link = typed.trim()
   const deviceName = name.trim()
   const server = serverOf(link)
@@ -30,14 +30,7 @@ export function ConnectForm({ initialLink, onConnected }: { initialLink: string;
       onSubmit={(event) => {
         event.preventDefault()
         if (!link || !deviceName) return
-        connect.mutate({ link, deviceName }, {
-          onSuccess: (status) => {
-            if (desktop) return
-            void client.resetQueries()
-            setConnection({ ...status, online: true })
-            onConnected()
-          },
-        })
+        connect.mutate({ link, deviceName }, { onSuccess })
       }}
     >
       {connect.isError && (

@@ -2,7 +2,7 @@ import Foundation
 
 @main
 struct Tests {
-    static func main() throws {
+    static func main() async throws {
         func expect<T: Equatable>(_ actual: T, _ expected: T, line: Int = #line) {
             guard actual != expected else { return }
             print("Tests.swift:\(line): \(actual) is not \(expected)")
@@ -27,6 +27,34 @@ struct Tests {
         expect(snapshot.netCents, nil)
         expect(snapshot.buy[0].targetReached, true)
         expect(try Snapshot.decode(Data(json.replacing("\"version\":1", with: "\"version\":2").utf8)) == nil, true)
+
+        expect([snapshot.buy[0].imageUrl, snapshot.buy[0].marketId], [nil, nil])
+
+        let steam = "https://community.akamai.steamstatic.com/economy/image/a-b_1"
+        let github = "https://raw.githubusercontent.com/ByMykel/x/a.png"
+        expect(thumbnailURL(steam)?.absoluteString, steam + "/128fx128f")
+        expect(thumbnailURL(steam + "/360fx360f")?.absoluteString, steam + "/360fx360f")
+        expect(thumbnailURL("https://cdn.steamstatic.com/apps/a.png")?.absoluteString, "https://cdn.steamstatic.com/apps/a.png")
+        expect(thumbnailURL(github)?.absoluteString, github)
+        for blocked in [
+            nil, "", "a.png", "file:///a.png", "http://cdn.steamstatic.com/a.png", "https://example.com/a.png",
+            "https://evilsteamstatic.com/a.png", "https://cdn.steamstatic.com.example.com/a.png",
+            "https://a.raw.githubusercontent.com/a.png", "https://cdn.steamstatic.com@example.com/a.png",
+        ] {
+            expect(thumbnailURL(blocked), nil)
+        }
+
+        let row = #""market":"B","marketId":"steam","imageUrl":"\#(steam)""#
+        let pictured = try Snapshot.decode(Data(json.replacing(#""market":"B""#, with: row).utf8))!
+        expect(pictured.buy[0].marketId, "steam")
+        let cache = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        let url = thumbnailURL(steam)!
+        try Data(contentsOf: URL(filePath: "../src/assets/markets/steam.png")).write(to: cache.appending(path: cacheName(url)))
+        try Data().write(to: cache.appending(path: "old"))
+        expect(await loadThumbnails(for: pictured, cache: cache).mapValues(\.width), [url: 64])
+        expect(try FileManager.default.contentsOfDirectory(atPath: cache.path()), [cacheName(url)])
 
         let start = snapshot.updated
         expect(age(of: start, at: start + 3599), nil)

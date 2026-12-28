@@ -9,6 +9,7 @@ fail() {
 [[ $# -ge 1 && $# -le 2 && $1 != -* ]] || fail "Aufruf: deploy/deploy.sh benutzer@server [domain]"
 target=$1
 domain=${2:-}
+command -v bun >/dev/null || fail "Installiere zuerst Bun: https://bun.sh"
 [[ $domain =~ ^[A-Za-z0-9.-]*$ ]] || fail "Gib die Domain ohne https:// an, zum Beispiel skins.example.org."
 cd "$(dirname "$0")/.."
 
@@ -32,14 +33,22 @@ compose="docker compose -f /opt/skinwatch/compose.yaml"
 host=$(on_server bash -s -- "$domain" <deploy/prepare.sh)
 [[ $host =~ ^[A-Za-z0-9.-]+$ ]] || fail "Die Adresse des Servers ist nicht lesbar."
 
-echo "2/4 Baue Skinwatch auf dem Server. Das dauert beim ersten Mal 5 bis 20 Minuten …"
+echo "2/4 Baue Skinwatch. Das dauert beim ersten Mal 5 bis 20 Minuten …"
+bun install --frozen-lockfile --silent
+bun run vite build --logLevel error
 COPYFILE_DISABLE=1 tar -cz --no-xattrs --exclude .DS_Store -f - Cargo.toml Cargo.lock crates \
-  package.json bun.lock index.html tsconfig.json vite.config.ts public src deploy/Dockerfile deploy/backup.sh |
+  dist deploy/Dockerfile deploy/backup.sh |
   on_server docker build --quiet --pull -t skinwatch -f deploy/Dockerfile - >/dev/null
 
 echo "3/4 Starte Skinwatch …"
 on_server tee /opt/skinwatch/compose.yaml <deploy/compose.yaml >/dev/null
-echo "SKINWATCH_HOST=$host" | on_server tee /opt/skinwatch/.env >/dev/null
+on_server bash -s -- "$host" <<'EOF'
+set -euo pipefail
+umask 077
+cd /opt/skinwatch
+{ echo "SKINWATCH_HOST=$1"; [[ ! -f .env ]] || sed '/^SKINWATCH_HOST=/d' .env; } >.env.neu
+mv .env.neu .env
+EOF
 on_server $compose pull --quiet caddy
 on_server $compose up -d --force-recreate --remove-orphans ||
   fail "Der Start hat nicht geklappt, die Meldung steht darüber. Oft belegt ein anderes Programm Port 80 oder 443."

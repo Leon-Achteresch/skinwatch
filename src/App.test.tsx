@@ -95,7 +95,7 @@ test('starts without a connection, offers the way to the server settings and rec
   const { mock } = renderWithBackend(<App />, { get_state: () => (reachable ? mock.call('get_state') : offline()) })
   expect(await screen.findByRole('alert')).toHaveTextContent('Keine Verbindung zu skinwatch.example.de')
   await userEvent.click(screen.getByRole('button', { name: 'Server ändern' }))
-  expect(await screen.findByRole('button', { name: 'Verbindung trennen' })).toBeEnabled()
+  expect(await screen.findByRole('button', { name: 'Abmelden' })).toBeEnabled()
 
   await userEvent.click(screen.getAllByRole('button', { name: 'Tauschplan' })[0]!)
   reachable = true
@@ -103,7 +103,17 @@ test('starts without a connection, offers the way to the server settings and rec
   expect(await screen.findByText('Du zahlst noch')).toBeInTheDocument()
 })
 
-test('closes the item sheet with a swipe down on a phone', async () => {
+test('opens a skin as its own page, names the way back and returns to the row', async () => {
+  renderWithBackend(<App />)
+  const row = (await screen.findAllByRole('button', { name: /^Details zu/ }))[0]!
+  await userEvent.click(row)
+  expect(await screen.findByRole('region', { name: /^Skin Desert Eagle/ })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Zurück zu Tauschplan' }))
+  await waitFor(() => expect(screen.queryByRole('region', { name: /^Skin/ })).not.toBeInTheDocument())
+  expect(row).toHaveFocus()
+})
+
+test('closes a sheet with a swipe down on a phone', async () => {
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query.includes('max-width'),
     addEventListener: () => undefined,
@@ -111,7 +121,8 @@ test('closes the item sheet with a swipe down on a phone', async () => {
   }))
   renderWithBackend(<App />)
   await userEvent.click((await screen.findAllByRole('button', { name: /^Details zu/ }))[0]!)
-  const sheet = screen.getByRole('dialog', { name: /^Preisvergleich/ })
+  await userEvent.click(await screen.findByRole('button', { name: 'Bild groß ansehen' }))
+  const sheet = await screen.findByRole('dialog', { name: /^Bild von/ })
   const swipe = (distance: number) => {
     fireEvent.touchStart(sheet, { touches: [{ clientY: 20 }] })
     fireEvent.touchMove(sheet, { changedTouches: [{ clientY: 20 + distance }] })
@@ -121,7 +132,7 @@ test('closes the item sheet with a swipe down on a phone', async () => {
   expect(sheet).toBeInTheDocument()
   expect(sheet.style.translate).toBe('')
   swipe(200)
-  expect(sheet).not.toBeInTheDocument()
+  await waitFor(() => expect(sheet).not.toBeInTheDocument())
   vi.unstubAllGlobals()
 })
 

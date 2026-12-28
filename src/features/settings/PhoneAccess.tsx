@@ -1,8 +1,10 @@
 import { Check, Copy, Trash2 } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Toggle } from '@/components/ui/Controls'
 import { Badge, Skeleton } from '@/components/ui/Display'
+import { ErrorText, ListRow, Reveal } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
 import { formatAgo } from '@/lib/format'
@@ -42,12 +44,15 @@ export function PhoneAccess() {
   }
   const change = (next: boolean) => {
     pair.reset()
-    setEnabled.mutate({ enabled: next }, {
-      onSuccess: (status) => {
-        if (status.enabled && status.url && !status.devices.length) showCode()
+    setEnabled.mutate(
+      { enabled: next },
+      {
+        onSuccess: (status) => {
+          if (status.enabled && status.url && !status.devices.length) showCode()
+        },
+        onError: (error) => toast({ tone: 'error', text: `Nicht gespeichert: ${errorMessage(error)}` }),
       },
-      onError: (error) => toast({ tone: 'error', text: `Nicht gespeichert: ${errorMessage(error)}` }),
-    })
+    )
   }
 
   const addLabel = local
@@ -67,17 +72,17 @@ export function PhoneAccess() {
       )}
       {devices.length > 0 && (
         <ul aria-label="Verbundene Geräte" className="divide-line divide-y">
-          {devices.map((device) => (
-            <DeviceRow key={device.id} device={device} />
-          ))}
+          <AnimatePresence initial={false}>
+            {devices.map((device) => (
+              <DeviceRow key={device.id} device={device} />
+            ))}
+          </AnimatePresence>
         </ul>
       )}
-      {enabled && !setEnabled.isPending && (
+      <Reveal show={enabled && !setEnabled.isPending}>
         <div className="p-4">
           {local && !url ? (
-            <p role="alert" className="text-warn">
-              Kein WLAN gefunden. Verbinde diesen Computer mit deinem WLAN.
-            </p>
+            <ErrorText className="text-warn">Kein WLAN gefunden. Verbinde diesen Computer mit deinem WLAN.</ErrorText>
           ) : pair.data && !added ? (
             <PairingCode pairing={pair.data} busy={pair.isPending} onRenew={showCode} />
           ) : (
@@ -96,7 +101,7 @@ export function PhoneAccess() {
             </div>
           )}
         </div>
-      )}
+      </Reveal>
       {local && (
         <p className="text-soft px-4 py-3 text-xs">
           Geht nur in deinem eigenen WLAN und wenn dieser Computer an ist. Die Verbindung im Heimnetz ist nicht verschlüsselt.
@@ -132,7 +137,10 @@ function PairingCode({ pairing, busy, onRenew }: { pairing: PhonePairing; busy: 
   }
   return (
     <div className="flex items-center gap-5 max-md:flex-col max-md:items-stretch">
-      <img
+      <motion.img
+        key={pairing.url}
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
         src={`data:image/svg+xml,${encodeURIComponent(pairing.qrSvg)}`}
         alt="QR-Code zum Verbinden"
         className="size-44 shrink-0 rounded-2xl bg-white p-2.5 max-md:mx-auto"
@@ -163,41 +171,48 @@ function DeviceRow({ device }: { device: PhoneDevice }) {
   const toast = useToast()
   const [confirming, setConfirming] = useState(false)
   return (
-    <li className="flex min-h-14 items-center gap-3 py-2 pr-3 pl-4 max-md:flex-wrap">
-      <div className="min-w-0 flex-1 max-md:basis-40">
-        <p className="flex items-center gap-2">
-          <span className="truncate font-medium" title={device.name}>
-            {device.name}
-          </span>
-          {device.current && <Badge>Dieses Gerät</Badge>}
-        </p>
-        <p className="text-dim text-xs">{confirming ? 'Verliert sofort den Zugriff.' : `Zuletzt aktiv: ${formatAgo(device.lastSeenAt)}`}</p>
-      </div>
-      {confirming ? (
-        <div className="flex gap-2">
-          <Button autoFocus variant="ghost" onClick={() => setConfirming(false)}>
-            Abbrechen
-          </Button>
-          <Button
-            variant="danger"
-            busy={revoke.isPending}
-            onClick={() =>
-              revoke.mutate({ id: device.id }, {
-                onSuccess: () => toast({ tone: 'info', text: `${device.name} ist getrennt` }),
-                onError: (error) => toast({ tone: 'error', text: `Nicht getrennt: ${errorMessage(error)}` }),
-              })
-            }
-          >
-            Entfernen
-          </Button>
+    <ListRow>
+      <div className="flex min-h-14 items-center gap-3 py-2 pr-3 pl-4 max-md:flex-wrap">
+        <div className="min-w-0 flex-1 max-md:basis-40">
+          <p className="flex items-center gap-2">
+            <span className="truncate font-medium" title={device.name}>
+              {device.name}
+            </span>
+            {device.current && <Badge>Dieses Gerät</Badge>}
+          </p>
+          <p className="text-dim text-xs">
+            {confirming ? 'Verliert sofort den Zugriff.' : `Zuletzt aktiv: ${formatAgo(device.lastSeenAt)}`}
+          </p>
         </div>
-      ) : (
-        !(native && device.current) && (
-          <IconButton label={`${device.name} entfernen`} onClick={() => setConfirming(true)}>
-            <Trash2 />
-          </IconButton>
-        )
-      )}
-    </li>
+        {confirming ? (
+          <div className="flex gap-2">
+            <Button autoFocus variant="ghost" onClick={() => setConfirming(false)}>
+              Abbrechen
+            </Button>
+            <Button
+              variant="danger"
+              busy={revoke.isPending}
+              onClick={() =>
+                revoke.mutate(
+                  { id: device.id },
+                  {
+                    onSuccess: () => toast({ tone: 'info', text: `${device.name} ist getrennt` }),
+                    onError: (error) => toast({ tone: 'error', text: `Nicht getrennt: ${errorMessage(error)}` }),
+                  },
+                )
+              }
+            >
+              Entfernen
+            </Button>
+          </div>
+        ) : (
+          !(native && device.current) && (
+            <IconButton label={`${device.name} entfernen`} onClick={() => setConfirming(true)}>
+              <Trash2 />
+            </IconButton>
+          )
+        )}
+      </div>
+    </ListRow>
   )
 }

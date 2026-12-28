@@ -86,11 +86,28 @@ pub enum ClientEvent {
 
 pub async fn pair(link: &str, device_name: &str) -> Result<Connection, ClientError> {
     let (server, code) = link::parse(link)?;
-    let request =
-        post(&http()?, &server, "/pair").json(&json!({ "code": code, "deviceName": device_name }));
-    let response = send(request).await?;
+    let body = json!({ "code": code, "deviceName": device_name });
+    enter(server, "/pair", body).await
+}
+
+pub async fn login(
+    server: &str,
+    email: &str,
+    password: &str,
+    device_name: &str,
+) -> Result<Connection, ClientError> {
+    let server = link::parse_server(server)?;
+    let body = json!({ "email": email, "password": password, "deviceName": device_name });
+    enter(server, "/api/login", body).await
+}
+
+async fn enter(server: Url, path: &str, body: Value) -> Result<Connection, ClientError> {
+    let response = send(post(&http()?, &server, path).json(&body)).await?;
     let token = session_token(response.headers());
-    answer(response).await?;
+    answer(response).await.map_err(|error| match &*error.code {
+        "unpaired" => ClientError::unexpected(),
+        _ => error,
+    })?;
     Ok(Connection {
         server,
         token: token.ok_or_else(ClientError::unexpected)?,

@@ -1,8 +1,10 @@
 mod account;
 mod alerts;
 mod api;
+mod archive;
 mod commands;
 mod db;
+mod loadouts;
 mod login;
 mod refresh;
 mod schedule;
@@ -13,10 +15,12 @@ mod urls;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use alerts::PlanCache;
 pub use api::COMMANDS;
+pub use archive::{ARCHIVE_REFUSED, ArchivedPrices, PriceArchive};
 use db::Db;
 use login::Login;
 use schedule::Schedule;
@@ -28,6 +32,7 @@ use skinwatch_markets::{SharedMarket, all_markets};
 use skinwatch_steam::catalog::Catalog;
 use skinwatch_steam::profile::COMMUNITY_URL;
 use state::{MarketState, State};
+pub use state::{Price, Prices};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{Notify, Semaphore, watch};
 
@@ -38,6 +43,7 @@ pub struct EngineConfig {
     pub rates_url: String,
     pub steam_url: String,
     pub markets: Vec<SharedMarket>,
+    pub archive: Option<Arc<dyn PriceArchive>>,
 }
 
 impl EngineConfig {
@@ -47,6 +53,7 @@ impl EngineConfig {
             rates_url: RATES_URL.into(),
             steam_url: COMMUNITY_URL.into(),
             markets: all_markets(),
+            archive: None,
         }
     }
 }
@@ -63,6 +70,7 @@ pub enum EngineEvent {
     PricesUpdated,
     InventoryUpdated,
     EntriesUpdated,
+    LoadoutsUpdated,
     Alert(AlertEvent),
     Widget(WidgetSnapshot),
 }
@@ -112,6 +120,9 @@ pub struct Engine {
     rates_loading: watch::Sender<bool>,
     login: watch::Sender<Login>,
     stopped: watch::Sender<bool>,
+    archive: Option<Arc<dyn PriceArchive>>,
+    archive_lost: AtomicBool,
+    archive_wanted: Notify,
     wake: Notify,
     widget: Notify,
     inventory_wanted: Notify,
@@ -152,9 +163,9 @@ impl Engine {
         refresh::load_all(&db, &mut state)?;
         state.follow_clock(clock());
         let catalog_file = config.data_dir.join("catalog.json");
-        match Catalog::load(&catalog_file) {
-            Ok(catalog) => state.catalog = Arc::new(catalog),
-            Err(_) => state.catalog_schedule = Schedule::default(),
+        state.catalog = Arc::new(Catalog::load(&catalog_file).unwrap_or_default());
+        if !state.catalog.has_details() {
+            state.catalog_schedule = Schedule::default();
         }
         Ok(Arc::new(Self {
             rates_url: config.rates_url,
@@ -175,6 +186,9 @@ impl Engine {
             rates_loading: watch::Sender::new(false),
             login: watch::Sender::default(),
             stopped: watch::Sender::new(false),
+            archive: config.archive,
+            archive_lost: AtomicBool::new(false),
+            archive_wanted: Notify::new(),
             wake: Notify::new(),
             widget: Notify::new(),
             inventory_wanted: Notify::new(),
@@ -192,7 +206,8 @@ impl Engine {
                 self.price_loop(),
                 self.daily_loop(),
                 self.inventory_loop(),
-                self.widget_loop()
+                self.widget_loop(),
+                self.archive_loop()
             );
         };
         let stop = async {

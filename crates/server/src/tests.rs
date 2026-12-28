@@ -19,11 +19,14 @@ use tokio::net::TcpStream;
 use tokio::sync::broadcast;
 use tokio::time::timeout;
 use url::Url;
+use wiremock::matchers::{body_json, header, method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use crate::login::{TRIES_FOR_ALL, TRIES_PER_ADDRESS};
 use crate::routes::{CONTENT_POLICY, RETURN_POLICY, RETURN_STYLE};
 use crate::{
-    Asset, Backend, MAX_CONNECTIONS, MAX_STREAMS_PER_DEVICE, Server, ServerConfig, ServerError,
-    ServerEvent, addresses,
+    Asset, Backend, LoginConfig, MAX_CONNECTIONS, MAX_STREAMS_PER_DEVICE, Server, ServerConfig,
+    ServerError, ServerEvent, addresses,
 };
 
 type Log<T> = Arc<Mutex<Vec<T>>>;
@@ -77,6 +80,15 @@ async fn start(data_dir: &Path, public_url: Option<&str>) -> Setup {
 }
 
 async fn start_at(ip: IpAddr, data_dir: &Path, public_url: Option<&str>) -> Setup {
+    start_with(ip, data_dir, public_url, None).await
+}
+
+async fn start_with(
+    ip: IpAddr,
+    data_dir: &Path,
+    public_url: Option<&str>,
+    login: Option<LoginConfig>,
+) -> Setup {
     let backend = Fake::default();
     let (events, _) = broadcast::channel(4);
     let asked_assets = Log::default();
@@ -98,6 +110,7 @@ async fn start_at(ip: IpAddr, data_dir: &Path, public_url: Option<&str>) -> Setu
                 mime: mime.into(),
             })
         }),
+        login,
     };
     let server = Server::start(config, backend.clone(), events.clone())
         .await
@@ -718,6 +731,7 @@ async fn a_public_address_with_a_path_is_refused() {
             data_dir: dir.path().to_path_buf(),
             public_url: Some(Url::parse(address).unwrap()),
             assets: Arc::new(|_| None),
+            login: None,
         };
         let started = Server::start(config, Fake::default(), broadcast::channel(1).0).await;
         assert!(matches!(started, Err(ServerError::PublicUrl)));
@@ -1071,4 +1085,278 @@ async fn silent_connections_are_closed() {
         .unwrap()
         .unwrap();
     assert!(answer.is_empty());
+}
+
+const OWNER: &str = "Ich@Example.org";
+const PASSWORD: &str = "sehr-geheim";
+
+async fn supabase() -> MockServer {
+    let supabase = MockServer::start().await;
+    let refused = json!({ "code": 400, "error_code": "invalid_credentials", "msg": "Invalid login credentials" });
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(refused))
+        .with_priority(9)
+        .mount(&supabase)
+        .await;
+    for (typed, email) in [
+        ("ich@example.org", "ich@example.org"),
+        ("fremd@example.org", "fremd@example.org"),
+        (OWNER, "fremd@example.org"),
+    ] {
+        let user =
+            json!({ "id": "1", "email": email, "email_confirmed_at": "2026-12-01T00:00:00Z" });
+        Mock::given(method("POST"))
+            .and(path("/auth/v1/token"))
+            .and(query_param("grant_type", "password"))
+            .and(header("apikey", "anon"))
+            .and(body_json(json!({ "email": typed, "password": PASSWORD })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "supabase-token", "refresh_token": "r", "expires_in": 3600, "user": user,
+            })))
+            .mount(&supabase)
+            .await;
+    }
+    supabase
+}
+
+fn accounts(supabase: &str) -> Option<LoginConfig> {
+    Some(LoginConfig {
+        supabase_url: Url::parse(supabase).unwrap(),
+        supabase_key: "anon".into(),
+        owner: OWNER.into(),
+    })
+}
+
+async fn start_with_login(data_dir: &Path, public_url: Option<&str>, supabase: &str) -> Setup {
+    let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    start_with(ip, data_dir, public_url, accounts(supabase)).await
+}
+
+impl Setup {
+    async fn log_in(&self, email: &str, password: &str) -> Response {
+        self.post("/api/login")
+            .json(&json!({ "email": email, "password": password, "deviceName": "Mac" }))
+            .send()
+            .await
+            .unwrap()
+    }
+
+    async fn log_in_from(&self, forwarded: &str, password: &str) -> Response {
+        self.client
+            .post(format!("{}/api/login", self.base))
+            .header(HOST, "skins.example.org")
+            .header(ORIGIN, "https://skins.example.org")
+            .header("x-forwarded-for", forwarded)
+            .json(&json!({ "email": "ich@example.org", "password": password, "deviceName": "Mac" }))
+            .send()
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn the_owner_logs_in_and_gets_the_same_session_as_by_pairing() {
+    let dir = TempDir::new().unwrap();
+    let supabase = supabase().await;
+    let setup = start_with_login(dir.path(), None, &supabase.uri()).await;
+    let answer = setup.log_in(" ich@example.org ", PASSWORD).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let cookie = cookie(&answer);
+    assert!(cookie.ends_with("; Path=/; Max-Age=7776000; HttpOnly; SameSite=Strict"));
+    let session = cookie.split(';').next().unwrap();
+    let device: Value = answer.json().await.unwrap();
+    assert_eq!(device["name"], "Mac");
+    assert!(!device.to_string().contains("token"));
+    assert_eq!(setup.server.devices().len(), 1);
+
+    drop(supabase);
+    let answer = setup.call(session, "echo", json!({ "a": 1 })).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let answer = setup.call(session, "logout", json!({})).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let answer = setup.call(session, "echo", json!({})).await;
+    expect_error(answer, StatusCode::UNAUTHORIZED, "unpaired").await;
+}
+
+#[tokio::test]
+async fn wrong_unknown_and_foreign_accounts_get_the_same_answer() {
+    let dir = TempDir::new().unwrap();
+    let supabase = supabase().await;
+    let setup = start_with_login(dir.path(), None, &supabase.uri()).await;
+    let mut answers = Vec::new();
+    for (email, password) in [
+        ("ich@example.org", "falsch"),
+        ("niemand@example.org", PASSWORD),
+        ("fremd@example.org", PASSWORD),
+        (OWNER, PASSWORD),
+    ] {
+        let answer = setup.log_in(email, password).await;
+        assert!(!answer.headers().contains_key("set-cookie"));
+        answers.push((answer.status(), answer.text().await.unwrap()));
+    }
+    assert_eq!(answers[0].0, StatusCode::FORBIDDEN);
+    assert!(answers[0].1.contains("invalid_login"));
+    assert!(answers.iter().all(|answer| *answer == answers[0]));
+    assert!(setup.server.devices().is_empty());
+}
+
+#[tokio::test]
+async fn an_unconfirmed_account_is_just_a_failed_login() {
+    let dir = TempDir::new().unwrap();
+    let supabase = MockServer::start().await;
+    let unconfirmed =
+        json!({ "code": 400, "error_code": "email_not_confirmed", "msg": "Email not confirmed" });
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(unconfirmed))
+        .mount(&supabase)
+        .await;
+    let setup = start_with_login(dir.path(), None, &supabase.uri()).await;
+    let answer = setup.log_in("ich@example.org", PASSWORD).await;
+    expect_error(answer, StatusCode::FORBIDDEN, "invalid_login").await;
+}
+
+#[tokio::test]
+async fn without_supabase_known_devices_and_pairing_still_work() {
+    let dir = TempDir::new().unwrap();
+    let setup = start_with_login(dir.path(), None, "http://127.0.0.1:9").await;
+    let session = setup.pair().await;
+    for _ in 0..=TRIES_PER_ADDRESS {
+        let answer = setup.log_in("ich@example.org", PASSWORD).await;
+        expect_error(answer, StatusCode::FAILED_DEPENDENCY, "login_unavailable").await;
+    }
+    let answer = setup.call(&session, "echo", json!({})).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    setup.pair().await;
+
+    let supabase = MockServer::start().await;
+    let setup = start_with_login(dir.path(), None, &supabase.uri()).await;
+    for template in [
+        ResponseTemplate::new(200).set_body_string("<html>"),
+        ResponseTemplate::new(200).set_body_json(json!({ "user": { "id": "1" } })),
+        ResponseTemplate::new(401).set_body_json(json!({ "message": "Invalid key" })),
+        ResponseTemplate::new(503),
+    ] {
+        supabase.reset().await;
+        Mock::given(method("POST"))
+            .respond_with(template)
+            .mount(&supabase)
+            .await;
+        let answer = setup.log_in("ich@example.org", PASSWORD).await;
+        expect_error(answer, StatusCode::FAILED_DEPENDENCY, "login_unavailable").await;
+    }
+}
+
+#[tokio::test]
+async fn answers_that_break_supabase_use_up_tries() {
+    let dir = TempDir::new().unwrap();
+    let supabase = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&supabase)
+        .await;
+    let setup = start_with_login(dir.path(), None, &supabase.uri()).await;
+    let answer = setup.log_in("ich\u{0}@example.org", PASSWORD).await;
+    expect_error(answer, StatusCode::FORBIDDEN, "invalid_login").await;
+    for _ in 1..TRIES_PER_ADDRESS {
+        let answer = setup.log_in("ich@example.org", PASSWORD).await;
+        expect_error(answer, StatusCode::FAILED_DEPENDENCY, "login_unavailable").await;
+    }
+    let answer = setup.log_in("ich@example.org", PASSWORD).await;
+    expect_error(answer, StatusCode::TOO_MANY_REQUESTS, "too_many_tries").await;
+    assert_eq!(
+        supabase.received_requests().await.unwrap().len(),
+        TRIES_PER_ADDRESS - 1
+    );
+}
+
+#[tokio::test]
+async fn the_page_learns_whether_a_login_exists() {
+    let dir = TempDir::new().unwrap();
+    let without = start(dir.path(), None).await;
+    let with = start_with_login(dir.path(), None, "http://127.0.0.1:9").await;
+    for (setup, expected) in [(&without, false), (&with, true)] {
+        let answer = setup.get("/api/session").send().await.unwrap();
+        assert_eq!(answer.status(), StatusCode::UNAUTHORIZED);
+        let body: Value = answer.json().await.unwrap();
+        assert_eq!(
+            (&body["code"], &body["login"]),
+            (&json!("unpaired"), &json!(expected))
+        );
+    }
+    let answer = without.log_in("ich@example.org", PASSWORD).await;
+    expect_error(answer, StatusCode::NOT_FOUND, "login_not_set_up").await;
+}
+
+#[tokio::test]
+async fn guessing_passwords_is_stopped_per_address_and_for_all_together() {
+    let dir = TempDir::new().unwrap();
+    let supabase = supabase().await;
+    let public = Some("https://skins.example.org");
+    let setup = start_with_login(dir.path(), public, &supabase.uri()).await;
+    for guess in 0..TRIES_PER_ADDRESS {
+        let forwarded = format!("198.51.100.{guess}, 203.0.113.7");
+        let answer = setup.log_in_from(&forwarded, "falsch").await;
+        expect_error(answer, StatusCode::FORBIDDEN, "invalid_login").await;
+    }
+    let answer = setup.log_in_from("203.0.113.7", PASSWORD).await;
+    expect_error(answer, StatusCode::TOO_MANY_REQUESTS, "too_many_tries").await;
+    let answer = setup.log_in_from("203.0.113.8", PASSWORD).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+
+    for guess in TRIES_PER_ADDRESS..TRIES_FOR_ALL {
+        let from = format!("198.18.{}.{}", guess / 256, guess % 256);
+        let answer = setup.log_in_from(&from, "falsch").await;
+        assert_eq!(answer.status(), StatusCode::FORBIDDEN);
+    }
+    let answer = setup.log_in_from("203.0.113.9", PASSWORD).await;
+    expect_error(answer, StatusCode::TOO_MANY_REQUESTS, "too_many_tries").await;
+    assert_eq!(
+        supabase.received_requests().await.unwrap().len(),
+        TRIES_FOR_ALL + 1
+    );
+}
+
+#[tokio::test]
+async fn without_a_public_address_nobody_can_pretend_another_one() {
+    let dir = TempDir::new().unwrap();
+    let supabase = supabase().await;
+    let setup = start_with_login(dir.path(), None, &supabase.uri()).await;
+    for guess in 0..=TRIES_PER_ADDRESS {
+        let answer = setup
+            .post("/api/login")
+            .header("x-forwarded-for", format!("203.0.113.{guess}"))
+            .json(&json!({ "email": "a", "password": "b", "deviceName": "" }))
+            .send()
+            .await
+            .unwrap();
+        let blocked = guess == TRIES_PER_ADDRESS;
+        assert_eq!(answer.status() == StatusCode::TOO_MANY_REQUESTS, blocked);
+    }
+}
+
+#[tokio::test]
+async fn login_requests_are_small_and_never_travel_unencrypted() {
+    let dir = TempDir::new().unwrap();
+    let supabase = supabase().await;
+    let setup = start_with_login(dir.path(), None, &supabase.uri()).await;
+    let answer = setup.log_in("ich@example.org", &"x".repeat(5_000)).await;
+    expect_error(answer, StatusCode::PAYLOAD_TOO_LARGE, "too_large").await;
+    let answer = setup.post("/api/login").body("{}").send().await.unwrap();
+    expect_error(answer, StatusCode::BAD_REQUEST, "invalid_input").await;
+    let foreign = setup
+        .client
+        .post(format!("{}/api/login", setup.base))
+        .header(ORIGIN, "https://evil.example")
+        .json(&json!({ "email": "ich@example.org", "password": PASSWORD, "deviceName": "" }));
+    let answer = foreign.send().await.unwrap();
+    expect_error(answer, StatusCode::FORBIDDEN, "wrong_origin").await;
+
+    let Some(home) = addresses::reachable(Ipv4Addr::UNSPECIFIED.into()) else {
+        return;
+    };
+    let login = accounts(&supabase.uri());
+    let setup = start_with(home, dir.path(), None, login).await;
+    let answer = setup.log_in("ich@example.org", PASSWORD).await;
+    expect_error(answer, StatusCode::FORBIDDEN, "insecure").await;
+    assert!(supabase.received_requests().await.unwrap().is_empty());
 }

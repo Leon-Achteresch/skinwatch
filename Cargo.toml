@@ -23,7 +23,7 @@ skinwatch-markets = { path = "crates/markets" }
 skinwatch-steam = { path = "crates/steam" }
 skinwatch-planner = { path = "crates/planner" }
 skinwatch-engine = { path = "crates/engine" }
-skinwatch-server = { path = "crates/server" }
+skinwatch-server = { path = "crates/server", default-features = false }
 skinwatch-client = { path = "crates/client" }
 
 [profile.dev]

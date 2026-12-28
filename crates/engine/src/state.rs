@@ -3,16 +3,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use skinwatch_core::names::market_hash_name;
+use skinwatch_core::names::{market_hash_name, split_phase};
 use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{
     AppState, CatalogItem, Cents, Comparison, FeeProfile, MarketAccess, MarketHealth, MarketInfo,
-    MarketLink, MarketStatus, Offer, Plan, PlanOptions, Quote, SalesWindow, Settings, Side,
-    SteamAccount, UnixMs, WatchEntry,
+    MarketLink, MarketStatus, Offer, Plan, PlanOptions, PriceRange, Quote, SalesWindow, Settings,
+    Side, Skin, SkinHit, SkinVariant, SteamAccount, UnixMs, WatchEntry,
 };
 use skinwatch_markets::{Coverage, Fetched, MarketQuote, SharedMarket, Trigger};
-pub use skinwatch_planner::best_offer;
 use skinwatch_planner::{ItemPrices, MarketTerms, PlanEntry, PricedQuote};
+pub use skinwatch_planner::{best_offer, trustworthy_offers};
 use skinwatch_steam::catalog::Catalog;
 use skinwatch_steam::inventory::OwnedItems;
 
@@ -25,6 +25,10 @@ const OUTAGE_REMEMBERED: i64 = DAY;
 
 fn is_current(at: UnixMs, now: UnixMs, max_age: i64) -> bool {
     (-MINUTE..=max_age).contains(&(now - at))
+}
+
+fn count(length: usize) -> u32 {
+    u32::try_from(length).unwrap_or(u32::MAX)
 }
 
 pub type Sales = HashMap<String, Vec<SalesWindow>>;
@@ -106,6 +110,8 @@ pub struct MarketState {
     pub asked: HashMap<String, UnixMs>,
     pub queue: Vec<String>,
     pub saved_at: UnixMs,
+    pub fetched_at: UnixMs,
+    pub archived_at: UnixMs,
 }
 
 impl MarketState {
@@ -132,6 +138,8 @@ impl MarketState {
             asked: HashMap::new(),
             queue: Vec::new(),
             saved_at: 0,
+            fetched_at: 0,
+            archived_at: 0,
         }
     }
 
@@ -286,6 +294,8 @@ impl State {
                 &mut market.started_at,
                 &mut market.finished_at,
                 &mut market.saved_at,
+                &mut market.fetched_at,
+                &mut market.archived_at,
             ];
             for at in market.asked.values_mut().chain(times) {
                 *at = now.min(*at);
@@ -506,7 +516,7 @@ impl State {
                     .error(now)
                     .filter(|_| matches!(health, MarketHealth::Failed | MarketHealth::Stale)),
                 health,
-                item_count: u32::try_from(market.prices.len()).unwrap_or(u32::MAX),
+                item_count: count(market.prices.len()),
                 updated_at: market.updated_at,
             }
         });
@@ -586,7 +596,7 @@ pub struct View {
     markets: Vec<ViewMarket>,
     terms: Vec<MarketTerms>,
     links: Vec<(String, String, SharedMarket)>,
-    catalog: Arc<Catalog>,
+    pub catalog: Arc<Catalog>,
     sales: Arc<Sales>,
 }
 
@@ -678,6 +688,77 @@ impl View {
 
     pub fn compare(&self, name: &str, quantity: u32, now: UnixMs) -> Comparison {
         self.compared(name, quantity, now, ViewMarket::is_stale)
+    }
+
+    pub fn buy_range(&self, name: &str, now: UnixMs) -> Option<PriceRange> {
+        let comparison = self.compare(name, 1, now);
+        let offers = trustworthy_offers(Side::Buy, &comparison, 1);
+        let (low, high) = (offers.first()?, offers.last()?);
+        Some(PriceRange {
+            low_cents: low.total_cents,
+            low_market_id: low.market_id.clone(),
+            low_market_name: low.market_name.clone(),
+            high_cents: high.total_cents,
+            high_market_id: high.market_id.clone(),
+            high_market_name: high.market_name.clone(),
+            offers: count(offers.len()),
+        })
+    }
+
+    pub fn skin(&self, name: &str, now: UnixMs) -> Skin {
+        let item = self.item(name);
+        let mut variants = self.catalog.variants(&item);
+        for variant in &mut variants {
+            variant.buy = self.buy_range(&variant.item.name, now);
+        }
+        Skin {
+            item,
+            variants,
+            details: self.catalog.details(name),
+        }
+    }
+
+    pub fn search_skins(&self, query: &str, limit: usize, now: UnixMs) -> Vec<SkinHit> {
+        let found = self.catalog.search_skins(query, limit).into_iter();
+        found
+            .map(|(matched, variants)| self.skin_hit(&matched, variants, now))
+            .collect()
+    }
+
+    pub fn skin_hit(
+        &self,
+        matched: &[CatalogItem],
+        mut variants: Vec<SkinVariant>,
+        now: UnixMs,
+    ) -> SkinHit {
+        let wears: HashSet<_> = variants.iter().map(|variant| &variant.wear).collect();
+        let wears = count(wears.len());
+        let phase = split_phase(&matched[0].name).1;
+        let any_phase = phase.is_none() && variants.iter().any(|variant| variant.phase.is_some());
+        variants.retain(|variant| phase.is_none() || variant.phase.as_deref() == phase);
+        for variant in &mut variants {
+            variant.buy = self.buy_range(&variant.item.name, now);
+        }
+        let ranges = variants.iter().filter_map(|variant| variant.buy.as_ref());
+        let highest = ranges.clone().map(|range| match variants.len() {
+            1 => range.high_cents,
+            _ => range.low_cents,
+        });
+        let is_priced = |item: &&CatalogItem| {
+            let mut variants = variants.iter();
+            variants.any(|variant| variant.item == **item && variant.buy.is_some())
+        };
+        SkinHit {
+            item: matched
+                .iter()
+                .find(is_priced)
+                .unwrap_or(&matched[0])
+                .clone(),
+            variants: wears,
+            any_phase,
+            low_cents: ranges.clone().map(|range| range.low_cents).min(),
+            high_cents: highest.max(),
+        }
     }
 
     pub fn compare_through_outages(&self, name: &str, quantity: u32, now: UnixMs) -> Comparison {

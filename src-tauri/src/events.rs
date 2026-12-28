@@ -98,8 +98,12 @@ async fn catch_up(app: AppHandle) {
     if shell.leaving.load(Ordering::Relaxed) {
         return;
     }
-    if let Err(error) = connection::copy_lists(&shell.data_dir, client).await {
-        eprintln!("the lists are copied later: {}", error.code);
+    match connection::copy_lists(&shell.data_dir, client).await {
+        Ok(true) => {
+            let _ = app.emit("lists-copied", ());
+        }
+        Ok(false) => {}
+        Err(error) => eprintln!("the lists are copied later: {}", error.code),
     }
 }
 
@@ -121,7 +125,7 @@ fn deliver(app: &AppHandle, name: &str, mut payload: Value) {
             Err(_) => return,
         },
         "state-changed" => autostart::fill_in(app, payload.get_mut("settings")),
-        PRICES | "inventory-updated" | "entries-updated" => {}
+        PRICES | "inventory-updated" | "entries-updated" | "loadouts-updated" => {}
         _ => return,
     }
     let _ = app.emit(name, &payload);

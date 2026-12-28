@@ -1,6 +1,7 @@
 mod addresses;
 mod devices;
 mod files;
+mod login;
 mod pairing;
 mod routes;
 #[cfg(test)]
@@ -22,6 +23,8 @@ use futures::future::{BoxFuture, FutureExt};
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
+use login::Login;
+pub use login::LoginConfig;
 use pairing::Pairings;
 use qrcode::QrCode;
 use qrcode::render::svg;
@@ -71,6 +74,7 @@ pub struct ServerConfig {
     pub data_dir: PathBuf,
     pub public_url: Option<Url>,
     pub assets: Assets,
+    pub login: Option<LoginConfig>,
 }
 
 #[derive(Debug, Clone)]
@@ -132,6 +136,7 @@ struct Shared {
     events: broadcast::Sender<ServerEvent>,
     devices: Mutex<Devices>,
     pairings: Mutex<Pairings>,
+    login: Option<Login>,
     streams: Mutex<Vec<Stream>>,
     stopping: watch::Sender<bool>,
 }
@@ -238,6 +243,7 @@ impl Server {
             events,
             devices: Mutex::new(devices),
             pairings: Mutex::default(),
+            login: config.login.map(Login::new),
             streams: Mutex::default(),
             stopping: watch::Sender::new(false),
         });

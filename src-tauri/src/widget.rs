@@ -93,6 +93,10 @@ mod macos {
                 sell: vec![],
                 buy: vec![WidgetRow {
                     name: "AK-47 | Redline (Field-Tested)".to_owned(),
+                    image_url: Some(
+                        "https://community.akamai.steamstatic.com/economy/image/a".to_owned(),
+                    ),
+                    market_id: "skinport".to_owned(),
                     market: "Skinport".to_owned(),
                     total_cents,
                     target_reached: false,

@@ -7,8 +7,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use skinwatch_client::{Client, ClientError, Connection};
-use skinwatch_core::types::{NewWatchEntry, WatchEntry};
-use skinwatch_engine::{EngineError, Secrets};
+use skinwatch_core::types::{Loadout, LoadoutDraft, NewWatchEntry, WatchEntry};
+use skinwatch_engine::{Engine, EngineError, Secrets};
 use tauri::{AppHandle, Manager};
 use tokio::sync::MutexGuard;
 use tokio::time::{sleep, timeout};
@@ -30,6 +30,16 @@ const ANSWER_REACHES_THE_PAGE: Duration = Duration::from_millis(300);
 struct Stored {
     server: Url,
     copy: Option<Lists>,
+    #[serde(default)]
+    copied: Copied,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Copied {
+    entries: usize,
+    loadouts: usize,
+    #[serde(default)]
+    missed: usize,
 }
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -39,6 +49,12 @@ struct Lists {
     adding: bool,
     entries: Vec<WatchEntry>,
     steam_id: Option<String>,
+    #[serde(default)]
+    loadouts_begun: bool,
+    #[serde(default)]
+    loadouts: Vec<LoadoutDraft>,
+    #[serde(default)]
+    copied: Copied,
 }
 
 impl Stored {
@@ -48,9 +64,32 @@ impl Stored {
 }
 
 fn save(dir: &Path, server: &Url, copy: Option<&Lists>) -> Result<(), ClientError> {
+    write(dir, &json!({ "server": server, "copy": copy }))
+}
+
+fn finish(dir: &Path, server: &Url, copied: Copied) -> Result<(), ClientError> {
+    write(dir, &json!({ "server": server, "copied": copied }))
+}
+
+pub async fn take_copied(shell: &Shell) -> Result<Option<Copied>, ClientError> {
+    let _changing = shell.changing.lock().await;
+    take_copied_from(&shell.data_dir)
+}
+
+fn take_copied_from(dir: &Path) -> Result<Option<Copied>, ClientError> {
+    match Stored::load(dir) {
+        Some(stored) if stored.copied != Copied::default() => {
+            save(dir, &stored.server, stored.copy.as_ref())?;
+            Ok(Some(stored.copied))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn write(dir: &Path, content: &Value) -> Result<(), ClientError> {
     let file = dir.join(FILE);
     let temporary = file.with_extension("tmp");
-    let content = json!({ "server": server, "copy": copy }).to_string();
+    let content = content.to_string();
     fs::write(&temporary, content)
         .and_then(|()| fs::rename(&temporary, &file))
         .map_err(|_| not_stored())
@@ -96,11 +135,14 @@ fn restart(app: &AppHandle, shell: &Shell) {
     });
 }
 
-pub async fn open(app: &AppHandle, link: &str, device_name: &str) -> Result<Value, ClientError> {
+pub async fn open(
+    app: &AppHandle,
+    connect: impl Future<Output = Result<Connection, ClientError>>,
+) -> Result<Value, ClientError> {
     let shell = app.state::<Shell>();
     let _changing = change(&shell).await?;
     let lists = local_lists(&shell.service).await?;
-    let connection = skinwatch_client::pair(link, device_name).await?;
+    let connection = connect.await?;
     let client = Client::new(connection.clone())?;
     if let Err(error) = remember(&shell.data_dir, &shell.keychain, connection, lists) {
         let _ = timeout(LOGOUT_LIMIT, client.logout()).await;
@@ -144,9 +186,31 @@ async fn local_lists(service: &Service) -> Result<Option<Lists>, ClientError> {
     let lists = Lists {
         entries: engine.list_entries().await.map_err(failure)?,
         steam_id: account.map(|account| account.steam_id),
+        loadouts: local_loadouts(engine).await,
         ..Lists::default()
     };
-    Ok(Some(lists).filter(|lists| !lists.entries.is_empty() || lists.steam_id.is_some()))
+    Ok(Some(lists).filter(|lists| {
+        !lists.entries.is_empty() || lists.steam_id.is_some() || !lists.loadouts.is_empty()
+    }))
+}
+
+async fn local_loadouts(engine: &Engine) -> Vec<LoadoutDraft> {
+    match engine.list_loadouts().await {
+        Ok(loadouts) => loadouts.into_iter().map(draft).collect(),
+        Err(error) => {
+            eprintln!("the loadouts stay on this computer: {}", error.code);
+            Vec::new()
+        }
+    }
+}
+
+fn draft(loadout: Loadout) -> LoadoutDraft {
+    LoadoutDraft {
+        id: None,
+        name: loadout.name,
+        budget_cents: loadout.budget_cents,
+        slots: loadout.slots,
+    }
 }
 
 fn remember(
@@ -185,21 +249,72 @@ async fn ask<T: DeserializeOwned>(
     })
 }
 
-pub async fn copy_lists(dir: &Path, client: &Client) -> Result<(), ClientError> {
+pub async fn copy_lists(dir: &Path, client: &Client) -> Result<bool, ClientError> {
     let Some(Stored {
         server,
         copy: Some(mut lists),
+        ..
     }) = Stored::load(dir)
     else {
-        return Ok(());
+        return Ok(false);
     };
     let there: Vec<WatchEntry> = ask(client, "list_entries", json!({})).await?;
-    if !lists.begun && !there.is_empty() {
-        return save(dir, &server, None);
+    if lists.begun || there.is_empty() {
+        lists.begun = true;
+        save(dir, &server, Some(&lists))?;
+        copy_entries(dir, &server, client, &mut lists, &there).await?;
     }
-    lists.begun = true;
-    save(dir, &server, Some(&lists))?;
+    copy_loadouts(dir, &server, client, &mut lists).await?;
+    finish(dir, &server, lists.copied)?;
+    Ok(lists.copied != Copied::default())
+}
 
+async fn copy_loadouts(
+    dir: &Path,
+    server: &Url,
+    client: &Client,
+    lists: &mut Lists,
+) -> Result<(), ClientError> {
+    if lists.loadouts.is_empty() {
+        return Ok(());
+    }
+    let there: Vec<Loadout> = match ask(client, "list_loadouts", json!({})).await {
+        Err(error) if error.code == "unsupported" => {
+            lists.copied.missed += lists.loadouts.len();
+            return Ok(());
+        }
+        there => there?,
+    };
+    if !lists.loadouts_begun && !there.is_empty() {
+        return Ok(());
+    }
+    lists.loadouts_begun = true;
+    save(dir, server, Some(lists))?;
+    let there: Vec<_> = there.into_iter().map(draft).collect();
+    while let Some(loadout) = lists.loadouts.first() {
+        let arrived = there.contains(loadout)
+            || match client
+                .call("save_loadout", json!({ "loadout": loadout }))
+                .await
+            {
+                Err(error) if error.code == "invalid_input" => false,
+                saved => saved.map(|_| true)?,
+            };
+        lists.copied.loadouts += usize::from(arrived);
+        lists.copied.missed += usize::from(!arrived);
+        lists.loadouts.remove(0);
+        save(dir, server, Some(lists))?;
+    }
+    Ok(())
+}
+
+async fn copy_entries(
+    dir: &Path,
+    server: &Url,
+    client: &Client,
+    lists: &mut Lists,
+    there: &[WatchEntry],
+) -> Result<(), ClientError> {
     let mut state = client.call("get_state", json!({})).await?;
     if state["settings"]["onboardingDone"] == json!(false) {
         state["settings"]["onboardingDone"] = json!(true);
@@ -211,26 +326,33 @@ pub async fn copy_lists(dir: &Path, client: &Client) -> Result<(), ClientError> 
             .iter()
             .find(|known| known.side == entry.side && known.item.name == entry.item.name);
         match known {
-            Some(known) if lists.adding => finish_entry(client, known, &entry).await?,
+            Some(known) if lists.adding => {
+                finish_entry(client, known, &entry).await?;
+                lists.copied.entries += 1;
+            }
             Some(_) => {}
             None => {
                 lists.adding = true;
-                save(dir, &server, Some(&lists))?;
+                save(dir, server, Some(lists))?;
                 match add_entry(client, &entry).await {
                     Err(error) if error.code == "not_found" => {
                         if !knows_skins(client).await? {
                             lists.adding = false;
-                            save(dir, &server, Some(&lists))?;
+                            save(dir, server, Some(lists))?;
                             return Err(error);
                         }
+                        lists.copied.missed += 1;
                     }
-                    added => finish_entry(client, &added?, &entry).await?,
+                    added => {
+                        finish_entry(client, &added?, &entry).await?;
+                        lists.copied.entries += 1;
+                    }
                 }
             }
         }
         lists.adding = false;
         lists.entries.remove(0);
-        save(dir, &server, Some(&lists))?;
+        save(dir, server, Some(lists))?;
     }
     if let Some(input) = &lists.steam_id
         && state["account"].is_null()
@@ -242,8 +364,10 @@ pub async fn copy_lists(dir: &Path, client: &Client) -> Result<(), ClientError> 
             Err(error) if error.code != "profile_not_found" => return Err(error),
             _ => {}
         }
+        lists.steam_id = None;
+        save(dir, server, Some(lists))?;
     }
-    save(dir, &server, None)
+    Ok(())
 }
 
 async fn add_entry(client: &Client, entry: &WatchEntry) -> Result<WatchEntry, ClientError> {
@@ -305,9 +429,11 @@ mod tests {
     #[derive(Default)]
     struct Lists {
         entries: Vec<WatchEntry>,
+        loadouts: Vec<Loadout>,
         steam_id: Option<String>,
         onboarding_done: bool,
         knows_nothing: bool,
+        knows_no_loadouts: bool,
         calls_until_failure: Option<usize>,
         log: Vec<String>,
     }
@@ -374,6 +500,17 @@ mod tests {
                     *known.unwrap() = new;
                     Value::Null
                 }
+                "list_loadouts" if !lists.knows_no_loadouts => json!(lists.loadouts),
+                "save_loadout" => {
+                    let new: LoadoutDraft = serde_json::from_value(args["loadout"].take()).unwrap();
+                    assert_eq!(new.id, None);
+                    if new.name.is_empty() {
+                        return Err(EngineError::new("invalid_input", "Kein Name."));
+                    }
+                    let id = 1 + i64::try_from(lists.loadouts.len()).unwrap();
+                    lists.loadouts.push(loadout(id, &new.name));
+                    json!(lists.loadouts.last())
+                }
                 _ => return Err(EngineError::new("unsupported", "")),
             };
             if fails_afterwards {
@@ -409,6 +546,18 @@ mod tests {
             in_plan: true,
             created_at: 0,
         }
+    }
+
+    fn loadout(id: i64, name: &str) -> Loadout {
+        let slot = json!({ "team": "ct", "group": "knife", "weapon": null, "skin": "Messer" });
+        serde_json::from_value(json!({
+            "id": id, "name": name, "budgetCents": 5_000, "slots": [slot], "skins": [],
+        }))
+        .unwrap()
+    }
+
+    fn names(loadouts: &[Loadout]) -> Vec<&str> {
+        loadouts.iter().map(|loadout| &*loadout.name).collect()
     }
 
     fn local() -> Vec<WatchEntry> {
@@ -461,6 +610,7 @@ mod tests {
             data_dir: dir.path().join("server"),
             public_url: None,
             assets: Arc::new(|_| None),
+            login: None,
         };
         let server = Server::start(config, fake.clone(), broadcast::Sender::new(1))
             .await
@@ -470,6 +620,7 @@ mod tests {
         let lists = super::Lists {
             entries,
             steam_id: Some("76561198000000000".into()),
+            loadouts: ["Rot", "Blau"].map(|name| draft(loadout(7, name))).into(),
             ..super::Lists::default()
         };
         save(dir.path(), &connection.server, Some(&lists)).unwrap();
@@ -482,7 +633,7 @@ mod tests {
     }
 
     impl Setup {
-        async fn copy(&self) -> Result<(), ClientError> {
+        async fn copy(&self) -> Result<bool, ClientError> {
             copy_lists(self.dir.path(), &self.client).await
         }
 
@@ -494,22 +645,31 @@ mod tests {
     #[tokio::test]
     async fn all_fields_the_profile_and_the_finished_onboarding_are_copied_once() {
         let setup = setup(local()).await;
-        setup.copy().await.unwrap();
+        assert!(setup.copy().await.unwrap());
         assert!(setup.is_finished());
         {
             let lists = setup.fake.lists();
             assert_eq!(fields(&lists.entries), fields(&local()));
+            assert_eq!(names(&lists.loadouts), ["Rot", "Blau"]);
             assert_eq!(lists.steam_id.as_deref(), Some("76561198000000000"));
             assert!(lists.onboarding_done);
         }
         let calls = setup.fake.lists().log.len();
-        setup.copy().await.unwrap();
+        assert!(!setup.copy().await.unwrap());
         assert_eq!(setup.fake.lists().log.len(), calls);
+        let copied = Copied {
+            entries: 3,
+            loadouts: 2,
+            missed: 0,
+        };
+        assert_eq!(take_copied_from(setup.dir.path()).unwrap(), Some(copied));
+        assert_eq!(take_copied_from(setup.dir.path()).unwrap(), None);
+        assert!(Stored::load(setup.dir.path()).is_some());
     }
 
     #[tokio::test]
     async fn a_failure_at_any_moment_neither_loses_nor_doubles_anything() {
-        for working_calls in 0..10 {
+        for working_calls in 0..13 {
             let setup = setup(local()).await;
             setup.fake.lists().calls_until_failure = Some(working_calls);
             assert_eq!(setup.copy().await.unwrap_err().code, "internal");
@@ -524,7 +684,10 @@ mod tests {
                 "{working_calls}: {:?}",
                 lists.log
             );
+            assert_eq!(names(&lists.loadouts), ["Rot", "Blau"], "{working_calls}");
             assert!(lists.steam_id.is_some() && lists.onboarding_done);
+            let copied = take_copied_from(setup.dir.path()).unwrap().unwrap();
+            assert_eq!((copied.entries, copied.loadouts), (3, 2), "{working_calls}");
         }
     }
 
@@ -650,11 +813,51 @@ mod tests {
     async fn lists_on_the_server_stay_as_they_are() {
         let setup = setup(local()).await;
         setup.fake.lists().entries = vec![entry("Z")];
-        setup.copy().await.unwrap();
+        setup.fake.lists().loadouts = vec![loadout(1, "Grün")];
+        assert!(!setup.copy().await.unwrap());
         assert!(setup.is_finished());
         let lists = setup.fake.lists();
         assert_eq!(fields(&lists.entries), fields(&[entry("Z")]));
-        assert_eq!(lists.log, ["list_entries"]);
+        assert_eq!(names(&lists.loadouts), ["Grün"]);
+        assert_eq!(lists.log, ["list_entries", "list_loadouts"]);
+    }
+
+    #[tokio::test]
+    async fn entries_and_loadouts_are_copied_independently() {
+        let with_entries = setup(local()).await;
+        with_entries.fake.lists().entries = vec![entry("Z")];
+        assert!(with_entries.copy().await.unwrap());
+        assert_eq!(names(&with_entries.fake.lists().loadouts), ["Rot", "Blau"]);
+        assert_eq!(with_entries.fake.lists().entries.len(), 1);
+
+        let with_loadouts = setup(local()).await;
+        with_loadouts.fake.lists().loadouts = vec![loadout(1, "Grün")];
+        assert!(with_loadouts.copy().await.unwrap());
+        assert_eq!(names(&with_loadouts.fake.lists().loadouts), ["Grün"]);
+        assert_eq!(with_loadouts.fake.lists().entries.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn an_older_server_without_loadouts_is_told_to_the_user() {
+        let setup = setup(local()).await;
+        setup.fake.lists().knows_no_loadouts = true;
+        assert!(setup.copy().await.unwrap());
+        let copied = take_copied_from(setup.dir.path()).unwrap().unwrap();
+        assert_eq!((copied.entries, copied.loadouts, copied.missed), (3, 0, 2));
+    }
+
+    #[tokio::test]
+    async fn a_loadout_the_server_refuses_does_not_hold_up_the_rest() {
+        let setup = setup(Vec::new()).await;
+        let mut stored = Stored::load(setup.dir.path()).unwrap();
+        let lists = stored.copy.as_mut().unwrap();
+        lists.loadouts.insert(0, draft(loadout(7, "")));
+        save(setup.dir.path(), &stored.server, stored.copy.as_ref()).unwrap();
+        assert!(setup.copy().await.unwrap());
+        assert!(setup.is_finished());
+        assert_eq!(names(&setup.fake.lists().loadouts), ["Rot", "Blau"]);
+        let copied = take_copied_from(setup.dir.path()).unwrap().unwrap();
+        assert_eq!((copied.loadouts, copied.missed), (2, 1));
     }
 
     #[tokio::test]
@@ -668,6 +871,8 @@ mod tests {
         setup.copy().await.unwrap();
         assert!(setup.is_finished());
         assert_eq!(fields(&setup.fake.lists().entries), fields(&local()));
+        let copied = take_copied_from(setup.dir.path()).unwrap().unwrap();
+        assert_eq!((copied.entries, copied.missed), (3, 1));
     }
 
     #[test]

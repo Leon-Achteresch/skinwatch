@@ -1,9 +1,11 @@
 import { SearchX, Store, TriangleAlert } from 'lucide-react'
+import { motion } from 'motion/react'
 import { useState } from 'react'
 import type { MarketStatus } from '@/bindings/MarketStatus'
 import { Button } from '@/components/ui/Button'
 import { Segmented, TextInput } from '@/components/ui/Controls'
-import { Card, EmptyState, Skeleton } from '@/components/ui/Display'
+import { Card, EmptyState, MarketMark, Skeleton, SMALL_MARK } from '@/components/ui/Display'
+import { SPRING } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
@@ -15,7 +17,6 @@ import { MarketPanel } from './MarketPanel'
 import { MARKET_GRID, MarketRow } from './MarketRow'
 
 const LONG_LIST = 10
-const BLOCKS = { good: 'bg-neutral-300', busy: 'bg-info', warn: 'bg-warn', bad: 'bg-bad', idle: 'bg-neutral-600' }
 
 const groupOf = (market: MarketStatus): GroupId => (market.enabled ? HEALTH[market.health].group : 'off')
 
@@ -55,6 +56,7 @@ export function MarketsView() {
     .filter((group) => activeFilter === 'all' || group.id === activeFilter)
     .map((group) => ({ ...group, markets: group.markets.filter((market) => market.info.name.toLowerCase().includes(needle)) }))
     .filter((group) => group.markets.length > 0)
+  const order = visible.flatMap((group) => [group.id, ...group.markets.map((market) => market.info.id)]).join()
   const resetFilter = () => {
     setSearch('')
     setFilter('all')
@@ -117,13 +119,18 @@ export function MarketsView() {
               <span className="text-right">An</span>
             </div>
             {visible.flatMap((group) => [
-              <div key={`group-${group.id}`} className="border-line flex items-baseline gap-2 border-b px-4 pt-4 pb-2">
+              <motion.div
+                key={`group-${group.id}`}
+                layout="position"
+                layoutDependency={order}
+                className="border-line flex items-baseline gap-2 border-b px-4 pt-4 pb-2"
+              >
                 <h2 className="font-semibold max-desk:shrink-0">{group.label}</h2>
                 <span className="money text-dim">{group.markets.length}</span>
                 <span className="text-dim min-w-0 truncate text-[11px]">{group.hint}</span>
-              </div>,
+              </motion.div>,
               ...group.markets.map((market) => (
-                <MarketRow key={market.info.id} market={market} onOpen={() => setSelectedId(market.info.id)} />
+                <MarketRow key={market.info.id} market={market} order={order} onOpen={() => setSelectedId(market.info.id)} />
               )),
             ])}
           </>
@@ -170,12 +177,17 @@ function Summary({ markets, refreshing, lastRefreshAt, onOpen }: {
           </span>
           <span className="text-soft">Seiten live</span>
         </p>
-        <div aria-hidden className="mt-3 flex max-w-md gap-1">
-          {ordered.map((market) => (
-            <span
-              key={market.info.id}
-              className={cx('h-2 max-w-6 flex-1 rounded-[3px]', BLOCKS[HEALTH[market.health].tone])}
-            />
+        <div aria-hidden className="mt-3 flex flex-wrap gap-1.5">
+          {ordered.map(({ info, health }, index) => (
+            <motion.span
+              key={info.id}
+              title={`${info.name}: ${HEALTH[health].label}`}
+              initial={{ opacity: 0, scale: 0.6 }}
+              animate={{ opacity: health === 'ok' ? 1 : 0.35, scale: 1, transition: { ...SPRING, delay: index * 0.015 } }}
+              className={cx('flex', health !== 'ok' && 'grayscale')}
+            >
+              <MarketMark id={info.id} name={info.name} className="size-6" />
+            </motion.span>
           ))}
         </div>
         <p className="text-dim money mt-2 text-xs">{notes.join(' · ')}</p>
@@ -193,6 +205,7 @@ function Summary({ markets, refreshing, lastRefreshAt, onOpen }: {
       ) : (
         nextKey && !home && (
           <Button variant="primary" onClick={() => onOpen(nextKey.info.id)}>
+            <MarketMark id={nextKey.info.id} name={nextKey.info.name} className={SMALL_MARK} />
             Schlüssel für {nextKey.info.name}
           </Button>
         )

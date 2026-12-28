@@ -12,7 +12,11 @@ import { appLink, guessDeviceName, isApplePhone, readCode } from './pairingCode'
 
 const STEPS = ['Öffne Skinwatch am Computer.', 'Geh auf Einstellungen und lass dir den QR-Code zeigen.', 'Scanne ihn mit der Kamera.']
 
-export function PairingScreen({ initialCode, onPaired }: { initialCode: string | null; onPaired: () => void }) {
+export function PairingScreen({ initialCode, onLogin, onPaired }: {
+  initialCode: string | null
+  onLogin?: () => void
+  onPaired: () => void
+}) {
   const { serverName, home } = usePlatform()
   const [typed, setTyped] = useState('')
   const [name, setName] = useState(guessDeviceName)
@@ -112,6 +116,11 @@ export function PairingScreen({ initialCode, onPaired }: { initialCode: string |
             </a>
           )}
         </div>
+        {onLogin && (
+          <Button variant="ghost" className="-mt-4 h-10 w-full touch:h-12" onClick={onLogin}>
+            Mit E-Mail anmelden
+          </Button>
+        )}
       </form>
     </PairingPage>
   )

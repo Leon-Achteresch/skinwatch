@@ -1,14 +1,15 @@
+import { motion } from 'motion/react'
 import { type ReactNode, useState } from 'react'
 import type { AppState } from '@/bindings/AppState'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Display'
-import { ConnectDialog } from '@/features/pairing/ConnectDialog'
+import { ErrorText } from '@/components/ui/Motion'
+import { ConnectScreen } from '@/features/pairing/ConnectScreen'
 import { NotificationsRow } from '@/features/settings/NotificationsRow'
 import { RefreshInterval } from '@/features/settings/RefreshInterval'
 import { Row } from '@/features/settings/Row'
 import { SteamAccountRow, SteamConnect } from '@/features/settings/SteamConnect'
 import { errorMessage } from '@/lib/api'
-import { cx } from '@/lib/cx'
 import { usePlatform } from '@/lib/platform'
 import { useCommand } from '@/lib/queries'
 import { ListSearch } from './ListSearch'
@@ -21,16 +22,33 @@ const STEPS = [
 const LAST = STEPS.length - 1
 
 export function Onboarding({ state }: { state: AppState }) {
-  const { local } = usePlatform()
+  const { local, device } = usePlatform()
   const [step, setStep] = useState(0)
-  const [connecting, setConnecting] = useState(false)
+  const [direction, setDirection] = useState(0)
+  const [entering, setEntering] = useState(local)
   const [draft, setDraft] = useState({
     refreshMinutes: state.settings.refreshMinutes,
     notifications: state.settings.notifications,
   })
   const finish = useCommand('update_settings')
   const { title, text } = STEPS[step] ?? STEPS[0]!
+  const go = (offset: number) => {
+    setDirection(offset)
+    setStep(step + offset)
+  }
   const skipsSteam = step === 0 && !state.account
+
+  if (entering) {
+    return (
+      <ConnectScreen>
+        <div className="border-line mt-5 border-t pt-5">
+          <Button className="h-10 w-full" onClick={() => setEntering(false)}>
+            {device === 'mac' ? 'Nur auf diesem Mac nutzen' : 'Nur auf diesem Computer nutzen'}
+          </Button>
+        </div>
+      </ConnectScreen>
+    )
+  }
 
   return (
     <div className="flex h-full flex-col">
@@ -38,39 +56,40 @@ export function Onboarding({ state }: { state: AppState }) {
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-lg px-6 pt-[clamp(1.75rem,50vh-340px,14rem)] pb-7 max-md:px-4 max-md:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           <Progress step={step} />
-          <h1 className="mt-6 text-[28px] leading-tight font-semibold tracking-tight">{title}</h1>
-          <p className="text-soft mt-2">{text}</p>
-          <div key={step} className="animate-rise mt-7 min-h-77 max-md:min-h-0">
-            {step === 0 && (state.account ? <Panel><SteamAccountRow account={state.account} /></Panel> : <SteamConnect />)}
-            {step === 1 && <ListSearch />}
-            {step === LAST && (
-              <Panel>
-                <Row label="Preise laden" hint="Abstand in Minuten">
-                  <RefreshInterval
-                    minutes={draft.refreshMinutes}
-                    onChange={(refreshMinutes) => setDraft({ ...draft, refreshMinutes })}
-                  />
-                </Row>
-                <NotificationsRow
-                  checked={draft.notifications}
-                  onChange={(notifications) => setDraft({ ...draft, notifications })}
-                />
-              </Panel>
-            )}
-          </div>
+          <motion.div key={step} initial={{ opacity: 0, x: direction * 28 }} animate={{ opacity: 1, x: 0 }}>
+            <h1 className="mt-6 text-[28px] leading-tight font-semibold tracking-tight">{title}</h1>
+            <p className="text-soft mt-2">{text}</p>
+            <div className="mt-7 min-h-77 max-md:min-h-0">
+              {step === 0 &&
+                (state.account ? (
+                  <Panel>
+                    <SteamAccountRow account={state.account} />
+                  </Panel>
+                ) : (
+                  <SteamConnect />
+                ))}
+              {step === 1 && <ListSearch />}
+              {step === LAST && (
+                <Panel>
+                  <Row label="Preise laden" hint="Abstand in Minuten">
+                    <RefreshInterval minutes={draft.refreshMinutes} onChange={(refreshMinutes) => setDraft({ ...draft, refreshMinutes })} />
+                  </Row>
+                  <NotificationsRow checked={draft.notifications} onChange={(notifications) => setDraft({ ...draft, notifications })} />
+                </Panel>
+              )}
+            </div>
+          </motion.div>
           {finish.isError && (
-            <p role="alert" className="mt-4 text-right text-red-300">
-              Nicht gespeichert: {errorMessage(finish.error)}
-            </p>
+            <ErrorText className="mt-4 text-right text-red-300">Nicht gespeichert: {errorMessage(finish.error)}</ErrorText>
           )}
           <footer className="mt-7 flex items-center justify-between">
             {step > 0 ? (
-              <Button variant="ghost" className="-ml-4" onClick={() => setStep(step - 1)}>
+              <Button variant="ghost" className="-ml-4" onClick={() => go(-1)}>
                 Zurück
               </Button>
             ) : local ? (
-              <Button variant="ghost" className="-ml-4" onClick={() => setConnecting(true)}>
-                Ich habe einen Server
+              <Button variant="ghost" className="-ml-4" onClick={() => setEntering(true)}>
+                Zurück
               </Button>
             ) : (
               <span />
@@ -84,21 +103,18 @@ export function Onboarding({ state }: { state: AppState }) {
                 Los geht’s
               </Button>
             ) : (
-              <Button variant={skipsSteam ? 'secondary' : 'primary'} onClick={() => setStep(step + 1)}>
+              <Button variant={skipsSteam ? 'secondary' : 'primary'} onClick={() => go(1)}>
                 {skipsSteam ? 'Ohne Steam weiter' : 'Weiter'}
               </Button>
             )}
           </footer>
-          <ConnectDialog link={connecting ? '' : null} onClose={() => setConnecting(false)} />
         </div>
       </main>
     </div>
   )
 }
 
-const Panel = ({ children }: { children: ReactNode }) => (
-  <Card className="divide-line w-full divide-y">{children}</Card>
-)
+const Panel = ({ children }: { children: ReactNode }) => <Card className="divide-line w-full divide-y">{children}</Card>
 
 function Progress({ step }: { step: number }) {
   return (
@@ -112,7 +128,13 @@ function Progress({ step }: { step: number }) {
         className="flex flex-1 gap-1.5"
       >
         {STEPS.map(({ title }, index) => (
-          <span key={title} className={cx('h-1 flex-1 rounded-full', index <= step ? 'bg-accent' : 'bg-active')} />
+          <span key={title} className="bg-active h-1 flex-1 overflow-hidden rounded-full">
+            <motion.span
+              className="bg-accent block h-full rounded-full"
+              initial={{ width: 0 }}
+              animate={{ width: index <= step ? '100%' : '0%' }}
+            />
+          </span>
         ))}
       </div>
       <span className="label-mono">

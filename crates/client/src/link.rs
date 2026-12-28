@@ -74,6 +74,42 @@ fn check_server(server: &Url) -> Result<(), ClientError> {
     }
 }
 
+fn is_loopback(server: &Url) -> bool {
+    match server.host() {
+        Some(Host::Domain(name)) => name == "localhost",
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
+pub(crate) fn parse_server(address: &str) -> Result<Url, ClientError> {
+    let invalid = || {
+        ClientError::new(
+            "invalid_server",
+            "Das ist keine Server-Adresse. Sie sieht so aus: skinwatch.example.de",
+        )
+    };
+    let address = address.trim();
+    if address.is_empty() || address.len() > MAX_LINK_BYTES {
+        return Err(invalid());
+    }
+    let address = if address.contains("://") {
+        address.to_owned()
+    } else {
+        format!("https://{address}")
+    };
+    let server = Url::parse(&address).map_err(|_| invalid())?;
+    if server.scheme() == "http" && !is_loopback(&server) {
+        return Err(ClientError::new(
+            "insecure",
+            "Anmelden geht nur über eine https-Adresse. Koppel dieses Gerät mit einem Code.",
+        ));
+    }
+    check_server(&server).map_err(|_| invalid())?;
+    Ok(server)
+}
+
 pub(crate) fn parse(link: &str) -> Result<(Url, String), ClientError> {
     let link = link.trim();
     if link.len() > MAX_LINK_BYTES {

@@ -1,13 +1,5 @@
-FROM oven/bun:1.4-slim AS web
-WORKDIR /src
-COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile
-COPY index.html tsconfig.json vite.config.ts ./
-COPY public public
-COPY src src
-RUN bun run vite build && chmod -R a+rX dist
-
 FROM rust:1.99-slim-trixie AS server
+ARG CARGO_BUILD_JOBS
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
@@ -25,7 +17,7 @@ RUN --mount=type=tmpfs,target=/var/lib/apt/lists \
     && install -d -o 10001 -g 10001 -m 700 /data /backup
 COPY --chmod=755 deploy/backup.sh /usr/local/bin/skinwatch-backup
 COPY --from=server /skinwatch-server /usr/local/bin/
-COPY --from=web /src/dist /srv/skinwatch
+COPY --chmod=755 dist /srv/skinwatch
 ENV SKINWATCH_DATA_DIR=/data SKINWATCH_ASSETS=/srv/skinwatch SKINWATCH_BIND=0.0.0.0:47800
 USER 10001:10001
 ENTRYPOINT ["skinwatch-server"]

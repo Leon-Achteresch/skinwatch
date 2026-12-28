@@ -79,22 +79,35 @@ pub fn is_real_money(side: Side, offer: &Offer) -> bool {
     side == Side::Buy || !offer.warnings.contains(&PriceWarning::NoPayoutToGermany)
 }
 
+pub fn trustworthy_offers(side: Side, comparison: &Comparison, quantity: u32) -> Vec<&Offer> {
+    let covers_all = |offer: &&Offer| known_units(offer.count, quantity) == quantity;
+    let (listed, instant) = match side {
+        Side::Sell => (&comparison.sell, &*comparison.sell_now),
+        Side::Buy => (&comparison.buy, &[] as &[Offer]),
+    };
+    let mut offers: Vec<_> = listed
+        .iter()
+        .chain(instant.iter().filter(covers_all))
+        .filter(|offer| is_usable(&comparison.item.name, offer) && is_real_money(side, offer))
+        .collect();
+    if offers.iter().any(|offer| reaches_minimum(offer)) {
+        offers.retain(|offer| reaches_minimum(offer));
+    }
+    offers
+}
+
+fn reaches_minimum(offer: &Offer) -> bool {
+    !offer.warnings.contains(&PriceWarning::BelowMinimum)
+}
+
 pub fn best_offer(side: Side, comparison: &Comparison, quantity: u32) -> Option<&Offer> {
-    let trusted =
-        |offer: &&Offer| is_usable(&comparison.item.name, offer) && is_real_money(side, offer);
+    let offers = trustworthy_offers(side, comparison, quantity);
     match side {
-        Side::Sell => {
-            let covers_all = |offer: &&Offer| known_units(offer.count, quantity) == quantity;
-            let instant = comparison.sell_now.iter().filter(covers_all).find(trusted);
-            let listed = comparison.sell.iter().find(trusted);
-            let rank = |offer: &&Offer| (!is_doubtful(offer), offer.total_cents);
-            instant.into_iter().chain(listed).max_by_key(rank)
-        }
-        Side::Buy => comparison
-            .buy
-            .iter()
-            .filter(trusted)
-            .find(|offer| !offer.warnings.contains(&PriceWarning::BelowMinimum)),
+        Side::Sell => offers
+            .into_iter()
+            .rev()
+            .max_by_key(|offer| offer.total_cents),
+        Side::Buy => offers.into_iter().find(|offer| reaches_minimum(offer)),
     }
 }
 

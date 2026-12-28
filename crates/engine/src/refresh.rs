@@ -109,18 +109,16 @@ pub fn load_market(
         return Ok(());
     };
     let updated_at = stored.updated_at;
+    market.started_at = updated_at;
+    market.saved_at = updated_at;
+    market.asked = stored.asked;
     let prices =
         stored
             .rows
             .into_iter()
             .map(|(name, ask_cents, ask_count, bid_cents, bid_count, age)| {
-                let name = state.names.get(name.as_str()).cloned().unwrap_or_else(|| {
-                    let name: Arc<str> = name.into();
-                    state.names.insert(name.clone());
-                    name
-                });
                 (
-                    name,
+                    name.into(),
                     Price {
                         ask_cents,
                         ask_count,
@@ -130,12 +128,28 @@ pub fn load_market(
                     },
                 )
             });
-    market.prices = Arc::new(prices.collect());
-    market.updated_at = Some(updated_at);
-    market.started_at = updated_at;
-    market.saved_at = updated_at;
-    market.asked = stored.asked;
+    fill_market(state, index, updated_at, prices);
     Ok(())
+}
+
+pub fn fill_market(
+    state: &mut State,
+    index: usize,
+    updated_at: UnixMs,
+    prices: impl Iterator<Item = (Arc<str>, Price)>,
+) {
+    let prices = prices.map(|(name, price)| {
+        let known = state.names.get(&name).cloned();
+        let name = known.unwrap_or_else(|| {
+            state.names.insert(name.clone());
+            name
+        });
+        (name, price)
+    });
+    let prices = prices.collect();
+    let market = &mut state.markets[index];
+    market.prices = Arc::new(prices);
+    market.updated_at = Some(updated_at);
 }
 
 async fn guarded<T>(
@@ -276,6 +290,9 @@ impl Engine {
             let market = &mut state.markets[job.index];
             market.fetching = false;
             market.finished_at = now;
+            if fetched.is_some() {
+                market.fetched_at = now;
+            }
             let interval = market.pause();
             let is_cut = fetched
                 .as_ref()
@@ -298,6 +315,7 @@ impl Engine {
             state.prices_changed();
             (id, next, unsaved, priced_at, points)
         };
+        self.archive_wanted.notify_one();
         let is_sales_market = id == SALES_MARKET;
         let _ = self
             .db

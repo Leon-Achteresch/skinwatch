@@ -1,4 +1,4 @@
-import { rankOffers } from '@/features/compare/ranking'
+import { rangeOf, rankOffers } from '@/features/compare/ranking'
 import type { AlertEvent } from '@/bindings/AlertEvent'
 import type { AppState } from '@/bindings/AppState'
 import type { CatalogItem } from '@/bindings/CatalogItem'
@@ -9,10 +9,14 @@ import type { MarketStatus } from '@/bindings/MarketStatus'
 import type { Offer } from '@/bindings/Offer'
 import type { Plan } from '@/bindings/Plan'
 import type { PlanStep } from '@/bindings/PlanStep'
+import type { SkinVariant } from '@/bindings/SkinVariant'
 import type { WatchEntry } from '@/bindings/WatchEntry'
-import type { Backend, Commands, Events } from './api'
+import type { Backend, Commands, CopiedLists, Events } from './api'
+import { mockImage } from './mockImages'
+import { LOADOUT_ITEMS, mockLoadouts } from './mockLoadouts'
 import type { PhoneDevice, PhoneStatus } from './phone'
 import type { ConnectionStatus } from './platform'
+import { hasPhases, WEARS } from './skins'
 
 const NOW = Date.now()
 const MINUTE = 60_000
@@ -84,6 +88,24 @@ const ITEMS: [string, string, string, number][] = [
   ['★ Butterfly Knife', '#eb4b4b', 'Messer', 105_200],
 ]
 
+const MORE_VARIANTS: typeof ITEMS = [
+  ['AK-47 | Redline (Minimal Wear)', '#d32ce6', 'Rifle', 14_830],
+  ['AK-47 | Redline (Well-Worn)', '#d32ce6', 'Rifle', 2_210],
+  ['AK-47 | Redline (Battle-Scarred)', '#d32ce6', 'Rifle', 2_150],
+  ['★ Karambit | Doppler (Factory New)', '#eb4b4b', 'Messer', 144_800],
+  ['★ Karambit | Doppler Phase 4 (Factory New)', '#eb4b4b', 'Messer', 148_300],
+  ['★ Karambit | Doppler Ruby (Factory New)', '#eb4b4b', 'Messer', 512_000],
+]
+const FLOAT_LIMITS: Record<string, [number, number]> = {
+  'AK-47 | Redline': [0.1, 0.7],
+  'AWP | Asiimov': [0.18, 1],
+  'Glock-18 | Fade': [0, 0.08],
+  '★ Karambit | Doppler': [0, 0.08],
+}
+const PHASE = / (Phase \d|Ruby|Sapphire|Black Pearl|Emerald)(?= \(|$)/
+
+const familyOf = (name: string) => name.replace(/^(★ )?(StatTrak™ |Souvenir )/, '$1').replace(PHASE, '').replace(/ \([^()]+\)$/, '')
+
 function mockQr() {
   const inFinder = (x: number, y: number) => (x < 8 && y < 8) || (x > 20 && y < 8) || (x < 8 && y > 20)
   const cells = Array.from({ length: 29 * 29 }, (_, index) => [index % 29, Math.floor(index / 29)] as const)
@@ -132,9 +154,17 @@ function inServerKeyOrder<T>(value: T): T {
 }
 
 export function createMockBackend(): Backend {
-  const items: CatalogItem[] = ITEMS.map(([name, rarityColor, category]) => ({ name, rarityColor, category, imageUrl: null }))
-  const base = new Map(ITEMS.map(([name, , , cents]) => [name, cents]))
-  const byName = (name: string) => items.find((item) => item.name === name) ?? { name, imageUrl: null, category: null, rarityColor: null }
+  const items: CatalogItem[] = ITEMS.map(([name, rarityColor, category]) => ({ name, rarityColor, category, imageUrl: mockImage(name) }))
+  const known = [
+    ...items,
+    ...MORE_VARIANTS.map(([name, rarityColor, category]) => ({ name, rarityColor, category, imageUrl: mockImage(name) })),
+    ...LOADOUT_ITEMS.map(({ item }) => item),
+  ]
+  const base = new Map([
+    ...[...ITEMS, ...MORE_VARIANTS].map(([name, , , cents]) => [name, cents] as const),
+    ...LOADOUT_ITEMS.map(({ item, cents }) => [item.name, cents] as const),
+  ])
+  const byName = (name: string) => known.find((item) => item.name === name) ?? { name, imageUrl: null, category: null, rarityColor: null }
   const handlers = new Map<string, Set<(payload: never) => void>>()
   const emit = <K extends keyof Events>(name: K, payload: Events[K]) => {
     for (const handler of handlers.get(name) ?? []) handler(inServerKeyOrder(payload) as never)
@@ -199,6 +229,10 @@ export function createMockBackend(): Backend {
         entry(4, 'buy', '★ Karambit | Doppler Phase 2 (Factory New)', 145_000),
         entry(5, 'buy', 'AWP | Asiimov (Field-Tested)', 9_500),
       ]
+  const floatOf = (name: string, index: number) => {
+    const wear = WEARS.find((candidate) => name.endsWith(`(${candidate.name})`))
+    return wear ? wear.from + (wear.to - wear.from) * (0.3 + (index % 5) * 0.137) : null
+  }
   const inventory: InventoryItem[] = items.map((item, index) => ({
     assetId: String(1000 + index),
     item,
@@ -206,8 +240,11 @@ export function createMockBackend(): Backend {
     marketable: index !== 7,
     tradable: index !== 3 && index !== 7,
     tradableAfter: index === 3 ? NOW + 4 * 86_400_000 : null,
-    floatValue: item.name.endsWith(')') && index < 9 ? 0.0312 + index * 0.031 : null,
+    floatValue: floatOf(item.name, index),
+    paintSeed: item.name.endsWith(')') ? (100 + index * 87) % 1000 : null,
+    inspectUrl: item.name.endsWith(')') ? 'steam://run/730//+csgo_econ_action_preview%2000180720D30228' : null,
     bestSellCents: null,
+    lowestSellCents: null,
     bestSellMarket: null,
   }))
   inventory.push({
@@ -217,6 +254,8 @@ export function createMockBackend(): Backend {
     marketable: false,
     tradable: false,
     floatValue: null,
+    paintSeed: null,
+    inspectUrl: null,
   })
   let alerts: AlertEvent[] = [
     {
@@ -235,6 +274,7 @@ export function createMockBackend(): Backend {
 
   let connection = mockConnection()
   let unpaired = location.search.includes('unpaired')
+  let copied: CopiedLists | null = location.search.includes('copied') ? { entries: 12, loadouts: 2, missed: 0 } : null
   const limited = location.search.includes('limited')
   const device = (id: string, name: string, minutesAgo: number, current = false): PhoneDevice => ({
     id,
@@ -323,6 +363,29 @@ export function createMockBackend(): Backend {
     }
   }
 
+  const variantsOf = (name: string): SkinVariant[] =>
+    known
+      .filter((item) => familyOf(item.name) === familyOf(name))
+      .map((item) => {
+        const range = rangeOf(compare(item.name), 'buy')
+        return {
+          item,
+          wear: WEARS.find((wear) => item.name.endsWith(`(${wear.name})`))?.name ?? null,
+          edition: item.name.includes('StatTrak') ? ('statTrak' as const) : ('normal' as const),
+          phase: PHASE.exec(item.name)?.[1] ?? null,
+          buy: range && {
+            lowCents: range.lowCents,
+            lowMarketId: range.best.marketId,
+            lowMarketName: range.best.marketName,
+            highCents: range.highCents,
+            highMarketId: range.best.marketId,
+            highMarketName: range.best.marketName,
+            offers: range.sites,
+          },
+        }
+      })
+      .sort((a, b) => a.edition.localeCompare(b.edition) || (a.phase ?? '').localeCompare(b.phase ?? '') || WEARS.findIndex(({ name: wear }) => wear === a.wear) - WEARS.findIndex(({ name: wear }) => wear === b.wear))
+
   const plan = (): Plan => {
     const steps = entries
       .filter((candidate) => candidate.inPlan)
@@ -379,6 +442,43 @@ export function createMockBackend(): Backend {
       const words = query.toLowerCase().split(/\s+/)
       return items.filter((item) => words.every((word) => item.name.toLowerCase().includes(word))).slice(0, limit)
     },
+    search_skins: ({ query, limit }) => {
+      const found = implementation.search_items({ query, limit })
+      const families = new Map(found.map((item) => [familyOf(item.name) + item.name.includes('StatTrak'), item]))
+      return [...families.values()].map((item) => {
+        const family = variantsOf(item.name)
+        const edition = family.find((variant) => variant.item.name === item.name)?.edition
+        const variants = family.filter((variant) => variant.edition === edition)
+        const lows = variants.flatMap(({ buy }) => buy?.lowCents ?? [])
+        const single = variants.length === 1 ? variants[0]?.buy : null
+        return {
+          item,
+          variants: variants.length,
+          anyPhase: hasPhases(item.name),
+          lowCents: lows.length ? Math.min(...lows) : null,
+          highCents: single ? single.highCents : lows.length ? Math.max(...lows) : null,
+        }
+      })
+    },
+    get_skin: ({ name }) => {
+      const variants = variantsOf(name)
+      const current = variants.find(({ item }) => item.name === name)
+      if (!current) throw { code: 'not_found', message: 'Diesen Skin kennt Skinwatch nicht.' }
+      const limits = FLOAT_LIMITS[familyOf(name)]
+      return {
+        item: current.item,
+        variants,
+        details: limits
+          ? {
+              minFloat: limits[0],
+              maxFloat: limits[1],
+              paintIndex: 282,
+              collections: [{ name: 'The Phoenix Collection', imageUrl: null }],
+              crates: [{ name: 'Operation Phoenix Weapon Case', imageUrl: mockImage('Kilowatt Case') }],
+            }
+          : null,
+      }
+    },
     open_item: () => null,
     compare_item: ({ name }) => {
       if (!base.has(name)) throw { code: 'not_found', message: 'Diesen Skin kennt Skinwatch nicht.' }
@@ -419,13 +519,20 @@ export function createMockBackend(): Backend {
       return null
     },
     compute_plan: plan,
+    ...mockLoadouts(known, variantsOf, () => emit('loadouts-updated', null), location.search.includes('empty')),
     get_inventory: () => {
       if (limited) return { items: [], totalBestCents: 0, hiddenCount: 0, fetchedAt: null }
       const valued = inventory.map((owned) => {
         const best = owned.marketable
           ? compare(owned.item.name).sell.find((offer) => !offer.warnings.includes('noPayoutToGermany'))
           : undefined
-        return { ...owned, bestSellCents: best?.totalCents ?? null, bestSellMarket: best?.marketName ?? null }
+        const range = owned.marketable ? rangeOf(compare(owned.item.name), 'sell') : null
+        return {
+          ...owned,
+          bestSellCents: best?.totalCents ?? null,
+          lowestSellCents: range?.lowCents ?? null,
+          bestSellMarket: best?.marketName ?? null,
+        }
       })
       return {
         items: state.account ? valued : [],
@@ -517,8 +624,21 @@ export function createMockBackend(): Backend {
       connection = { ...connection, mode: 'remote', server, online: true }
       return connection
     },
+    connection_login: ({ server, password }) => {
+      if (password === 'falsch') throw { code: 'invalid_login', message: 'E-Mail oder Passwort stimmt nicht.' }
+      unpaired = false
+      connection = { ...connection, mode: 'remote', server: server.replace(/^https:\/\//, '') || SERVER, online: true }
+      return connection
+    },
+    connection_has_login: () => !location.search.includes('nologin'),
+    connection_copied: () => {
+      const told = copied
+      copied = null
+      return told
+    },
     connection_close: () => {
-      connection = { ...connection, mode: connection.device === 'ios' ? 'none' : 'local', server: null }
+      if (connection.device === 'browser') unpaired = true
+      else connection = { ...connection, mode: connection.device === 'ios' ? 'none' : 'local', server: null }
       return connection
     },
   }

@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react'
 const query = new URLSearchParams(location.search)
 
 export const host = isTauri() ? 'tauri' : import.meta.env.DEV && !query.has('http') ? 'mock' : 'http'
+export const DEFAULT_SERVER: string = import.meta.env.VITE_SKINWATCH_SERVER ?? ''
 export const modKey = /Mac/.test(navigator.userAgent) ? '⌘' : 'Strg'
 export const shortcut = (key: string) => (modKey === '⌘' ? `⌘${key}` : `Strg ${key}`)
 

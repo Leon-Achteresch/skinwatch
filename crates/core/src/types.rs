@@ -214,6 +214,82 @@ pub struct Comparison {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct PriceRange {
+    #[ts(type = "number")]
+    pub low_cents: Cents,
+    pub low_market_id: String,
+    pub low_market_name: String,
+    #[ts(type = "number")]
+    pub high_cents: Cents,
+    pub high_market_id: String,
+    pub high_market_name: String,
+    pub offers: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Edition {
+    Normal,
+    StatTrak,
+    Souvenir,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SkinVariant {
+    pub item: CatalogItem,
+    pub wear: Option<String>,
+    pub edition: Edition,
+    pub phase: Option<String>,
+    pub buy: Option<PriceRange>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SkinSource {
+    pub name: String,
+    pub image_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SkinDetails {
+    pub min_float: f64,
+    pub max_float: f64,
+    pub paint_index: u32,
+    pub collections: Vec<SkinSource>,
+    pub crates: Vec<SkinSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Skin {
+    pub item: CatalogItem,
+    pub variants: Vec<SkinVariant>,
+    pub details: Option<SkinDetails>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SkinHit {
+    pub item: CatalogItem,
+    pub variants: u32,
+    pub any_phase: bool,
+    #[ts(type = "number | null")]
+    pub low_cents: Option<Cents>,
+    #[ts(type = "number | null")]
+    pub high_cents: Option<Cents>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct PlanOptions {
     pub max_markets: Option<u32>,
     pub instant_only: bool,
@@ -324,6 +400,10 @@ pub struct InventoryItem {
     #[ts(type = "number | null")]
     pub tradable_after: Option<UnixMs>,
     pub float_value: Option<f64>,
+    pub paint_seed: Option<u32>,
+    pub inspect_url: Option<String>,
+    #[ts(type = "number | null")]
+    pub lowest_sell_cents: Option<Cents>,
     #[ts(type = "number | null")]
     pub best_sell_cents: Option<Cents>,
     pub best_sell_market: Option<String>,
@@ -490,10 +570,87 @@ pub struct WidgetSnapshot {
 #[ts(export)]
 pub struct WidgetRow {
     pub name: String,
+    pub image_url: Option<String>,
+    pub market_id: String,
     pub market: String,
     #[ts(type = "number")]
     pub total_cents: Cents,
     pub target_reached: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Team {
+    T,
+    Ct,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SlotGroup {
+    Knife,
+    Gloves,
+    Agent,
+    Zeus,
+    MusicKit,
+    StartPistol,
+    Pistol,
+    MidTier,
+    Rifle,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LoadoutSlot {
+    pub team: Team,
+    pub group: SlotGroup,
+    pub weapon: Option<String>,
+    pub skin: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LoadoutDraft {
+    #[ts(type = "number | null")]
+    pub id: Option<i64>,
+    pub name: String,
+    #[ts(type = "number | null")]
+    pub budget_cents: Option<Cents>,
+    pub slots: Vec<LoadoutSlot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LoadoutSkin {
+    pub name: String,
+    pub conditions: Vec<SkinVariant>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Loadout {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub name: String,
+    #[ts(type = "number | null")]
+    pub budget_cents: Option<Cents>,
+    pub slots: Vec<LoadoutSlot>,
+    pub skins: Vec<LoadoutSkin>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LoadoutOption {
+    #[serde(flatten)]
+    pub skin: SkinHit,
+    pub collections: Vec<String>,
 }
 
 pub type FeeTable = BTreeMap<String, FeeProfile>;

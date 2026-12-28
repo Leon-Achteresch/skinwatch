@@ -61,6 +61,7 @@ async fn start(dir: &tempfile::TempDir, port: u16) -> Running {
         data_dir: dir.path().into(),
         public_url: None,
         assets: Arc::new(|_| None),
+        login: None,
     };
     let server = Server::start(config, Shared(Arc::default()), events.clone())
         .await
@@ -310,6 +311,76 @@ async fn commands_cannot_leave_their_path() {
             client.call(command, json!({})).await.unwrap_err().code,
             "unsupported",
             "{command}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_login_gives_the_same_connection_as_a_pairing_link() {
+    let (listener, address) = listener().await;
+    let server = tokio::spawn(async move {
+        let cookie = format!("Set-Cookie: skinwatch_session={TOKEN}; Path=/; HttpOnly");
+        let good = format!(
+            "HTTP/1.1 200 OK\r\n{cookie}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+        );
+        let (_, request) = accept(&listener, &good).await;
+        let old = r#"{"code":"unpaired","message":"Dieses Gerät ist nicht gekoppelt."}"#;
+        let old = format!(
+            "HTTP/1.1 401 Unauthorized\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{old}",
+            old.len()
+        );
+        accept(&listener, &old).await;
+        request
+    });
+    let link = format!("http://{address}");
+    let connection = login(&link, "ich@example.org", "geheim", "Mac").await;
+    let connection = connection.unwrap();
+    assert_eq!(connection.token, TOKEN);
+    assert_eq!(connection.server.as_str(), format!("{link}/"));
+    let refused = login(&link, "ich@example.org", "geheim", "Mac").await;
+    assert_eq!(refused.unwrap_err().code, "unexpected_answer");
+    let request = server.await.unwrap();
+    assert!(request.starts_with("POST /api/login HTTP/1.1"));
+    assert!(request.contains(r#""password":"geheim""#));
+}
+
+#[tokio::test]
+async fn a_server_without_login_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let running = start(&dir, 0).await;
+    let server = format!("http://{}", running.server.address());
+    let refused = login(&server, "ich@example.org", "geheim", "Mac").await;
+    let refused = refused.unwrap_err();
+    assert_eq!(refused.code, "login_not_set_up");
+    assert!(refused.message.contains("Code"));
+}
+
+#[test]
+fn a_password_only_goes_to_an_encrypted_server() {
+    for (address, server) in [
+        (" skins.example.org ", "https://skins.example.org/"),
+        (
+            "https://skins.example.org:8443/",
+            "https://skins.example.org:8443/",
+        ),
+        ("http://127.0.0.1:47800", "http://127.0.0.1:47800/"),
+        ("http://localhost:47800", "http://localhost:47800/"),
+    ] {
+        assert_eq!(link::parse_server(address).unwrap().as_str(), server);
+    }
+    for (address, code) in [
+        ("", "invalid_server"),
+        ("https://", "invalid_server"),
+        ("ftp://skins.example.org", "invalid_server"),
+        ("https://skins.example.org/pfad", "invalid_server"),
+        ("https://ich:geheim@skins.example.org", "invalid_server"),
+        ("http://skins.example.org", "insecure"),
+        ("http://192.168.178.20:47800", "insecure"),
+    ] {
+        assert_eq!(
+            link::parse_server(address).unwrap_err().code,
+            code,
+            "{address}"
         );
     }
 }

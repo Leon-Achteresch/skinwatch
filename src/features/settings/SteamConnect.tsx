@@ -1,10 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { LoaderCircle } from 'lucide-react'
 import { useId, useState } from 'react'
 import type { SteamAccount } from '@/bindings/SteamAccount'
 import { Button } from '@/components/ui/Button'
 import { TextInput } from '@/components/ui/Controls'
-import { Badge } from '@/components/ui/Display'
+import { Badge, MarketMark } from '@/components/ui/Display'
+import { ErrorText, Rise, Spinner } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
 import { usePlatform } from '@/lib/platform'
@@ -21,9 +21,10 @@ export function SteamConnect() {
 
   if (login.isPending) {
     return (
-      <div className="flex w-full flex-col items-center gap-4 py-3">
+      <Rise className="flex w-full flex-col items-center gap-4 py-3">
+        <MarketMark id="steam" name="Steam" className="size-10" />
         <p role="status" className="flex items-center gap-2.5 font-medium">
-          <LoaderCircle className="text-accent size-4 animate-spin" aria-hidden />
+          <Spinner className="text-accent size-4" />
           Warte auf die Anmeldung im Browser
         </p>
         <Button
@@ -35,7 +36,7 @@ export function SteamConnect() {
         >
           Abbrechen
         </Button>
-      </div>
+      </Rise>
     )
   }
   return (
@@ -51,12 +52,11 @@ export function SteamConnect() {
               login.mutate(undefined)
             }}
           >
+            <MarketMark id="steam" name="Steam" className="size-5" />
             Mit Steam anmelden
           </Button>
           {login.isError && (
-            <p role="alert" className="text-red-300">
-              {errorMessage(login.error)}
-            </p>
+            <ErrorText className="text-red-300">{errorMessage(login.error)}</ErrorText>
           )}
           <p className="text-soft text-center text-xs">Die App sieht dein Passwort nie und kann nicht handeln.</p>
           <div className="text-dim flex items-center gap-3 text-xs before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
@@ -91,9 +91,9 @@ export function SteamConnect() {
         </Button>
       </form>
       {setProfile.isError && (
-        <p id={errorId} role="alert" className="text-left text-red-300">
+        <ErrorText id={errorId} className="text-left text-red-300">
           {errorMessage(setProfile.error)}
-        </p>
+        </ErrorText>
       )}
     </div>
   )

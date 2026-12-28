@@ -11,16 +11,20 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use skinwatch_engine::{Engine, EngineConfig, EngineError, Secrets};
+use skinwatch_engine::{Engine, EngineConfig, EngineError, PriceArchive, Secrets};
 use skinwatch_server::{
-    Asset, Assets, Server, ServerConfig, ServerEvent, create_private_dir, write_private,
+    Asset, Assets, LoginConfig, Server, ServerConfig, ServerEvent, create_private_dir,
+    write_private,
 };
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
+use tokio_postgres::config::{Config as Database, SslMode};
 use url::Url;
+
+use crate::database::PriceDatabase;
 
 const USAGE: &str = "\
 skinwatch-server [OPTIONEN]        startet den Server
@@ -30,6 +34,14 @@ skinwatch-server pair [OPTIONEN]   zeigt einen Link zum Koppeln eines Handys
   --bind ADRESSE        SKINWATCH_BIND        Standard: 127.0.0.1:47800
   --public-url URL      SKINWATCH_PUBLIC_URL  Adresse hinter dem TLS-Proxy
   --assets ORDNER       SKINWATCH_ASSETS      gebaute Oberfläche, Standard: dist
+
+Anmelden mit E-Mail und Passwort (nur als Umgebungsvariablen, alle drei zusammen):
+  SKINWATCH_SUPABASE_URL    Adresse von Supabase
+  SKINWATCH_SUPABASE_KEY    der anon-Schlüssel von Supabase
+  SKINWATCH_OWNER           E-Mail des einzigen Kontos, das hineindarf
+
+Preise aller Skins in Postgres speichern (nur als Umgebungsvariable):
+  DATABASE_URL              postgres://benutzer:passwort@db:5432/postgres
 
 API-Schlüssel stehen in ORDNER/keys.json: {\"markt\": \"schlüssel\"}, nur für dich lesbar (chmod 600).
 Am einfachsten trägst du sie in den Einstellungen von Skinwatch ein.";
@@ -69,6 +81,44 @@ struct Options {
     bind: SocketAddr,
     public_url: Option<Url>,
     assets: PathBuf,
+    login: Option<LoginConfig>,
+    database: Option<Database>,
+}
+
+fn read_login(
+    environment: impl Fn(&str) -> Option<String>,
+) -> Result<Option<LoginConfig>, Failure> {
+    let variables = [
+        "SKINWATCH_SUPABASE_URL",
+        "SKINWATCH_SUPABASE_KEY",
+        "SKINWATCH_OWNER",
+    ];
+    match variables.map(environment) {
+        [None, None, None] => Ok(None),
+        [Some(url), Some(supabase_key), Some(owner)] => Ok(Some(LoginConfig {
+            supabase_url: Url::parse(&url)
+                .ok()
+                .filter(|url| matches!(url.scheme(), "http" | "https"))
+                .ok_or("SKINWATCH_SUPABASE_URL ist keine gültige Adresse.")?,
+            supabase_key,
+            owner,
+        })),
+        _ => Err(format!(
+            "Für die Anmeldung braucht es alle drei: {}.",
+            variables.join(", ")
+        )
+        .into()),
+    }
+}
+
+fn read_database(url: &str) -> Result<Database, Failure> {
+    let database: Database = url.parse().map_err(
+        |_| "DATABASE_URL ist nicht lesbar. So sieht sie aus: postgres://benutzer:passwort@db:5432/postgres",
+    )?;
+    if database.get_ssl_mode() == SslMode::Require {
+        return Err("DATABASE_URL verlangt mit sslmode=require eine verschlüsselte Verbindung, die kann Skinwatch nicht. Erreichst du die Datenbank über ein privates Netz, nimm sslmode=disable.".into());
+    }
+    Ok(database)
 }
 
 impl Options {
@@ -93,6 +143,10 @@ impl Options {
                 .or_else(|| environment(name))
                 .filter(|value| !value.is_empty())
         };
+        let text = |name: &str| {
+            let value = environment(name)?.to_string_lossy().trim().to_owned();
+            Some(value).filter(|value| !value.is_empty())
+        };
         let data_dir = value("SKINWATCH_DATA_DIR").ok_or("Der Datenordner fehlt (--data-dir).")?;
         let bind = value("SKINWATCH_BIND").unwrap_or("127.0.0.1:47800".into());
         let public_url =
@@ -107,6 +161,10 @@ impl Options {
                 .transpose()
                 .map_err(|_| "--public-url ist keine gültige Adresse.")?,
             assets: value("SKINWATCH_ASSETS").unwrap_or("dist".into()).into(),
+            login: read_login(text)?,
+            database: text("DATABASE_URL")
+                .map(|url| read_database(&url))
+                .transpose()?,
         })
     }
 }
@@ -121,11 +179,14 @@ async fn run(options: Options) -> Result<(), Failure> {
     let mut terminated = signal(SignalKind::terminate())?;
 
     let (engine_events, mut received) = mpsc::unbounded_channel();
-    let engine = Engine::open(
-        EngineConfig::new(options.data_dir.clone()),
-        Arc::new(keys),
-        engine_events,
-    )?;
+    let archive = options
+        .database
+        .map(|config| Arc::new(PriceDatabase::new(config)) as Arc<dyn PriceArchive>);
+    let config = EngineConfig {
+        archive,
+        ..EngineConfig::new(options.data_dir.clone())
+    };
+    let engine = Engine::open(config, Arc::new(keys), engine_events)?;
     if let Some(notice) = engine.startup_notice() {
         eprintln!("{notice}");
     }
@@ -150,6 +211,7 @@ async fn run(options: Options) -> Result<(), Failure> {
         data_dir: options.data_dir,
         public_url: options.public_url,
         assets,
+        login: options.login,
     };
     let server = Server::start(config, Arc::clone(&engine), events).await?;
     println!(
@@ -389,6 +451,8 @@ mod tests {
             bind: "127.0.0.1:47800".parse().unwrap(),
             public_url: None,
             assets: "dist".into(),
+            login: None,
+            database: None,
         };
         assert_eq!(read, Ok(expected));
         let read = options(
@@ -412,6 +476,43 @@ mod tests {
         );
         assert_eq!(options(&["--data-dir"], &[]).unwrap_err(), USAGE);
         assert_eq!(options(&["--verbose", "1"], &[]).unwrap_err(), USAGE);
+    }
+
+    #[test]
+    fn login_and_database_come_from_the_environment_and_stay_hidden() {
+        let login = [
+            ("SKINWATCH_SUPABASE_URL", "https://supabase.example"),
+            ("SKINWATCH_SUPABASE_KEY", " anon-geheim\n"),
+            ("SKINWATCH_OWNER", "ich@example.org"),
+        ];
+        let database = ("DATABASE_URL", "postgres://sw:pg-geheim@db:5432/postgres");
+        let args = ["--data-dir", "/a"];
+        let read = options(&args, &[&login[..], &[database]].concat()).unwrap();
+        assert_eq!(read.login.as_ref().unwrap().supabase_key, "anon-geheim");
+        assert!(read.database.is_some());
+        assert!(!format!("{read:?}").contains("geheim"));
+
+        let half = options(&args, &login[..2]).unwrap_err();
+        assert!(half.contains("SKINWATCH_OWNER") && !half.contains("geheim"));
+        let empty = login.map(|(name, _)| (name, ""));
+        assert_eq!(options(&args, &empty).unwrap().login, None);
+        let wrong = [("SKINWATCH_SUPABASE_URL", "supabase"), login[1], login[2]];
+        assert!(options(&args, &wrong).is_err());
+    }
+
+    #[test]
+    fn a_database_that_wants_encryption_is_refused() {
+        for (url, hint) in [
+            (
+                "postgres://sw:geheim@db/postgres?sslmode=require",
+                "sslmode",
+            ),
+            ("postgres://sw:geheim@db:port/postgres", "nicht lesbar"),
+        ] {
+            let refused = options(&["--data-dir", "/a"], &[("DATABASE_URL", url)]).unwrap_err();
+            assert!(refused.contains(hint), "{refused}");
+            assert!(!refused.contains("geheim"));
+        }
     }
 
     #[test]
@@ -506,6 +607,7 @@ mod tests {
             data_dir: data_dir.clone(),
             public_url: Some(Url::parse("https://a.example").unwrap()),
             assets: Arc::new(|_| None),
+            login: None,
         };
         let server = Server::start(config, Idle, broadcast::channel(1).0)
             .await

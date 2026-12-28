@@ -16,6 +16,10 @@ services:
     mem_limit: 1g
     environment:
       SKINWATCH_PUBLIC_URL: https://${SKINWATCH_HOST:?fehlt}
+      SKINWATCH_SUPABASE_URL: ${SKINWATCH_SUPABASE_URL:-}
+      SKINWATCH_SUPABASE_KEY: ${SKINWATCH_SUPABASE_KEY:-}
+      SKINWATCH_OWNER: ${SKINWATCH_OWNER:-}
+      DATABASE_URL: ${DATABASE_URL:-}
     volumes:
       - data:/data
 

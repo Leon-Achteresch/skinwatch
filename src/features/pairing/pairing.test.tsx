@@ -104,9 +104,22 @@ test('replaces the app by the pairing screen when the server no longer knows the
   expect(screen.getByText('App')).toBeInTheDocument()
   await act(async () => undefined)
   act(() => unpair())
+  expect(await screen.findByRole('heading', { name: 'Melde dich an' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Mit Code koppeln' }))
   expect(screen.getByRole('heading', { name: 'Verbinde dieses Gerät' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Mit E-Mail anmelden' }))
+  expect(screen.getByRole('heading', { name: 'Melde dich an' })).toBeInTheDocument()
 
   history.replaceState(null, '', '/#pair=ABCD-EFGH-JKMN')
   act(() => void window.dispatchEvent(new HashChangeEvent('hashchange')))
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Dieses Gerät verbinden?' })).toBeInTheDocument())
+})
+
+test('shows only the way with a code when the server has no login', async () => {
+  history.replaceState(null, '', '/?nologin')
+  renderGate(null)
+  await act(async () => undefined)
+  act(() => unpair())
+  expect(await screen.findByRole('heading', { name: 'Verbinde dieses Gerät' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Mit E-Mail anmelden' })).not.toBeInTheDocument()
 })

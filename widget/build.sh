@@ -16,14 +16,16 @@ rm -rf build
 appex=build/SkinwatchWidget.appex
 binary=$appex/Contents/MacOS/SkinwatchWidget
 info=$appex/Contents/Info.plist
-mkdir -p "$appex/Contents/MacOS"
+mkdir -p "$appex/Contents/MacOS" "$appex/Contents/Resources"
+cp ../src/assets/markets/csmoney.png "$appex/Contents/Resources/csmoneytrade.png"
+cp ../src/assets/markets/*.png "$appex/Contents/Resources/"
 
 slices=()
 for arch in "${archs[@]}"; do
   xcrun swiftc -parse-as-library -O -wmo -application-extension \
     -target "$arch-apple-macos$min_macos" -module-name SkinwatchWidget \
     -Xlinker -e -Xlinker _NSExtensionMain \
-    Model.swift SnapshotFile.swift Views.swift Widget.swift -o "build/widget-$arch"
+    Model.swift SnapshotFile.swift Thumbnails.swift Views.swift Widget.swift -o "build/widget-$arch"
   slices+=("build/widget-$arch")
 done
 lipo -create "${slices[@]}" -output "$binary"

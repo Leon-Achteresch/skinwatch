@@ -4,6 +4,7 @@ import type { MarketStatus } from '@/bindings/MarketStatus'
 import { Button } from '@/components/ui/Button'
 import { TextInput } from '@/components/ui/Controls'
 import { errorMessage } from '@/lib/api'
+import { ErrorText, Rise } from '@/components/ui/Motion'
 import { usePlatform } from '@/lib/platform'
 import { useCommand } from '@/lib/queries'
 
@@ -39,7 +40,7 @@ export function KeySection({ market }: { market: MarketStatus }) {
         API-Schlüssel {access === 'optionalKey' && <span className="text-dim font-normal">(freiwillig)</span>}
       </h3>
       {market.hasKey ? (
-        <div className="flex min-h-8 items-center gap-2">
+        <Rise key={String(confirming)} className="flex min-h-8 items-center gap-2">
           <KeyRound className="text-good size-4 shrink-0" aria-hidden />
           <span role="status" className="flex-1">
             {confirming ? 'Wirklich löschen?' : 'Schlüssel gespeichert'}
@@ -56,7 +57,7 @@ export function KeySection({ market }: { market: MarketStatus }) {
           ) : (
             <Button onClick={() => setConfirming(true)}>Löschen</Button>
           )}
-        </div>
+        </Rise>
       ) : (
         <form onSubmit={save} className="flex flex-col gap-2">
           <label htmlFor={inputId} className="text-soft">
@@ -84,9 +85,7 @@ export function KeySection({ market }: { market: MarketStatus }) {
         </form>
       )}
       {error != null && (
-        <p role="alert" className="text-red-300">
-          {errorMessage(error)}
-        </p>
+        <ErrorText className="text-red-300">{errorMessage(error)}</ErrorText>
       )}
       <p className="text-dim text-xs">
         Gib den Steam-Web-API-Schlüssel deines Accounts nie auf fremden Seiten ein. Dieser Schlüssel hier bleibt{' '}

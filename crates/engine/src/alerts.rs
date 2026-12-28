@@ -202,6 +202,8 @@ impl Engine {
                         let best = best_offer(side, &comparison, entry.quantity)?;
                         Some(WidgetRow {
                             name: entry.name.clone(),
+                            image_url: comparison.item.image_url.clone(),
+                            market_id: best.market_id.clone(),
                             market: best.market_name.clone(),
                             total_cents: best.total_cents,
                             target_reached: entry

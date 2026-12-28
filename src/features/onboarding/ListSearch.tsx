@@ -1,4 +1,5 @@
 import { Check } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { type ReactNode, useState } from 'react'
 import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { Side } from '@/bindings/Side'
@@ -6,6 +7,7 @@ import type { WatchEntry } from '@/bindings/WatchEntry'
 import { Button } from '@/components/ui/Button'
 import { TextInput } from '@/components/ui/Controls'
 import { ItemImage, ItemName, Skeleton } from '@/components/ui/Display'
+import { ListRow } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
 import { CATALOG_LOADING } from '@/features/search/SearchPalette'
 import { errorMessage } from '@/lib/api'
@@ -20,9 +22,7 @@ export function ListSearch() {
   const entries = useEntries()
   const searching = query.trim().length >= 2
   const listed = entries.data ?? []
-  const items = searching
-    ? (search.data ?? [])
-    : [...new Map(listed.map((entry) => [entry.item.name, entry.item])).values()]
+  const items = searching ? (search.data ?? []) : [...new Map(listed.map((entry) => [entry.item.name, entry.item])).values()]
   const error = search.error ?? entries.error
 
   return (
@@ -50,9 +50,11 @@ export function ListSearch() {
           </div>
         ) : items.length ? (
           <ul className="divide-line divide-y">
-            {items.map((item) => (
-              <ResultRow key={item.name} item={item} listed={listed} disabled={!entries.data} />
-            ))}
+            <AnimatePresence key={String(searching)} initial={false}>
+              {items.map((item) => (
+                <ResultRow key={item.name} item={item} listed={listed} disabled={!entries.data} />
+              ))}
+            </AnimatePresence>
           </ul>
         ) : (
           <Hint>
@@ -74,30 +76,27 @@ const Hint = ({ children }: { children: ReactNode }) => (
 
 function ResultRow({ item, listed, disabled }: { item: CatalogItem; listed: WatchEntry[]; disabled: boolean }) {
   return (
-    <li className="flex h-14 items-center gap-3 px-3 max-md:h-auto max-md:flex-wrap max-md:gap-y-1.5 max-md:py-2">
-      <ItemImage src={item.imageUrl} className="size-10" />
-      <span className="min-w-0 flex-1 text-left max-md:basis-3/5">
-        <ItemName item={item} />
-      </span>
-      {(['sell', 'buy'] as const).map((side) => (
-        <SideButton
-          key={side}
-          side={side}
-          name={item.name}
-          entry={listed.find((entry) => entry.side === side && entry.item.name === item.name)}
-          disabled={disabled}
-        />
-      ))}
-    </li>
+    <ListRow>
+      <div className="flex h-14 items-center gap-3 px-3 max-md:h-auto max-md:flex-wrap max-md:gap-y-1.5 max-md:py-2">
+        <ItemImage src={item.imageUrl} className="h-10 w-13" />
+        <span className="min-w-0 flex-1 text-left max-md:basis-3/5">
+          <ItemName item={item} />
+        </span>
+        {(['sell', 'buy'] as const).map((side) => (
+          <SideButton
+            key={side}
+            side={side}
+            name={item.name}
+            entry={listed.find((entry) => entry.side === side && entry.item.name === item.name)}
+            disabled={disabled}
+          />
+        ))}
+      </div>
+    </ListRow>
   )
 }
 
-function SideButton({ side, name, entry, disabled }: {
-  side: Side
-  name: string
-  entry: WatchEntry | undefined
-  disabled: boolean
-}) {
+function SideButton({ side, name, entry, disabled }: { side: Side; name: string; entry: WatchEntry | undefined; disabled: boolean }) {
   const add = useCommand('add_entry')
   const remove = useCommand('remove_entry')
   const label = side === 'sell' ? 'Verkaufen' : 'Kaufen'

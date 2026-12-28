@@ -1,15 +1,15 @@
 use skinwatch_core::types::{
     AlertEvent, AppState, CatalogItem, Cents, Comparison, Confidence, FeeProfile, History,
-    NewWatchEntry, Plan, PlanOptions, Settings, WatchEntry,
+    NewWatchEntry, Plan, PlanOptions, Settings, Skin, SkinHit, UnixMs, WatchEntry,
 };
 use url::Url;
 
 use crate::db::{self, json};
 use crate::schedule::{DAY, Failure, Schedule};
-use crate::state::Entry;
+use crate::state::{Entry, View};
 use crate::{Engine, EngineError, urls};
 
-const MAX_TARGET: Cents = 100_000_000;
+pub const MAX_TARGET: Cents = 100_000_000;
 const MAX_BPS: u32 = 5_000;
 const MAX_FIXED_FEE: Cents = 100_000;
 const MAX_PAYOUT_MINIMUM: Cents = 1_000_000;
@@ -115,6 +115,35 @@ impl Engine {
         Ok(catalog.search(query, limit.min(100)))
     }
 
+    pub async fn search_skins(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<SkinHit>, EngineError> {
+        if query.len() > MAX_QUERY_LENGTH {
+            return Ok(Vec::new());
+        }
+        let now = self.now();
+        let view = self.state().view();
+        let query = query.to_owned();
+        crate::blocking(move || view.search_skins(&query, limit.min(100), now)).await
+    }
+
+    pub async fn get_skin(&self, name: &str) -> Result<Skin, EngineError> {
+        let now = self.now();
+        let view = self.known_view(name)?;
+        let name = name.to_owned();
+        crate::blocking(move || view.skin(&name, now)).await
+    }
+
+    fn known_view(&self, name: &str) -> Result<View, EngineError> {
+        let state = self.state();
+        if !state.knows(name) {
+            return Err(unknown_item());
+        }
+        Ok(state.view())
+    }
+
     pub async fn open_item(&self, name: &str) -> Result<(), EngineError> {
         let now = self.now();
         {
@@ -131,13 +160,7 @@ impl Engine {
 
     pub async fn compare_item(&self, name: &str, quantity: u32) -> Result<Comparison, EngineError> {
         let now = self.now();
-        let view = {
-            let state = self.state();
-            if !state.knows(name) {
-                return Err(unknown_item());
-            }
-            state.view()
-        };
+        let view = self.known_view(name)?;
         let name = name.to_owned();
         crate::blocking(move || view.compare(&name, quantity.max(1), now)).await
     }
@@ -151,11 +174,17 @@ impl Engine {
             .get(name)
             .cloned()
             .unwrap_or_default();
+        let archived = self.archived_history(name, since).await;
         let name = name.to_owned();
-        let points = self
+        let mut points = self
             .db
             .call(move |connection| db::points(connection, &name, since))
             .await?;
+        if let Some(archived) = archived {
+            let first = archived.first().map_or(UnixMs::MAX, |point| point.at);
+            points.retain(|point| point.at < first);
+            points.extend(archived);
+        }
         Ok(History { points, sales })
     }
 

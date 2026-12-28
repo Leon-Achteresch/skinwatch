@@ -7,20 +7,41 @@ import type { Comparison } from '@/bindings/Comparison'
 import type { FeeProfile } from '@/bindings/FeeProfile'
 import type { History } from '@/bindings/History'
 import type { Inventory } from '@/bindings/Inventory'
+import type { Loadout } from '@/bindings/Loadout'
+import type { LoadoutDraft } from '@/bindings/LoadoutDraft'
+import type { LoadoutOption } from '@/bindings/LoadoutOption'
 import type { NewWatchEntry } from '@/bindings/NewWatchEntry'
 import type { Plan } from '@/bindings/Plan'
 import type { PlanOptions } from '@/bindings/PlanOptions'
 import type { Settings } from '@/bindings/Settings'
+import type { Skin } from '@/bindings/Skin'
+import type { SkinHit } from '@/bindings/SkinHit'
+import type { SlotGroup } from '@/bindings/SlotGroup'
 import type { SteamAccount } from '@/bindings/SteamAccount'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { createHttpBackend } from './http'
 import type { PhonePairing, PhoneStatus } from './phone'
 import { type ConnectionStatus, host, setUnpaired } from './platform'
 
+export interface Login {
+  server: string
+  email: string
+  password: string
+  deviceName: string
+}
+
+export interface CopiedLists {
+  entries: number
+  loadouts: number
+  missed: number
+}
+
 export interface Commands {
   get_state: { args: undefined; result: AppState }
   refresh_prices: { args: undefined; result: null }
   search_items: { args: { query: string; limit: number }; result: CatalogItem[] }
+  search_skins: { args: { query: string; limit: number }; result: SkinHit[] }
+  get_skin: { args: { name: string }; result: Skin }
   open_item: { args: { name: string }; result: null }
   compare_item: { args: { name: string; quantity: number }; result: Comparison }
   item_history: { args: { name: string; days: number }; result: History }
@@ -29,6 +50,10 @@ export interface Commands {
   update_entry: { args: { entry: WatchEntry }; result: WatchEntry }
   remove_entry: { args: { id: number }; result: null }
   compute_plan: { args: { options: PlanOptions }; result: Plan }
+  list_loadouts: { args: undefined; result: Loadout[] }
+  save_loadout: { args: { loadout: LoadoutDraft }; result: Loadout }
+  remove_loadout: { args: { id: number }; result: null }
+  loadout_options: { args: { group: SlotGroup; weapon: string | null }; result: LoadoutOption[] }
   get_inventory: { args: undefined; result: Inventory }
   refresh_inventory: { args: undefined; result: Inventory }
   import_inventory: { args: { json: string }; result: Inventory }
@@ -51,6 +76,9 @@ export interface Commands {
   phone_revoke: { args: { id: string }; result: PhoneStatus }
   connection_status: { args: undefined; result: ConnectionStatus }
   connection_open: { args: { link: string; deviceName: string }; result: ConnectionStatus }
+  connection_login: { args: Login; result: ConnectionStatus }
+  connection_has_login: { args: undefined; result: boolean }
+  connection_copied: { args: undefined; result: CopiedLists | null }
   connection_close: { args: undefined; result: ConnectionStatus }
 }
 
@@ -59,9 +87,11 @@ export interface Events {
   'prices-updated': null
   'inventory-updated': null
   'entries-updated': null
+  'loadouts-updated': null
   alert: AlertEvent
   'open-item': string
   'open-pairing': string
+  'lists-copied': null
   connection: boolean
   unpaired: null
 }

@@ -1,3 +1,7 @@
+use std::iter::once;
+
+use crate::types::{CatalogItem, Edition, SkinVariant};
+
 pub const PHASES: [&str; 8] = [
     "Phase 1",
     "Phase 2",
@@ -10,24 +14,81 @@ pub const PHASES: [&str; 8] = [
 ];
 
 const WEARS: [&str; 5] = [
-    "Factory New",
-    "Minimal Wear",
-    "Field-Tested",
-    "Well-Worn",
-    "Battle-Scarred",
+    " (Factory New)",
+    " (Minimal Wear)",
+    " (Field-Tested)",
+    " (Well-Worn)",
+    " (Battle-Scarred)",
 ];
 
-fn split_wear(name: &str) -> (&str, Option<&str>) {
+const EDITIONS: [(Edition, &str); 3] = [
+    (Edition::Normal, ""),
+    (Edition::StatTrak, "StatTrak™ "),
+    (Edition::Souvenir, "Souvenir "),
+];
+
+fn split_wear(name: &str) -> (&str, Option<&'static str>) {
     WEARS
         .iter()
-        .find_map(|wear| {
-            let base = name
-                .strip_suffix(')')?
-                .strip_suffix(wear)?
-                .strip_suffix(" (")?;
-            Some((base, Some(&name[base.len()..])))
-        })
+        .find_map(|wear| Some((name.strip_suffix(wear)?, Some(*wear))))
         .unwrap_or((name, None))
+}
+
+fn split_star(name: &str) -> (&str, &str) {
+    name.split_at(if name.starts_with("★ ") {
+        "★ ".len()
+    } else {
+        0
+    })
+}
+
+pub struct SkinName {
+    pub family: String,
+    pub edition: Edition,
+    pub phase: Option<&'static str>,
+    pub wear: Option<&'static str>,
+}
+
+pub fn split_name(name: &str) -> SkinName {
+    let (plain, phase) = split_phase(name);
+    let (base, wear) = split_wear(&plain);
+    let (star, rest) = split_star(base);
+    let (edition, prefix) = EDITIONS[1..]
+        .iter()
+        .find(|(_, prefix)| rest.starts_with(prefix))
+        .unwrap_or(&EDITIONS[0]);
+    SkinName {
+        family: format!("{star}{}", &rest[prefix.len()..]),
+        edition: *edition,
+        phase,
+        wear: wear.map(|wear| wear.trim_matches([' ', '(', ')'])),
+    }
+}
+
+pub fn family_names(family: &str) -> Vec<String> {
+    let (star, rest) = split_star(family);
+    let phases = PHASES.into_iter().filter(|_| is_plain_doppler(family));
+    let phases: Vec<_> = once(None).chain(phases.map(Some)).collect();
+    let mut names = Vec::new();
+    for (_, prefix) in EDITIONS {
+        for phase in &phases {
+            for wear in once("").chain(WEARS) {
+                names.push(with_phase(&format!("{star}{prefix}{rest}{wear}"), *phase));
+            }
+        }
+    }
+    names
+}
+
+pub fn unpriced_variant(item: CatalogItem) -> SkinVariant {
+    let name = split_name(&item.name);
+    SkinVariant {
+        item,
+        wear: name.wear.map(str::to_owned),
+        edition: name.edition,
+        phase: name.phase.map(str::to_owned),
+        buy: None,
+    }
 }
 
 pub fn with_phase(name: &str, phase: Option<&str>) -> String {
@@ -82,6 +143,50 @@ mod tests {
             market_hash_name("Glock-18 | Gamma Doppler Emerald (Minimal Wear)"),
             "Glock-18 | Gamma Doppler (Minimal Wear)"
         );
+    }
+
+    #[test]
+    fn names_split_into_family_edition_phase_and_wear() {
+        let split = |name: &str| {
+            let name = split_name(name);
+            (name.family, name.edition, name.phase, name.wear)
+        };
+        for (name, family, edition, phase, wear) in [
+            (
+                "★ StatTrak™ Karambit | Gamma Doppler Phase 2 (Minimal Wear)",
+                "★ Karambit | Gamma Doppler",
+                Edition::StatTrak,
+                Some("Phase 2"),
+                Some("Minimal Wear"),
+            ),
+            (
+                "Souvenir AWP | Dragon Lore (Factory New)",
+                "AWP | Dragon Lore",
+                Edition::Souvenir,
+                None,
+                Some("Factory New"),
+            ),
+            (
+                "★ StatTrak™ Karambit",
+                "★ Karambit",
+                Edition::StatTrak,
+                None,
+                None,
+            ),
+            (
+                "Rio 2022 Dust II Souvenir Package",
+                "Rio 2022 Dust II Souvenir Package",
+                Edition::Normal,
+                None,
+                None,
+            ),
+            ("", "", Edition::Normal, None, None),
+        ] {
+            assert_eq!(split(name), (family.into(), edition, phase, wear), "{name}");
+            assert!(family_names(family).iter().any(|known| known == name));
+        }
+        assert_eq!(family_names("AK-47 | Redline").len(), 18);
+        assert_eq!(family_names("★ Karambit | Doppler").len(), 162);
     }
 
     #[test]

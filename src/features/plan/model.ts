@@ -3,11 +3,10 @@ import type { Offer } from '@/bindings/Offer'
 import type { Plan } from '@/bindings/Plan'
 import type { PlanOptions } from '@/bindings/PlanOptions'
 import type { PlanStep } from '@/bindings/PlanStep'
-import type { Side } from '@/bindings/Side'
 import type { UnplacedReason } from '@/bindings/UnplacedReason'
 import type { WatchEntry } from '@/bindings/WatchEntry'
+import { rangeOf } from '@/features/compare/ranking'
 import { formatMoney } from '@/lib/format'
-import { isTrustworthy } from '@/lib/labels'
 import { useComparison } from '@/lib/queries'
 import { planMoney } from './money'
 
@@ -44,9 +43,6 @@ export function planWarnings(plan: Plan): string[] {
   ]
 }
 
-const matches = (side: Side, options: PlanOptions) => (offer: Offer) =>
-  isTrustworthy(side, offer) && (!options.confirmedFeesOnly || !offer.warnings.includes('feesUnconfirmed'))
-
 const reaches = (entry: WatchEntry, target: number) => (offer: Offer) =>
   entry.side === 'sell' ? offer.totalCents >= target : offer.totalCents <= target
 
@@ -55,24 +51,36 @@ export function useEntryStatus(entry: WatchEntry, plan: Plan | undefined, option
   const reason = (entry.inPlan && plan?.unplaced.find((unplaced) => unplaced.entryId === entry.id)?.reason) || null
   const placed = steps.length > 0
   const searchBest = !placed && (!entry.inPlan || reason !== null)
-  const comparison = useComparison(searchBest ? entry.item.name : null, entry.quantity)
-  const list = entry.side === 'buy' ? 'buy' : options.instantOnly ? 'sellNow' : 'sell'
-  const best = searchBest ? comparison.data?.[list].find(matches(entry.side, options)) : undefined
+  const comparison = useComparison(entry.item.name, entry.quantity)
+  const known = comparison.data && (options.instantOnly ? { ...comparison.data, sell: [] } : comparison.data)
+  const span = known && rangeOf(known, entry.side, entry.quantity)
+  const accepts = ({ warnings }: Offer) =>
+    !(options.confirmedFeesOnly && warnings.includes('feesUnconfirmed')) && !(entry.side === 'buy' && warnings.includes('belowMinimum'))
+  const best = (searchBest && known && rangeOf(known, entry.side, entry.quantity, accepts)?.best) || undefined
   const offers = placed ? steps.map((step) => step.offer) : best ? [best] : []
   const balanceOnly = steps.some(isBalanceOnlyStep)
   const money = plan && placed ? steps.map(planMoney(plan).step) : []
   const creditCents = money.reduce((total, step) => total + step.creditCents, 0)
-  const known = entry.targetCents !== null && offers.length > 0 && !balanceOnly && !creditCents
+  const cents = placed ? money.reduce((total, step) => total + step.cents, 0) : (best?.totalCents ?? 0) * entry.quantity
+  const units = placed ? steps.reduce((total, step) => total + step.quantity, 0) : entry.quantity
+  const eachCents = placed && !balanceOnly && !creditCents ? Math.round(cents / units) : null
+  const range = span && {
+    ...span,
+    lowCents: Math.min(span.lowCents, eachCents ?? Infinity),
+    highCents: Math.max(span.highCents, eachCents ?? 0),
+  }
+  const comparable = entry.targetCents !== null && offers.length > 0 && !balanceOnly && !creditCents
   return {
     loading: searchBest && comparison.isPending,
     muted: !placed || balanceOnly,
     reason,
     placed,
     offers,
-    cents: placed ? money.reduce((total, step) => total + step.cents, 0) : (best?.totalCents ?? 0) * entry.quantity,
+    range,
+    cents,
     creditCents,
-    units: placed ? steps.reduce((total, step) => total + step.quantity, 0) : entry.quantity,
-    reached: known ? offers.every(reaches(entry, entry.targetCents ?? 0)) : null,
+    units,
+    reached: comparable ? offers.every(reaches(entry, entry.targetCents ?? 0)) : null,
     gapCents: best && entry.targetCents !== null ? Math.abs(best.totalCents - entry.targetCents) : 0,
   }
 }

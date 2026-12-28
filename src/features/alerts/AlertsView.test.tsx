@@ -91,7 +91,7 @@ test('an entry without goal and alarm leaves the list and can be restored', asyn
 })
 
 test('an unknown price is named as unknown', async () => {
-  overrides.compare_item = () => ({ item: null, sell: [], buy: [], links: [] })
+  overrides.compare_item = () => ({ item: { name: AWP }, sell: [], sellNow: [], buy: [], links: [], bestSell: null, bestBuy: null })
   show()
   const row = await goalRow(AWP)
   expect(await row.findByText('unbekannt')).toBeVisible()

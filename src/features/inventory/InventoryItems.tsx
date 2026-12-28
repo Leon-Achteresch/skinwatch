@@ -1,11 +1,13 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Check } from 'lucide-react'
+import { motion } from 'motion/react'
 import { type ReactNode, type RefObject, useCallback, useRef, useState } from 'react'
 import type { InventoryItem } from '@/bindings/InventoryItem'
-import { Badge, ItemImage, ItemName } from '@/components/ui/Display'
+import { Badge, ItemImage, ItemName, MarketName } from '@/components/ui/Display'
 import { cx } from '@/lib/cx'
 import { formatCount, formatMoney } from '@/lib/format'
 import { useMedia } from '@/lib/media'
+import { useMarketIds } from '@/lib/queries'
 import { formatFloat, holdText, type Selection, stackValue } from './model'
 
 export type Layout = 'grid' | 'table'
@@ -15,6 +17,7 @@ interface ItemProps {
   amount: number
   listed: boolean
   warning: string | undefined
+  marketId: string | undefined
   onAmount: (assetId: string, amount: number) => void
   openItem: (name: string) => void
 }
@@ -32,14 +35,15 @@ interface InventoryItemsProps {
 
 const CARD_MIN_WIDTH = 188
 const CARD_MIN_WIDTH_COMPACT = 160
-const ROW_HEIGHT = { grid: 264, table: 52 }
+const ROW_HEIGHT = { grid: 270, table: 56 }
 const COMPACT_ROW_HEIGHT = 88
-const TABLE_COLUMNS = 'grid-cols-[36px_minmax(0,1fr)_104px_56px_140px_112px]'
+const TABLE_COLUMNS = 'grid-cols-[36px_minmax(0,1fr)_104px_52px_126px_164px]'
 const COVER =
   'after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent'
 
 export function InventoryItems({ page, items, layout, selection, listedNames, warnings, onAmount, openItem }: InventoryItemsProps) {
   const scroller = useRef<HTMLDivElement>(null)
+  const marketIds = useMarketIds()
   const compact = useMedia('(max-width: 959.98px)')
   const [{ width, top }, setBox] = useState({ width: 0, top: 0 })
   const measure = useCallback((node: HTMLDivElement) => {
@@ -101,6 +105,7 @@ export function InventoryItems({ page, items, layout, selection, listedNames, wa
                   amount={selection.get(owned.assetId) ?? 0}
                   listed={listedNames.has(owned.item.name)}
                   warning={warnings.get(owned.bestSellMarket ?? '')}
+                  marketId={marketIds.get(owned.bestSellMarket ?? '')}
                   onAmount={onAmount}
                   openItem={openItem}
                 />
@@ -113,17 +118,18 @@ export function InventoryItems({ page, items, layout, selection, listedNames, wa
   )
 }
 
-function GridCard({ owned, amount, listed, warning, onAmount, openItem }: ItemProps) {
+function GridCard({ owned, amount, listed, warning, marketId, onAmount, openItem }: ItemProps) {
   const { item, quantity } = owned
   const hold = holdText(owned)
   return (
-    <article
+    <motion.article
+      whileHover={{ y: -2 }}
       className={cx(
-        'bg-surface relative flex h-full flex-col overflow-hidden rounded-2xl border transition-colors',
+        'bg-surface relative flex h-full flex-col overflow-hidden rounded-2xl border',
         amount ? 'border-accent' : 'border-line hover:border-neutral-600',
       )}
     >
-      <ItemImage src={item.imageUrl} className="h-30 w-full rounded-none!" />
+      <ItemImage src={item.imageUrl} size="large" className="h-30 w-full rounded-none! [&_img]:p-2" />
       <div className="absolute top-2 right-2 flex flex-col items-end gap-1">
         {hold && <OnImage><Badge tone="warn">{hold}</Badge></OnImage>}
         {listed && <OnImage><ListedBadge /></OnImage>}
@@ -144,7 +150,7 @@ function GridCard({ owned, amount, listed, warning, onAmount, openItem }: ItemPr
           <ItemName item={item} />
         </button>
         <div className="money">
-          {warning && <Warning text={warning} />}
+          {warning ? <Warning text={warning} /> : <p className="text-dim h-4 text-[11px] leading-4"><LowEnd owned={owned} /></p>}
           <div className="flex items-baseline gap-1.5">
             <Proceeds owned={owned} className="text-[16px] leading-6 font-semibold" />
             {quantity > 1 && owned.bestSellCents !== null && (
@@ -152,7 +158,7 @@ function GridCard({ owned, amount, listed, warning, onAmount, openItem }: ItemPr
             )}
           </div>
           <div className="text-dim flex h-4 justify-between gap-2 text-[11px] leading-4">
-            <span className="truncate">{owned.bestSellMarket}</span>
+            {owned.bestSellMarket ? <MarketName id={marketId} name={owned.bestSellMarket} /> : <span />}
             {owned.floatValue !== null && (
               <span className="font-mono">
                 <span className="sr-only">Float </span>
@@ -162,7 +168,7 @@ function GridCard({ owned, amount, listed, warning, onAmount, openItem }: ItemPr
           </div>
         </div>
       </div>
-    </article>
+    </motion.article>
   )
 }
 
@@ -183,14 +189,14 @@ function TableHead() {
   )
 }
 
-function TableRow({ owned, amount, listed, warning, onAmount, openItem }: ItemProps) {
+function TableRow({ owned, amount, listed, warning, marketId, onAmount, openItem }: ItemProps) {
   const { item, quantity } = owned
   const hold = holdText(owned)
   return (
     <div
       role="presentation"
       className={cx(
-        'border-line relative grid h-full items-center gap-3 border-b transition-colors',
+        'border-line relative grid h-full items-center gap-3 border-b',
         TABLE_COLUMNS,
         amount ? 'bg-accent/5' : 'hover:bg-surface',
       )}
@@ -199,7 +205,7 @@ function TableRow({ owned, amount, listed, warning, onAmount, openItem }: ItemPr
         <SelectBox owned={owned} amount={amount} onAmount={onAmount} />
       </span>
       <span role="cell" className="flex min-w-0 items-center gap-3">
-        <ItemImage src={item.imageUrl} className="size-9" />
+        <ItemImage src={item.imageUrl} className="h-10 w-13" />
         <button
           type="button"
           aria-label={`${item.name} vergleichen`}
@@ -221,23 +227,28 @@ function TableRow({ owned, amount, listed, warning, onAmount, openItem }: ItemPr
         {listed && !(hold && warning) && <ListedBadge />}
       </span>
       <span role="cell" className="money flex min-w-0 flex-col items-end">
-        <Proceeds owned={owned} className="font-semibold" />
+        <span className="whitespace-nowrap">
+          <span className="text-dim text-[11px]">
+            <LowEnd owned={owned} />
+          </span>{' '}
+          <Proceeds owned={owned} className="font-semibold" />
+        </span>
         {owned.bestSellMarket && (
-          <span className="text-dim max-w-full truncate text-[11px] leading-4">{owned.bestSellMarket}</span>
+          <MarketName id={marketId} name={owned.bestSellMarket} className="text-dim text-[11px] leading-4" />
         )}
       </span>
     </div>
   )
 }
 
-function CompactRow({ owned, amount, listed, warning, onAmount, openItem }: ItemProps) {
+function CompactRow({ owned, amount, listed, warning, marketId, onAmount, openItem }: ItemProps) {
   const { item, quantity } = owned
   const hold = holdText(owned)
   return (
     <div
       role="presentation"
       className={cx(
-        'border-line relative grid h-full grid-cols-[36px_44px_minmax(0,1fr)_auto] content-center items-center gap-x-2 gap-y-1 border-b',
+        'border-line relative grid h-full grid-cols-[36px_56px_minmax(0,1fr)_auto] content-center items-center gap-x-2 gap-y-1 border-b',
         amount > 0 && 'bg-accent/5',
       )}
     >
@@ -245,7 +256,7 @@ function CompactRow({ owned, amount, listed, warning, onAmount, openItem }: Item
         <SelectBox owned={owned} amount={amount} onAmount={onAmount} />
       </span>
       <span role="cell" className="contents">
-        <ItemImage src={item.imageUrl} className="row-span-2 size-11 self-start" />
+        <ItemImage src={item.imageUrl} className="row-span-2 h-11 w-14 self-start" />
         <button
           type="button"
           aria-label={`${item.name} vergleichen`}
@@ -257,10 +268,15 @@ function CompactRow({ owned, amount, listed, warning, onAmount, openItem }: Item
       </span>
       <span role="cell" className="money flex min-w-0 flex-col items-end">
         <Proceeds owned={owned} className="text-[15px] font-semibold" />
-        {owned.bestSellMarket && <span className="text-dim text-[11px] leading-4">{owned.bestSellMarket}</span>}
+        {owned.bestSellMarket && (
+          <MarketName id={marketId} name={owned.bestSellMarket} className="text-dim text-[11px] leading-4" />
+        )}
       </span>
       <span role="cell" className="scroll-row col-span-2 flex min-h-5 items-center gap-1.5">
         {quantity > 1 && <Amount owned={owned} amount={amount} onAmount={onAmount} />}
+        {lowEnd(owned) !== null && (
+          <span className="money text-dim text-[11px] whitespace-nowrap">ab {formatMoney(lowEnd(owned) ?? 0)}</span>
+        )}
         {hold && <Badge tone="warn">{hold}</Badge>}
         {listed && <ListedBadge />}
         {warning && <span className="text-warn text-[11px] whitespace-nowrap">{warning}</span>}
@@ -288,6 +304,14 @@ const ListedBadge = () => (
     Im Verkauf
   </Badge>
 )
+
+const lowEnd = ({ marketable, lowestSellCents, bestSellCents, quantity }: InventoryItem) =>
+  marketable && lowestSellCents !== null && lowestSellCents !== bestSellCents ? lowestSellCents * quantity : null
+
+function LowEnd({ owned }: { owned: InventoryItem }) {
+  const cents = lowEnd(owned)
+  return cents === null ? null : `${formatMoney(cents)} bis`
+}
 
 function Proceeds({ owned, className }: { owned: InventoryItem; className: string }) {
   const value = stackValue(owned)

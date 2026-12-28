@@ -1,6 +1,7 @@
 import { Clock, CloudOff, Lock, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card, EmptyState } from '@/components/ui/Display'
+import { ErrorText, Rise } from '@/components/ui/Motion'
 import { errorCode, errorMessage } from '@/lib/api'
 import { useCommand } from '@/lib/queries'
 import { InventoryImport } from './InventoryImport'
@@ -65,9 +66,7 @@ export function InventoryProblem({ error, busy, onRetry, onImport, onImported }:
         </Button>
       </div>
       {openUrl.isError && (
-        <p role="alert" className="text-red-300">
-          Der Browser lässt sich nicht öffnen: {errorMessage(openUrl.error)}
-        </p>
+        <ErrorText className="text-red-300">Der Browser lässt sich nicht öffnen: {errorMessage(openUrl.error)}</ErrorText>
       )}
     </EmptyState>
   )
@@ -76,7 +75,7 @@ export function InventoryProblem({ error, busy, onRetry, onImport, onImported }:
 export function ProblemBanner({ error, onImport }: { error: unknown; onImport: () => void }) {
   const { title, detail } = explain(error)
   return (
-    <div role="alert" className="border-warn/30 bg-warn/10 mx-5 mb-3 flex items-center gap-2 rounded-lg border py-1.5 pr-1.5 pl-3 max-md:mx-4 max-md:flex-wrap">
+    <Rise role="alert" className="border-warn/30 bg-warn/10 mx-5 mb-3 flex items-center gap-2 rounded-lg border py-1.5 pr-1.5 pl-3 max-md:mx-4 max-md:flex-wrap">
       <TriangleAlert className="text-warn size-4 shrink-0" aria-hidden />
       <p className="min-w-0 flex-1">
         <strong className="font-medium">{title}.</strong>{' '}
@@ -88,6 +87,6 @@ export function ProblemBanner({ error, onImport }: { error: unknown; onImport: (
       <Button className="touch:h-11! h-7! max-md:ml-6" onClick={onImport}>
         Selbst importieren
       </Button>
-    </div>
+    </Rise>
   )
 }

@@ -10,6 +10,8 @@ pub const COMMANDS: &[&str] = &[
     "get_state",
     "refresh_prices",
     "search_items",
+    "search_skins",
+    "get_skin",
     "open_item",
     "compare_item",
     "item_history",
@@ -18,6 +20,10 @@ pub const COMMANDS: &[&str] = &[
     "update_entry",
     "remove_entry",
     "compute_plan",
+    "list_loadouts",
+    "save_loadout",
+    "remove_loadout",
+    "loadout_options",
     "get_inventory",
     "refresh_inventory",
     "import_inventory",
@@ -62,6 +68,14 @@ impl Engine {
                 let query: String = arg(args, "query")?;
                 reply(self.search_items(&query, arg(args, "limit")?).await?)
             }
+            "search_skins" => {
+                let query: String = arg(args, "query")?;
+                reply(self.search_skins(&query, arg(args, "limit")?).await?)
+            }
+            "get_skin" => {
+                let name: String = arg(args, "name")?;
+                reply(self.get_skin(&name).await?)
+            }
             "open_item" => {
                 let name: String = arg(args, "name")?;
                 reply(self.open_item(&name).await?)
@@ -83,6 +97,13 @@ impl Engine {
             "update_entry" => reply(self.update_entry(arg(args, "entry")?).await?),
             "remove_entry" => reply(self.remove_entry(arg(args, "id")?).await?),
             "compute_plan" => reply(self.compute_plan(arg(args, "options")?).await?),
+            "list_loadouts" => reply(self.list_loadouts().await?),
+            "save_loadout" => reply(self.save_loadout(arg(args, "loadout")?).await?),
+            "remove_loadout" => reply(self.remove_loadout(arg(args, "id")?).await?),
+            "loadout_options" => {
+                let weapon = arg(args, "weapon")?;
+                reply(self.loadout_options(arg(args, "group")?, weapon).await?)
+            }
             "get_inventory" => reply(self.get_inventory().await?),
             "refresh_inventory" => reply(self.refresh_inventory().await?),
             "import_inventory" => {
@@ -143,6 +164,7 @@ impl EngineEvent {
             Self::PricesUpdated => Some("prices-updated"),
             Self::InventoryUpdated => Some("inventory-updated"),
             Self::EntriesUpdated => Some("entries-updated"),
+            Self::LoadoutsUpdated => Some("loadouts-updated"),
             Self::Alert(_) => Some("alert"),
             Self::Widget(_) => Some("widget"),
         }
@@ -153,7 +175,10 @@ impl EngineEvent {
             Self::StateChanged(state) => reply(state),
             Self::Alert(alert) => reply(alert),
             Self::Widget(snapshot) => reply(snapshot),
-            Self::PricesUpdated | Self::InventoryUpdated | Self::EntriesUpdated => Ok(Value::Null),
+            Self::PricesUpdated
+            | Self::InventoryUpdated
+            | Self::EntriesUpdated
+            | Self::LoadoutsUpdated => Ok(Value::Null),
         }
         .unwrap_or_default()
     }

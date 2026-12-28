@@ -1,11 +1,18 @@
 import { X } from 'lucide-react'
-import { createContext, type ReactNode, type RefObject, type TouchEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { animate, AnimatePresence, motion, useMotionValue } from 'motion/react'
+import { createContext, type ReactNode, type TouchEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '@/lib/cx'
+import { useMedia } from '@/lib/media'
 import { openLayer } from '@/lib/navigation'
 import { IconButton } from './Button'
+import { SPRING } from './Motion'
 
-export function Dialog({ open, onClose, label, side, className, children }: {
+const SETTLED = { x: 0, y: 0, scale: 1, opacity: 1 }
+const SLIDE = { ...SPRING, bounce: 0 }
+const BACKDROP = { opacity: 0 }
+
+export function Dialog({ open, onClose, label, side = 'center', className, children }: {
   open: boolean
   onClose: () => void
   label: string
@@ -14,17 +21,20 @@ export function Dialog({ open, onClose, label, side, className, children }: {
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  const swipe = useSwipeDown(ref, onClose, side !== 'top')
   const { attachHost } = useContext(ToastContext)
-  const centered = !side || side === 'center'
+  const isSheet = useMedia('(max-width: 767.98px)') && side !== 'top'
+  const { y, ...swipe } = useSwipeDown(onClose, isSheet)
   useEffect(() => {
     const dialog = ref.current
     if (!open || !dialog) return
     const opener = document.activeElement
-    if (!dialog.open) dialog.showModal()
+    dialog.removeAttribute('open')
+    dialog.showModal()
     const detachHost = attachHost(dialog)
     return () => {
       detachHost()
+      dialog.close()
+      dialog.setAttribute('open', '')
       if (opener instanceof HTMLElement) opener.focus()
     }
   }, [open, attachHost])
@@ -33,39 +43,63 @@ export function Dialog({ open, onClose, label, side, className, children }: {
     latestClose.current = onClose
   })
   useEffect(() => (open ? openLayer(() => latestClose.current()) : undefined), [open])
-  if (!open) return null
+  const hidden = isSheet
+    ? { ...SETTLED, y: '100%' }
+    : side === 'right'
+      ? { ...SETTLED, x: '100%' }
+      : { ...SETTLED, y: -12, scale: 0.97, opacity: 0 }
   return (
-    <dialog
-      ref={ref}
-      aria-label={label}
-      onCancel={(event) => {
-        event.preventDefault()
-        onClose()
-      }}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
-      {...swipe}
-      className={cx(
-        'text-ink border-line bg-surface fixed m-0 max-w-none border p-0 shadow-2xl shadow-black/40 backdrop:bg-black/50',
-        side === 'right'
-          ? 'animate-slide-in top-0 right-0 left-auto h-full max-h-none w-[420px] rounded-none border-y-0 border-r-0 pr-[env(safe-area-inset-right)]'
-          : 'animate-rise left-1/2 -translate-x-1/2 rounded-2xl',
-        side === 'top' && 'top-[12vh] max-h-none',
-        centered && 'top-1/2 max-h-[90%] -translate-y-1/2 overflow-y-auto',
-        className,
-        side === 'top'
-          ? 'compact:bg-canvas compact:inset-0 compact:h-full compact:w-full! compact:translate-none compact:rounded-none compact:border-0 compact:pt-[env(safe-area-inset-top)] compact:pr-[env(safe-area-inset-right)] compact:pb-[env(safe-area-inset-bottom)] compact:pl-[env(safe-area-inset-left)]'
-          : 'max-md:animate-sheet max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-full! max-md:translate-none max-md:rounded-t-2xl max-md:rounded-b-none max-md:border-x-0 max-md:border-t max-md:border-b-0 max-md:pr-0',
-        side === 'right' && 'max-md:bg-canvas max-md:h-[calc(100%-env(safe-area-inset-top)-0.75rem)]',
-        centered && 'max-md:pb-[env(safe-area-inset-bottom)]',
+    <AnimatePresence>
+      {open && (
+        <dialog
+          key="dialog"
+          ref={ref}
+          aria-label={label}
+          onCancel={(event) => {
+            event.preventDefault()
+            onClose()
+          }}
+          {...swipe}
+          className="text-ink fixed inset-0 z-50 m-0 h-full max-h-none w-full max-w-none overflow-hidden bg-transparent p-0 backdrop:bg-transparent"
+        >
+          <motion.div
+            aria-hidden
+            className="absolute inset-0 bg-black/50"
+            initial={BACKDROP}
+            animate={{ opacity: 1 }}
+            exit={BACKDROP}
+            onMouseDown={onClose}
+          />
+          <motion.div
+            data-sheet
+            style={{ y }}
+            initial={hidden}
+            animate={SETTLED}
+            exit={hidden}
+            transition={SLIDE}
+            className={cx(
+              'border-line bg-surface absolute border shadow-2xl shadow-black/40',
+              side === 'right'
+                ? 'top-0 right-0 h-full w-[420px] border-y-0 border-r-0 pr-[env(safe-area-inset-right)]'
+                : 'left-1/2 -translate-x-1/2 rounded-2xl',
+              side === 'top' && 'top-[12vh]',
+              side === 'center' && 'top-1/2 max-h-[90%] -translate-y-1/2 overflow-y-auto',
+              className,
+              side === 'top'
+                ? 'compact:bg-canvas compact:inset-0 compact:h-full compact:w-full! compact:translate-none compact:rounded-none compact:border-0 compact:pt-[env(safe-area-inset-top)] compact:pr-[env(safe-area-inset-right)] compact:pb-[env(safe-area-inset-bottom)] compact:pl-[env(safe-area-inset-left)]'
+                : 'max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:w-full! max-md:translate-none max-md:rounded-t-2xl max-md:rounded-b-none max-md:border-x-0 max-md:border-t max-md:border-b-0 max-md:pr-0',
+              side === 'right' && 'max-md:bg-canvas max-md:h-[calc(100%-env(safe-area-inset-top)-0.75rem)]',
+              side === 'center' && 'max-md:pb-[env(safe-area-inset-bottom)]',
+            )}
+          >
+            {side !== 'top' && (
+              <span aria-hidden className="absolute top-1.5 left-1/2 z-10 h-1 w-9 -translate-x-1/2 rounded-full bg-neutral-600 md:hidden" />
+            )}
+            {children}
+          </motion.div>
+        </dialog>
       )}
-    >
-      {side !== 'top' && (
-        <span aria-hidden className="absolute top-1.5 left-1/2 h-1 w-9 -translate-x-1/2 rounded-full bg-neutral-600 md:hidden" />
-      )}
-      {children}
-    </dialog>
+    </AnimatePresence>
   )
 }
 
@@ -74,22 +108,25 @@ export const markAsInitialFocus = (element: HTMLElement | null) => element?.setA
 const HANDLE_HEIGHT = 72
 const CLOSE_DISTANCE = 90
 
-function useSwipeDown(ref: RefObject<HTMLDialogElement | null>, onClose: () => void, enabled: boolean) {
+function useSwipeDown(onClose: () => void, enabled: boolean) {
+  const y = useMotionValue<number | string>(0)
   const start = useRef<number | null>(null)
-  if (!enabled) return {}
+  if (!enabled) return { y }
   const distance = (event: TouchEvent) => Math.max(0, event.changedTouches[0]!.clientY - (start.current ?? Infinity))
   const settle = () => {
+    if (start.current !== null) animate(y, 0, SLIDE)
     start.current = null
-    if (ref.current) ref.current.style.translate = ''
   }
   return {
+    y,
     onTouchStart: (event: TouchEvent<HTMLDialogElement>) => {
       const { clientY } = event.touches[0]!
-      const onHandle = clientY - event.currentTarget.getBoundingClientRect().top < HANDLE_HEIGHT
-      start.current = onHandle && matchMedia('(max-width: 767.98px)').matches ? clientY : null
+      const sheet = event.currentTarget.querySelector('[data-sheet]')!
+      const below = clientY - sheet.getBoundingClientRect().top
+      start.current = below >= 0 && below < HANDLE_HEIGHT ? clientY : null
     },
     onTouchMove: (event: TouchEvent) => {
-      if (start.current !== null && ref.current) ref.current.style.translate = `0 ${distance(event)}px`
+      if (start.current !== null) y.set(distance(event))
     },
     onTouchEnd: (event: TouchEvent) => {
       if (distance(event) > CLOSE_DISTANCE) onClose()
@@ -152,33 +189,39 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext value={api}>
       {children}
       {createPortal(
-      <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-80 flex-col gap-2 touch:max-md:bottom-[calc(5.5rem+env(safe-area-inset-bottom))] touch:max-md:left-4 touch:max-md:w-auto">
-        {toasts.map((toast) => (
-          <div
-            key={toast.id}
-            role={toast.tone === 'error' ? 'alert' : 'status'}
-            className="border-line bg-raised animate-rise pointer-events-auto flex items-center gap-3 rounded-xl border px-3 py-2 shadow-2xl shadow-black/40"
-          >
-            <span className={cx('size-1.5 shrink-0 rounded-full', toast.tone === 'error' ? 'bg-bad' : 'bg-good')} />
-            <span className="min-w-0 flex-1">{toast.text}</span>
-            {toast.action && (
-              <button
-                type="button"
-                className="text-accent touch:min-h-11 font-medium"
-                onClick={() => {
-                  toast.action?.run()
-                  dismiss(toast.id)
-                }}
+        <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-80 flex-col gap-2 touch:max-md:bottom-[calc(5.5rem+env(safe-area-inset-bottom))] touch:max-md:left-4 touch:max-md:w-auto">
+          <AnimatePresence>
+            {toasts.map((toast) => (
+              <motion.div
+                key={toast.id}
+                layout="position"
+                initial={{ opacity: 0, y: 20, scale: 0.95 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, x: 40 }}
+                role={toast.tone === 'error' ? 'alert' : 'status'}
+                className="border-line bg-raised pointer-events-auto flex items-center gap-3 rounded-xl border px-3 py-2 shadow-2xl shadow-black/40"
               >
-                {toast.action.label}
-              </button>
-            )}
-            <IconButton label="Hinweis schließen" onClick={() => dismiss(toast.id)}>
-              <X />
-            </IconButton>
-          </div>
-        ))}
-      </div>,
+                <span className={cx('size-1.5 shrink-0 rounded-full', toast.tone === 'error' ? 'bg-bad' : 'bg-good')} />
+                <span className="min-w-0 flex-1">{toast.text}</span>
+                {toast.action && (
+                  <button
+                    type="button"
+                    className="text-accent touch:min-h-11 font-medium"
+                    onClick={() => {
+                      toast.action?.run()
+                      dismiss(toast.id)
+                    }}
+                  >
+                    {toast.action.label}
+                  </button>
+                )}
+                <IconButton label="Hinweis schließen" onClick={() => dismiss(toast.id)}>
+                  <X />
+                </IconButton>
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        </div>,
         hosts.at(-1) ?? document.body,
       )}
     </ToastContext>

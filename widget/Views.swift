@@ -2,11 +2,23 @@ import SwiftUI
 import WidgetKit
 
 private let base = Color(red: 16 / 255, green: 16 / 255, blue: 18 / 255)
+private let raised = Color(red: 34 / 255, green: 34 / 255, blue: 36 / 255)
 private let lime = Color(red: 184 / 255, green: 240 / 255, blue: 60 / 255)
 private let amber = Color(red: 245 / 255, green: 165 / 255, blue: 36 / 255)
 private let ink = Color.white.opacity(0.96)
 private let dim = Color.white.opacity(0.6)
 private let hairline = Color.white.opacity(0.16)
+
+private struct ThumbnailsKey: EnvironmentKey {
+    static let defaultValue: [URL: CGImage] = [:]
+}
+
+private extension EnvironmentValues {
+    var thumbnails: [URL: CGImage] {
+        get { self[ThumbnailsKey.self] }
+        set { self[ThumbnailsKey.self] = newValue }
+    }
+}
 
 struct SkinwatchView: View {
     @Environment(\.widgetFamily) private var family
@@ -16,6 +28,7 @@ struct SkinwatchView: View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .foregroundStyle(ink)
+            .environment(\.thumbnails, entry.thumbnails)
             .containerBackground(base, for: .widget)
             .widgetURL(planURL)
     }
@@ -78,7 +91,7 @@ struct MediumView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Header(snapshot: snapshot, now: now, size: 22)
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
                 Offers(title: "Verkaufen", rows: snapshot.sell.prefix(2), compact: true)
                 hairline.frame(width: 1)
                 Offers(title: "Kaufen", rows: snapshot.buy.prefix(2), compact: true)
@@ -188,17 +201,20 @@ private struct CompactRow: View {
 
     var body: some View {
         let name = SkinName(row.name)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 4) {
-                Text("\(Text(name.title).fontWeight(.medium)) \(Text(name.weapon ?? "").foregroundStyle(dim))")
-                Spacer(minLength: 0)
-                Wear(name.wear)
-            }
-            HStack(spacing: 3) {
-                Text(row.market).font(.system(size: 10)).foregroundStyle(dim)
-                Spacer(minLength: 2)
-                if row.targetReached { TargetMark() }
-                Amount(cents: row.totalCents, size: 11, weight: .medium).fixedSize()
+        HStack(spacing: 5) {
+            Thumbnail(imageUrl: row.imageUrl, size: 24)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 4) {
+                    Text("\(Text(name.title).fontWeight(.medium)) \(Text(name.weapon ?? "").foregroundStyle(dim))")
+                    Spacer(minLength: 0)
+                    Wear(name.wear)
+                }
+                HStack(spacing: 3) {
+                    Market(row: row)
+                    Spacer(minLength: 2)
+                    if row.targetReached { TargetMark() }
+                    Amount(cents: row.totalCents, size: 11, weight: .medium).fixedSize()
+                }
             }
         }
         .font(.system(size: 11))
@@ -211,6 +227,7 @@ private struct WideRow: View {
     var body: some View {
         let name = SkinName(row.name)
         HStack(spacing: 8) {
+            Thumbnail(imageUrl: row.imageUrl, size: 26)
             VStack(alignment: .leading, spacing: 0) {
                 Text(name.title).fontWeight(.medium)
                 HStack(spacing: 4) {
@@ -224,11 +241,69 @@ private struct WideRow: View {
                     if row.targetReached { TargetMark() }
                     Amount(cents: row.totalCents, size: 12, weight: .medium).fixedSize()
                 }
-                Text(row.market).font(.system(size: 10)).foregroundStyle(dim)
+                Market(row: row)
             }
             .layoutPriority(1)
         }
         .font(.system(size: 12))
+    }
+}
+
+private struct Thumbnail: View {
+    @Environment(\.thumbnails) private var thumbnails
+    let imageUrl: String?
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            if let image = thumbnailURL(imageUrl).flatMap({ thumbnails[$0] }) {
+                Image(decorative: image, scale: 2).resizable().inFullColor().scaledToFit().padding(2)
+            } else {
+                Image(systemName: "photo").font(.system(size: 10)).foregroundStyle(hairline)
+            }
+        }
+        .frame(width: size, height: size)
+        .background(raised, in: .rect(cornerRadius: 5))
+        .accessibilityHidden(true)
+    }
+}
+
+private struct Market: View {
+    let row: Row
+
+    var body: some View {
+        let logo = MarketLogo(id: row.marketId)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 3) {
+                logo.accessibilityHidden(true)
+                Text(row.market)
+            }
+            if logo.image != nil { logo.accessibilityLabel(row.market) }
+        }
+        .font(.system(size: 10))
+        .foregroundStyle(dim)
+    }
+}
+
+private struct MarketLogo: View {
+    let image: NSImage?
+
+    init(id: String?) {
+        image = id.flatMap { Bundle.main.url(forResource: $0, withExtension: "png") }.flatMap(NSImage.init(contentsOf:))
+    }
+
+    var body: some View {
+        if let image {
+            Image(nsImage: image).resizable().inFullColor()
+                .frame(width: 11, height: 11)
+                .clipShape(.rect(cornerRadius: 2.5))
+        }
+    }
+}
+
+private extension Image {
+    @ViewBuilder func inFullColor() -> some View {
+        if #available(macOS 15, *) { widgetAccentedRenderingMode(.fullColor) } else { self }
     }
 }
 

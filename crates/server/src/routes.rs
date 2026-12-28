@@ -1,4 +1,5 @@
 use std::convert::Infallible;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,9 +25,11 @@ use skinwatch_engine::EngineError;
 use url::{Host, Url};
 
 use crate::devices::{Device, SESSION_DAYS};
+use crate::login::Refusal;
 use crate::{Peer, ServerError, Shared, addresses};
 
 const COOKIE_NAME: &str = "skinwatch_session";
+const FORWARDED_FOR: &str = "x-forwarded-for";
 const LARGE_COMMAND: &str = "import_inventory";
 const LARGE_BODY: usize = 6 * 1024 * 1024;
 const SMALL_BODY: usize = 64 * 1024;
@@ -57,6 +60,7 @@ pub fn router(shared: Arc<Shared>) -> Router {
     Router::new()
         .route("/pair", post(pair))
         .route("/api/session", get(session))
+        .route("/api/login", post(login))
         .route("/api/events", get(events))
         .route("/api/logout", post(logout))
         .route("/api/{command}", post(command))
@@ -110,6 +114,28 @@ impl Failure {
 impl From<ServerError> for Failure {
     fn from(_: ServerError) -> Self {
         Self::internal()
+    }
+}
+
+impl From<Refusal> for Failure {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Wrong => Self::new(
+                StatusCode::FORBIDDEN,
+                "invalid_login",
+                "E-Mail oder Passwort stimmt nicht.",
+            ),
+            Refusal::TooMany => Self::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "too_many_tries",
+                "Zu viele Versuche. Warte 15 Minuten oder koppel dieses Gerät mit einem Code.",
+            ),
+            Refusal::Unavailable | Refusal::Offline => Self::new(
+                StatusCode::FAILED_DEPENDENCY,
+                "login_unavailable",
+                "Die Anmeldung antwortet gerade nicht. Versuch es gleich noch einmal oder koppel dieses Gerät mit einem Code.",
+            ),
+        }
     }
 }
 
@@ -346,15 +372,71 @@ async fn pair(State(shared): State<Arc<Shared>>, body: Body) -> Result<Response,
             "Der Code ist falsch oder abgelaufen.",
         ));
     }
-    let (token, device) = shared
-        .devices()
-        .add(&request.device_name, now_ms())
-        .map_err(|_| Failure::internal())?;
-    Ok(with_session(&shared, &token, device))
+    admit(&shared, &request.device_name)
 }
 
-async fn session(State(shared): State<Arc<Shared>>, session: Session) -> Response {
-    with_session(&shared, &session.token, session.device)
+fn admit(shared: &Shared, device_name: &str) -> Result<Response, Failure> {
+    let (token, device) = shared
+        .devices()
+        .add(device_name, now_ms())
+        .map_err(|_| Failure::internal())?;
+    Ok(with_session(shared, &token, device))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LoginRequest {
+    email: String,
+    password: String,
+    device_name: String,
+}
+
+async fn login(
+    State(shared): State<Arc<Shared>>,
+    Extension(peer): Extension<Peer>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, Failure> {
+    let bytes = read(body, PAIRING_BODY, PAIRING_TIMEOUT).await?;
+    let request: LoginRequest = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
+    let login = shared.login.as_ref().ok_or_else(|| {
+        Failure::new(
+            StatusCode::NOT_FOUND,
+            "login_not_set_up",
+            "Auf diesem Server ist die Anmeldung nicht eingerichtet. Koppel dieses Gerät mit einem Code.",
+        )
+    })?;
+    if !may_receive_keys(&shared, &peer, &headers) {
+        return Err(Failure::new(
+            StatusCode::FORBIDDEN,
+            "insecure",
+            "Anmelden geht nur über eine https-Adresse. Koppel dieses Gerät mit einem Code.",
+        ));
+    }
+    let from = client_address(&shared, &peer, &headers);
+    login
+        .check(from, &request.email, &request.password, now_ms())
+        .await?;
+    admit(&shared, &request.device_name)
+}
+
+fn client_address(shared: &Shared, peer: &Peer, headers: &HeaderMap) -> IpAddr {
+    let forwarded = headers.get_all(FORWARDED_FOR).iter().next_back();
+    forwarded
+        .filter(|_| shared.public_url.is_some() && addresses::is_private(peer.ip))
+        .and_then(|value| value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok())
+        .unwrap_or(peer.ip)
+}
+
+async fn session(State(shared): State<Arc<Shared>>, session: Result<Session, Failure>) -> Response {
+    match session {
+        Ok(session) => with_session(&shared, &session.token, session.device),
+        Err(failure) => {
+            let login = shared.login.is_some();
+            let body = json!({ "code": failure.code, "message": failure.message, "login": login });
+            (failure.status, Json(body)).into_response()
+        }
+    }
 }
 
 async fn logout(State(shared): State<Arc<Shared>>, session: Session) -> Result<Response, Failure> {

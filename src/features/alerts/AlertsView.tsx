@@ -1,7 +1,9 @@
 import { Bell, Plus, Search, TriangleAlert } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import type { ViewProps } from '@/App'
 import { Button } from '@/components/ui/Button'
 import { Card, EmptyState, Skeleton } from '@/components/ui/Display'
+import { Rise } from '@/components/ui/Motion'
 import { errorMessage } from '@/lib/api'
 import { useAlerts, useEntries } from '@/lib/queries'
 import { AlertHistory } from './AlertHistory'
@@ -30,7 +32,7 @@ export function AlertsView({ openItem, openSearch }: ViewProps) {
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-8 p-5 max-md:gap-6 max-md:p-4">
-      <section aria-labelledby="goals-title">
+      <Rise role="region" aria-labelledby="goals-title">
         <div className="mb-3 flex items-end gap-4">
           <div className="min-w-0 flex-1">
             <h2 id="goals-title" className="text-sm font-semibold">
@@ -51,9 +53,11 @@ export function AlertsView({ openItem, openSearch }: ViewProps) {
           {goals ? (
             goals.length ? (
               <ul className="divide-line divide-y">
-                {goals.map((entry) => (
-                  <GoalRow key={entry.id} entry={entry} onOpen={() => openItem(entry.item.name)} />
-                ))}
+                <AnimatePresence initial={false}>
+                  {goals.map((entry) => (
+                    <GoalRow key={entry.id} entry={entry} onOpen={() => openItem(entry.item.name)} />
+                  ))}
+                </AnimatePresence>
               </ul>
             ) : (
               noGoals
@@ -69,9 +73,9 @@ export function AlertsView({ openItem, openSearch }: ViewProps) {
             />
           )}
         </Card>
-      </section>
+      </Rise>
 
-      <section aria-labelledby="history-title">
+      <Rise index={3} role="region" aria-labelledby="history-title">
         <h2 id="history-title" className="mb-3 text-sm font-semibold">
           Verlauf
         </h2>
@@ -91,7 +95,7 @@ export function AlertsView({ openItem, openSearch }: ViewProps) {
             )}
           </Card>
         )}
-      </section>
+      </Rise>
     </div>
   )
 }

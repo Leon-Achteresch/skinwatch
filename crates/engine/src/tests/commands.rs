@@ -32,6 +32,8 @@ fn owned(asset_id: &str, name: &str, quantity: u32, marketable: bool) -> OwnedIt
         tradable: true,
         tradable_after: None,
         float_value: None,
+        paint_seed: Some(661),
+        inspect_url: None,
     }
 }
 
@@ -400,6 +402,8 @@ async fn only_links_to_known_pages_pass() {
         "javascript:alert(1)//skinport.com",
         "file:///etc/passwd",
         "steam://run/730",
+        "steam://skinport.com/",
+        "steam://run/730//+csgo_econ_action_preview%2000FF19",
         "https://skinpоrt.com/",
         "https://ſkinport.com.evil.example/",
         "https://skinport.com%2eevil.example/",
@@ -408,6 +412,8 @@ async fn only_links_to_known_pages_pass() {
     ] {
         assert_eq!(code(app.engine.check_url(bad)), "invalid_input", "{bad}");
     }
+    let viewer = "https://skinport.com/3d?link=steam%3A%2F%2Frun%2F730%2F%2F%2Bcsgo_econ_action_preview%252000FF19";
+    assert_eq!(app.engine.check_url(viewer).unwrap().as_str(), viewer);
     assert_eq!(
         app.engine
             .check_url(" https://skinport.com\\@evil.example")
@@ -459,12 +465,15 @@ async fn the_inventory_belongs_to_the_account_and_counts_marketable_items() {
         ),
         (6_000, 2, true)
     );
-    let best: Vec<_> = inventory
-        .items
-        .iter()
-        .map(|item| item.best_sell_cents)
+    let best = inventory.items.iter();
+    let best: Vec<_> = best
+        .map(|item| (item.lowest_sell_cents, item.best_sell_cents))
         .collect();
-    assert_eq!(best, [Some(2_000), None, None]);
+    assert_eq!(
+        best,
+        [(Some(2_000), Some(2_000)), (None, None), (None, None)]
+    );
+    assert_eq!(inventory.items[0].paint_seed, Some(661));
     assert!(inventory.items[0].item.image_url.is_some());
     assert_eq!(app.engine.refresh_inventory().await.unwrap(), inventory);
     assert_eq!(
@@ -616,6 +625,9 @@ async fn dispatch_knows_every_command_of_the_interface() {
         ("get_state", Value::Null, None),
         ("refresh_prices", json!({}), None),
         ("search_items", json!({ "query": "ak", "limit": 30 }), None),
+        ("search_skins", json!({ "query": "ak", "limit": 30 }), None),
+        ("get_skin", json!({ "name": REDLINE }), None),
+        ("get_skin", json!({ "name": "x" }), Some("not_found")),
         ("open_item", json!({ "name": REDLINE }), None),
         ("compare_item", json!({ "name": REDLINE }), None),
         (
@@ -634,6 +646,18 @@ async fn dispatch_knows_every_command_of_the_interface() {
         ("update_entry", json!({ "entry": entry }), None),
         ("compute_plan", json!({ "options": options }), None),
         ("remove_entry", json!({ "id": id }), None),
+        ("list_loadouts", Value::Null, None),
+        (
+            "save_loadout",
+            json!({ "loadout": { "id": null, "name": "Leer", "budgetCents": null, "slots": [] } }),
+            Some("invalid_input"),
+        ),
+        ("remove_loadout", json!({ "id": 7 }), Some("not_found")),
+        (
+            "loadout_options",
+            json!({ "group": "midTier", "weapon": "MP9" }),
+            None,
+        ),
         ("get_inventory", Value::Null, None),
         ("refresh_inventory", Value::Null, Some("not_found")),
         (
@@ -741,6 +765,7 @@ async fn dispatch_knows_every_command_of_the_interface() {
         EngineEvent::PricesUpdated,
         EngineEvent::InventoryUpdated,
         EngineEvent::EntriesUpdated,
+        EngineEvent::LoadoutsUpdated,
     ] {
         assert!(interface.contains(&format!("'{}': null", event.name().unwrap())));
         assert_eq!(event.payload(), Value::Null);

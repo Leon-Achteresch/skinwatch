@@ -12,6 +12,13 @@ pub fn is_local(ip: IpAddr) -> bool {
     ip.is_loopback() || interfaces().iter().any(|interface| interface.ip() == ip)
 }
 
+pub fn is_private(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => ip.is_loopback() || ip.is_private(),
+        IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local(),
+    }
+}
+
 pub fn reachable(bound: IpAddr) -> Option<IpAddr> {
     if bound.is_unspecified() {
         home_address(interfaces())

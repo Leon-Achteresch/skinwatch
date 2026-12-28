@@ -1,4 +1,5 @@
 import { ArrowUpRight, Check, CircleAlert, RefreshCw } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import type { AlertEvent } from '@/bindings/AlertEvent'
 import type { AppState } from '@/bindings/AppState'
@@ -6,16 +7,18 @@ import type { Plan } from '@/bindings/Plan'
 import type { PlanOptions } from '@/bindings/PlanOptions'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { Button, IconButton } from '@/components/ui/Button'
-import { ItemName, Skeleton, StatusDot } from '@/components/ui/Display'
+import { ItemImage, ItemName, MarketMark, Skeleton, StatusDot } from '@/components/ui/Display'
+import { AnimatedMoney, ListRow, Reveal, Spin } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
 import { planWarnings, REASON_TEXT, useEntryStatus, warningsOf } from '@/features/plan/model'
+import { OfferMarkets } from '@/features/plan/OfferMarkets'
 import { NetAmount } from '@/features/plan/ResultCard'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { formatAgo, formatMoney, formatSince, splitName } from '@/lib/format'
 import { isSerious, WARNING_TEXT } from '@/lib/labels'
 import { usePlatform } from '@/lib/platform'
-import { useAlerts, useAppState, useCommand, useEntries, useLiveUpdates, usePlan } from '@/lib/queries'
+import { useAlerts, useAppState, useCommand, useEntries, useLiveUpdates, useMarketIds, usePlan } from '@/lib/queries'
 import { useRefreshPrices } from '@/lib/refresh'
 
 const SIDES = [
@@ -38,7 +41,12 @@ function useNow() {
   return now
 }
 
-function OfferRow({ entry, plan, planPending, options }: {
+function OfferRow({
+  entry,
+  plan,
+  planPending,
+  options,
+}: {
   entry: WatchEntry
   plan: Plan | undefined
   planPending: boolean
@@ -47,26 +55,24 @@ function OfferRow({ entry, plan, planPending, options }: {
   const { loading, muted, reason, offers, cents, reached } = useEntryStatus(entry, plan, options)
   const notes = [
     ...(entry.inPlan ? (reason ? [REASON_TEXT[reason]] : []) : ['Nicht im Plan']),
-    ...warningsOf(offers).filter(isSerious).map((warning) => WARNING_TEXT[warning]),
+    ...warningsOf(offers)
+      .filter(isSerious)
+      .map((warning) => WARNING_TEXT[warning]),
   ]
   return (
-    <li className="px-3.5 py-1">
-      <div className="flex items-center gap-3">
+    <ListRow className="px-3.5">
+      <div className="flex items-center gap-2.5 py-1">
+        <ItemImage src={entry.item.imageUrl} className="h-9 w-12" />
         <div className="min-w-0 flex-1">
           <ItemName item={entry.item} />
         </div>
         {offers[0] ? (
           <span className="flex shrink-0 flex-col items-end">
             <span className={cx('money flex items-center gap-1 font-medium', muted && 'text-dim')}>
-              {reached && (
-                <Check role="img" aria-label="Ziel erreicht" className="text-accent size-3.5" />
-              )}
-              {formatMoney(cents)}
+              {reached && <Check role="img" aria-label="Ziel erreicht" className="text-accent size-3.5" />}
+              <AnimatedMoney cents={cents} />
             </span>
-            <span className="text-dim text-[11px] leading-4">
-              {entry.quantity > 1 && `${entry.quantity} × · `}
-              {offers.length > 1 ? `${offers.length} Seiten` : offers[0].marketName}
-            </span>
+            <OfferMarkets offers={offers} quantity={entry.quantity} />
           </span>
         ) : planPending || loading ? (
           <Skeleton className="h-8 w-16" />
@@ -74,49 +80,53 @@ function OfferRow({ entry, plan, planPending, options }: {
           <span className="text-dim">unbekannt</span>
         )}
       </div>
-      {notes.length > 0 && <p className={cx('truncate text-[11px] leading-4', entry.inPlan ? 'text-warn' : 'text-dim')}>{notes.join(' · ')}</p>}
-    </li>
+      {notes.length > 0 && (
+        <p className={cx('truncate pb-1 text-[11px] leading-4', entry.inPlan ? 'text-warn' : 'text-dim')}>{notes.join(' · ')}</p>
+      )}
+    </ListRow>
   )
 }
 
 function UnseenAlerts({ alerts, now }: { alerts: AlertEvent[]; now: number }) {
   const markSeen = useCommand('mark_alerts_seen')
   const open = useCommand('open_url')
-  if (!alerts.length) return null
+  const marketIds = useMarketIds()
   return (
-    <section aria-label="Neue Alarme" className="border-line shrink-0 border-b px-2 py-2">
-      <div className="flex items-center justify-between px-1.5">
-        <h2 className="label-mono">Neue Alarme {alerts.length}</h2>
-        <button
-          type="button"
-          onClick={() => markSeen.mutate(undefined)}
-          className="text-dim hover:text-ink rounded text-[11px] leading-4"
-        >
-          Gelesen
-        </button>
-      </div>
-      <ul className="mt-1">
-        {alerts.slice(0, SHOWN_ALERTS).map((alert) => (
-          <li key={alert.id}>
-            <button
-              type="button"
-              onClick={() => open.mutate({ url: alert.url })}
-              aria-label={`${alert.item.name} für ${formatMoney(alert.totalCents)} bei ${alert.marketName} öffnen`}
-              className="hover:bg-raised flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left"
-            >
-              <span aria-hidden className="bg-accent size-1.5 shrink-0 rounded-full" />
-              <span className="min-w-0 flex-1 truncate font-medium">{splitName(alert.item.name).title}</span>
-              <span className="text-dim shrink-0 text-[11px]">{formatAgo(alert.at, now)}</span>
-              <span className="money shrink-0 font-medium">{formatMoney(alert.totalCents)}</span>
-              <ArrowUpRight className="text-dim size-3.5 shrink-0" aria-hidden />
-            </button>
-          </li>
-        ))}
-      </ul>
-      {alerts.length > SHOWN_ALERTS && (
-        <p className="text-dim px-1.5 text-[11px]">und {alerts.length - SHOWN_ALERTS} weitere</p>
-      )}
-    </section>
+    <Reveal show={alerts.length > 0} className="shrink-0">
+      <section aria-label="Neue Alarme" className="border-line border-b px-2 py-2">
+        <div className="flex items-center justify-between px-1.5">
+          <h2 className="label-mono">Neue Alarme {alerts.length}</h2>
+          <button
+            type="button"
+            onClick={() => markSeen.mutate(undefined)}
+            className="text-dim hover:text-ink rounded text-[11px] leading-4"
+          >
+            Gelesen
+          </button>
+        </div>
+        <ul className="mt-1">
+          {alerts.slice(0, SHOWN_ALERTS).map((alert) => (
+            <li key={alert.id}>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.98 }}
+                onClick={() => open.mutate({ url: alert.url })}
+                aria-label={`${alert.item.name} für ${formatMoney(alert.totalCents)} bei ${alert.marketName} öffnen`}
+                className="hover:bg-raised flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left"
+              >
+                <ItemImage src={alert.item.imageUrl} className="h-7 w-9" />
+                <span className="min-w-0 flex-1 truncate font-medium">{splitName(alert.item.name).title}</span>
+                <MarketMark id={marketIds.get(alert.marketName) ?? ''} name={alert.marketName} className="size-4" />
+                <span className="text-dim shrink-0 text-[11px]">{formatAgo(alert.at, now)}</span>
+                <span className="money shrink-0 font-medium">{formatMoney(alert.totalCents)}</span>
+                <ArrowUpRight className="text-dim size-3.5 shrink-0" aria-hidden />
+              </motion.button>
+            </li>
+          ))}
+        </ul>
+        {alerts.length > SHOWN_ALERTS && <p className="text-dim px-1.5 text-[11px]">und {alerts.length - SHOWN_ALERTS} weitere</p>}
+      </section>
+    </Reveal>
   )
 }
 
@@ -156,7 +166,9 @@ function PopoverContent({ state, entries, now }: { state: AppState; entries: Wat
             refresh()
           }}
         >
-          <RefreshCw className={state.refreshing ? 'animate-spin' : undefined} />
+          <Spin active={state.refreshing}>
+            <RefreshCw />
+          </Spin>
         </IconButton>
       </header>
       <UnseenAlerts alerts={alerts.data?.filter((alert) => !alert.seen) ?? []} now={now} />
@@ -169,9 +181,11 @@ function PopoverContent({ state, entries, now }: { state: AppState; entries: Wat
                 <section key={side} aria-label={title}>
                   <h2 className="label-mono px-3.5 pt-1.5">{title}</h2>
                   <ul>
-                    {own.map((entry) => (
-                      <OfferRow key={entry.id} entry={entry} plan={plan.data} planPending={plan.isFetching} options={options} />
-                    ))}
+                    <AnimatePresence initial={false}>
+                      {own.map((entry) => (
+                        <OfferRow key={entry.id} entry={entry} plan={plan.data} planPending={plan.isFetching} options={options} />
+                      ))}
+                    </AnimatePresence>
                   </ul>
                 </section>
               )

@@ -1,14 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, RotateCw } from 'lucide-react'
+import { motion } from 'motion/react'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { IconButton } from '@/components/ui/Button'
 import { MoneyInput, Toggle } from '@/components/ui/Controls'
-import { Badge, ItemImage, ItemName, Skeleton } from '@/components/ui/Display'
+import { Badge, ItemImage, ItemName, MarketName, PriceRange, Skeleton } from '@/components/ui/Display'
+import { AnimatedMoney, Independent, ListRow } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
+import { rangeOf } from '@/features/compare/ranking'
 import { cx } from '@/lib/cx'
 import { formatMoney } from '@/lib/format'
-import { WARNING_TEXT, warningTone } from '@/lib/labels'
+import { isSerious, WARNING_TEXT } from '@/lib/labels'
 import { useCommand, useComparison } from '@/lib/queries'
 import { goalProgress, hasGoal, ROW_BUTTON } from './logic'
 
@@ -19,14 +22,13 @@ export function GoalRow({ entry, onOpen }: { entry: WatchEntry; onOpen: () => vo
   const { item, side } = entry
   const comparison = useComparison(item.name, entry.quantity)
   const best = comparison.data?.[side === 'sell' ? 'bestSell' : 'bestBuy']
+  const range = comparison.data && rangeOf(comparison.data, side, entry.quantity)
 
   const save = async (change: Partial<WatchEntry>) => {
     const entries = client.getQueryData<WatchEntry[]>(['entries']) ?? []
     const current = entries.find((candidate) => candidate.id === entry.id) ?? entry
     const next = { ...current, ...change }
-    client.setQueryData<WatchEntry[]>(['entries'], (list) =>
-      list?.map((candidate) => (candidate.id === next.id ? next : candidate)),
-    )
+    client.setQueryData<WatchEntry[]>(['entries'], (list) => list?.map((candidate) => (candidate.id === next.id ? next : candidate)))
     try {
       await update.mutateAsync({ entry: next })
       if (!hasGoal(next)) {
@@ -42,76 +44,85 @@ export function GoalRow({ entry, onOpen }: { entry: WatchEntry; onOpen: () => vo
   }
 
   return (
-    <li className="hover:bg-raised/60 relative grid min-h-16 grid-cols-[minmax(0,1fr)_112px_150px_104px_36px] items-center gap-x-4 min-[1100px]:grid-cols-[minmax(0,1fr)_130px_240px_112px_36px] px-4 py-2.5 transition-colors first:rounded-t-2xl last:rounded-b-2xl max-desk:grid-cols-[minmax(0,1fr)_minmax(0,8rem)_36px] max-desk:gap-y-2 max-desk:py-3">
-      <div className="flex min-w-0 items-center gap-3 max-desk:col-span-2">
-        <ItemImage src={item.imageUrl} className="size-11" />
-        <button type="button" onClick={onOpen} className={ROW_BUTTON}>
-          <ItemName item={item} />
-        </button>
-      </div>
-
-      {comparison.isPending ? (
-        <Skeleton className="h-9 w-24 max-desk:row-start-2" />
-      ) : comparison.data ? (
-        <div className="min-w-0 text-right max-[359px]:col-span-full! max-desk:row-start-2 max-desk:text-left">
-          <p className={cx('money', best ? 'text-lg leading-6 font-medium' : 'text-dim')}>
-            <span className="sr-only">{side === 'sell' ? 'Du bekommst gerade: ' : 'Du zahlst gerade: '}</span>
-            {best ? formatMoney(best.totalCents) : 'unbekannt'}
-          </p>
-          <p className={cx('text-dim text-[11px] leading-4', best && 'truncate')} title={best?.marketName}>
-            {best?.marketName ?? (comparison.data[side].length ? 'Kein verlässliches Angebot' : 'Kein Angebot')}
-          </p>
+    <ListRow className="hover:bg-raised/60 first:rounded-t-2xl last:rounded-b-2xl">
+      <div className="relative grid min-h-16 grid-cols-[minmax(0,1fr)_150px_140px_104px_36px] items-center gap-x-4 min-[1100px]:grid-cols-[minmax(0,1fr)_160px_220px_112px_36px] px-4 py-2.5 max-desk:grid-cols-[minmax(0,1fr)_minmax(0,8rem)_36px] max-desk:gap-y-2 max-desk:py-3">
+        <div className="flex min-w-0 items-center gap-3 max-desk:col-span-2">
+          <ItemImage src={item.imageUrl} className="h-12 w-16" />
+          <button type="button" onClick={onOpen} className={ROW_BUTTON}>
+            <ItemName item={item} />
+          </button>
         </div>
-      ) : (
-        <div className="relative z-10 flex items-center justify-end gap-1 max-desk:row-start-2 max-desk:justify-start">
-          <span className="text-dim" title={errorMessage(comparison.error)}>
-            Nicht geladen
+
+        {comparison.isPending ? (
+          <Skeleton className="h-9 w-24 max-desk:row-start-2" />
+        ) : comparison.data ? (
+          <div className="min-w-0 text-right max-[359px]:col-span-full! max-desk:row-start-2 max-desk:text-left">
+            <p className={cx('money', best ? 'text-lg leading-6 font-medium' : 'text-dim')}>
+              <span className="sr-only">{side === 'sell' ? 'Du bekommst gerade: ' : 'Du zahlst gerade: '}</span>
+              {best ? <AnimatedMoney cents={best.totalCents} /> : 'unbekannt'}
+            </p>
+            <p className="text-dim text-[11px] leading-4" title={best?.marketName}>
+              {best ? (
+                <MarketName id={best.marketId} name={best.marketName} />
+              ) : comparison.data[side].length ? (
+                'Kein verlässliches Angebot'
+              ) : (
+                'Kein Angebot'
+              )}
+            </p>
+            {range && range.sites > 1 && (
+              <p className="money text-dim text-[11px] leading-4">
+                <PriceRange lowCents={range.lowCents} highCents={range.highCents} />
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="relative z-10 flex items-center justify-end gap-1 max-desk:row-start-2 max-desk:justify-start">
+            <span className="text-dim" title={errorMessage(comparison.error)}>
+              Nicht geladen
+            </span>
+            <IconButton
+              label={`Preis für ${item.name} neu laden`}
+              disabled={comparison.isFetching}
+              onClick={() => void comparison.refetch()}
+            >
+              <RotateCw />
+            </IconButton>
+          </div>
+        )}
+
+        <Goal entry={entry} bestCents={best?.totalCents ?? null} loading={comparison.isPending} />
+
+        <div className="relative z-10 max-desk:col-span-2 max-desk:col-start-2 max-desk:row-start-2 max-desk:flex max-desk:flex-wrap max-desk:items-center max-desk:gap-x-2 max-[359px]:col-span-full! max-[359px]:row-start-3!">
+          <span aria-hidden className="text-dim text-xs desk:hidden">
+            Ziel
           </span>
-          <IconButton
-            label={`Preis für ${item.name} neu laden`}
-            disabled={comparison.isFetching}
-            onClick={() => void comparison.refetch()}
-          >
-            <RotateCw />
-          </IconButton>
+          <MoneyInput
+            cents={entry.targetCents}
+            onCommit={(targetCents) => void save({ targetCents })}
+            label={`Ziel für ${item.name}`}
+            placeholder="Ziel setzen"
+            className="max-desk:w-0 max-desk:flex-1"
+          />
+          {entry.quantity > 1 && <p className="text-dim mt-0.5 text-right text-[11px] leading-4 max-desk:w-full">pro Stück</p>}
         </div>
-      )}
+        <div className="relative z-10 flex max-desk:col-start-3 max-desk:row-start-1">
+          <Toggle checked={entry.alertEnabled} onChange={(alertEnabled) => void save({ alertEnabled })} label={`Alarm für ${item.name}`} />
+        </div>
 
-      <Goal entry={entry} bestCents={best?.totalCents ?? null} loading={comparison.isPending} />
-
-      <div className="relative z-10 max-desk:col-span-2 max-desk:col-start-2 max-desk:row-start-2 max-desk:flex max-desk:flex-wrap max-desk:items-center max-desk:gap-x-2 max-[359px]:col-span-full! max-[359px]:row-start-3!">
-        <span aria-hidden className="text-dim text-xs desk:hidden">
-          Ziel
-        </span>
-        <MoneyInput
-          cents={entry.targetCents}
-          onCommit={(targetCents) => void save({ targetCents })}
-          label={`Ziel für ${item.name}`}
-          placeholder="Ziel setzen"
-          className="max-desk:w-0 max-desk:flex-1"
-        />
-        {entry.quantity > 1 && <p className="text-dim mt-0.5 text-right text-[11px] leading-4 max-desk:w-full">pro Stück</p>}
-      </div>
-      <div className="relative z-10 flex max-desk:col-start-3 max-desk:row-start-1">
-        <Toggle
-          checked={entry.alertEnabled}
-          onChange={(alertEnabled) => void save({ alertEnabled })}
-          label={`Alarm für ${item.name}`}
-        />
-      </div>
-
-      <div className="col-span-full mt-1 flex flex-wrap gap-1.5 pl-14 max-desk:mt-0 max-desk:pl-0">
-        <Badge>
-          {side === 'sell' ? 'Verkaufen' : 'Kaufen'}
-          {entry.quantity > 1 && `, ${entry.quantity} Stück`}
-        </Badge>
-        {best?.warnings.map((warning) => (
-          <Badge key={warning} tone={warningTone(warning)}>
-            {WARNING_TEXT[warning]}
+        <div className="col-span-full mt-1 flex flex-wrap gap-1.5 pl-19 max-desk:mt-0 max-desk:pl-0">
+          <Badge>
+            {side === 'sell' ? 'Verkaufen' : 'Kaufen'}
+            {entry.quantity > 1 && `, ${entry.quantity} Stück`}
           </Badge>
-        ))}
+          {best?.warnings.filter(isSerious).map((warning) => (
+            <Badge key={warning} tone="warn">
+              {WARNING_TEXT[warning]}
+            </Badge>
+          ))}
+        </div>
       </div>
-    </li>
+    </ListRow>
   )
 }
 
@@ -122,9 +133,7 @@ function Goal({ entry, bestCents, loading }: { entry: WatchEntry; bestCents: num
   if (bestCents === null) return <p className="text-dim max-desk:col-span-full">Abstand unbekannt</p>
 
   const { reached, share, missingCents } = goalProgress(side, bestCents, targetCents)
-  const state = reached
-    ? 'Ziel erreicht'
-    : `noch ${formatMoney(missingCents)} ${side === 'sell' ? 'zu wenig' : 'zu teuer'}`
+  const state = reached ? 'Ziel erreicht' : `noch ${formatMoney(missingCents)} ${side === 'sell' ? 'zu wenig' : 'zu teuer'}`
   const words = alertEnabled ? state : `${state}, Alarm aus`
   return (
     <div className="max-desk:col-span-full">
@@ -137,10 +146,13 @@ function Goal({ entry, bestCents, loading }: { entry: WatchEntry; bestCents: num
         aria-valuetext={words}
         className="h-1.5 overflow-hidden rounded-[3px] bg-neutral-700"
       >
-        <div
-          className={cx('h-full rounded-[3px]', reached ? 'bg-accent' : 'bg-neutral-400')}
-          style={{ width: `${share * 100}%` }}
-        />
+        <Independent>
+          <motion.div
+            className={cx('h-full rounded-[3px]', reached ? 'bg-accent' : 'bg-neutral-400')}
+            initial={{ width: 0 }}
+            animate={{ width: `${share * 100}%` }}
+          />
+        </Independent>
       </div>
       <p className={cx('money mt-1 flex items-center gap-1 text-xs', reached ? 'text-accent' : 'text-soft')}>
         {reached && <Check className="size-3.5" aria-hidden />}

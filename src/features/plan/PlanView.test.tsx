@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import type { Comparison } from '@/bindings/Comparison'
 import type { Plan } from '@/bindings/Plan'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { ToastProvider } from '@/components/ui/Overlay'
@@ -49,6 +50,9 @@ const planWith = (change: (plan: Plan) => Partial<Plan>): Overrides => ({
 })
 const lastUpdate = (call: ReturnType<typeof backendWith>['call']) =>
   (call.mock.calls.findLast(([name]) => name === 'update_entry')?.[1] as { entry: WatchEntry } | undefined)?.entry
+
+const openSettings = async (user: ReturnType<typeof userEvent.setup>, name: string) =>
+  user.click(await screen.findByRole('button', { name: `Einstellen, ${name}` }))
 
 describe('PlanView', () => {
   it.each([
@@ -114,6 +118,26 @@ describe('PlanView', () => {
     expect(screen.getByRole('button', { name: `Details zu ${BLAZE}` }).closest('li')).not.toHaveTextContent('Ziel erreicht')
   })
 
+  it('does not call a goal reached by an offer below the minimum of the page', async () => {
+    renderPlan({
+      ...planWith(({ steps, unplaced }) => {
+        const missing = steps.find(({ side }) => side === 'buy')!
+        return {
+          steps: steps.filter(({ entryId }) => entryId !== missing.entryId),
+          unplaced: [...unplaced, { entryId: missing.entryId, side: missing.side, item: missing.item, quantity: 1, reason: 'noOffer' }],
+        }
+      }),
+      list_entries: async (_, original) => ((await original()) as WatchEntry[]).map((entry) => ({ ...entry, targetCents: entry.side === 'buy' ? 99_999_999 : null })),
+      compare_item: async (_, original) => {
+        const comparison: Comparison = await original()
+        return { ...comparison, buy: comparison.buy.map((offer) => ({ ...offer, warnings: ['belowMinimum'] })), bestBuy: null }
+      },
+    })
+    const badge = await screen.findByText('Kein passendes Angebot')
+    expect(badge.closest('li')).not.toHaveTextContent('Ziel erreicht')
+    expect(badge.closest('li')).toHaveTextContent('Kein Preis')
+  })
+
   it('tells the realistic price to list for, not the lowest ask', async () => {
     renderPlan(
       planWith(({ steps: [first] }) => ({
@@ -143,6 +167,7 @@ describe('PlanView', () => {
 
   it('keeps a wrong target in the field and says what is expected', async () => {
     const { call, user } = renderPlan()
+    await openSettings(user, BLAZE)
     const target = await screen.findByRole('textbox', { name: `Mindestens pro Stück nach Gebühren, ${BLAZE}` })
     await user.clear(target)
     await user.type(target, 'abc{Enter}')
@@ -166,6 +191,7 @@ describe('PlanView', () => {
     const { call, user } = renderPlan({
       compute_plan: (_, original) => (plans++ ? new Promise(() => undefined) : original()),
     })
+    await openSettings(user, REDLINE)
     const more = await screen.findByRole('button', { name: `Menge erhöhen, ${REDLINE}` })
     await user.click(more)
     await user.click(more)
@@ -178,6 +204,7 @@ describe('PlanView', () => {
 
   it('saves a typed quantity and target one right after the other', async () => {
     const { call, user } = renderPlan()
+    await openSettings(user, BLAZE)
     const quantity = await screen.findByRole('textbox', { name: `Menge, ${BLAZE}` })
     await user.clear(quantity)
     await user.type(quantity, '25{Enter}')
@@ -193,6 +220,8 @@ describe('PlanView', () => {
 
   it('keeps a half typed target while another entry is saved', async () => {
     const { call, user } = renderPlan()
+    await openSettings(user, KARAMBIT)
+    await openSettings(user, REDLINE)
     const target = await screen.findByRole('textbox', { name: new RegExp(`Mindestens.*${REDLINE.replace(/[|()]/g, '\\$&')}`) })
     await user.type(target, '12,5')
     screen.getByRole('switch', { name: `Im Plan mitrechnen, ${KARAMBIT}` }).click()
@@ -205,6 +234,7 @@ describe('PlanView', () => {
 
   it('rolls back and tells the user when saving fails', async () => {
     const { user } = renderPlan({ update_entry: () => Promise.reject({ code: 'db', message: 'Datenbank gesperrt' }) })
+    await openSettings(user, REDLINE)
     await user.click(await screen.findByRole('button', { name: `Menge erhöhen, ${REDLINE}` }))
     expect(await screen.findByText('Nicht gespeichert: Datenbank gesperrt')).toBeVisible()
     expect(screen.getByRole('textbox', { name: `Menge, ${REDLINE}` })).toHaveValue('1')
@@ -212,12 +242,14 @@ describe('PlanView', () => {
 
   it('brings a removed entry back with its settings', async () => {
     const { user } = renderPlan()
-    await user.click(await screen.findByRole('button', { name: `Alarm ausschalten, ${BLAZE}` }))
-    await screen.findByRole('button', { name: `Alarm einschalten, ${BLAZE}` })
+    await openSettings(user, BLAZE)
+    await user.click(await screen.findByRole('switch', { name: `Alarm, ${BLAZE}` }))
+    await waitFor(() => expect(screen.getByRole('switch', { name: `Alarm, ${BLAZE}` })).not.toBeChecked())
     await user.click(screen.getByRole('button', { name: `Entfernen, ${BLAZE}` }))
     await waitFor(() => expect(screen.queryByRole('button', { name: `Details zu ${BLAZE}` })).not.toBeInTheDocument())
     await user.click(await screen.findByRole('button', { name: 'Rückgängig' }))
-    expect(await screen.findByRole('button', { name: `Alarm einschalten, ${BLAZE}` })).toBeVisible()
+    await openSettings(user, BLAZE)
+    expect(await screen.findByRole('switch', { name: `Alarm, ${BLAZE}` })).not.toBeChecked()
     expect(screen.getByRole('textbox', { name: `Mindestens pro Stück nach Gebühren, ${BLAZE}` })).toHaveValue(formatMoney(58_000))
   })
 
@@ -257,6 +289,18 @@ describe('PlanView', () => {
     await user.click(screen.getByRole('button', { name: 'Nochmal versuchen' }))
     expect(await screen.findByText('Du zahlst noch')).toBeVisible()
   })
+})
+
+it('shows each row with the span over all pages and keeps its settings closed', async () => {
+  const { user } = renderPlan()
+  const row = (await screen.findByRole('button', { name: `Details zu ${BLAZE}` })).closest('li')!
+  await waitFor(() => expect(row).toHaveTextContent(/von 535,81\s€ bis 596,52\s€/))
+  expect(screen.queryByRole('textbox', { name: `Menge, ${BLAZE}` })).not.toBeInTheDocument()
+  const settings = screen.getByRole('button', { name: `Einstellen, ${BLAZE}` })
+  expect(settings).toHaveTextContent(/^1 Stück · mind\. 580,00\s€$/)
+  await user.click(settings)
+  expect(settings).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('textbox', { name: `Menge, ${BLAZE}` })).toBeVisible()
 })
 
 describe('groupByMarket', () => {

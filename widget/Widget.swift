@@ -5,6 +5,7 @@ import os
 struct Entry: TimelineEntry {
     let date: Date
     let snapshot: Snapshot?
+    var thumbnails: [URL: CGImage] = [:]
 }
 
 struct Provider: TimelineProvider {
@@ -13,14 +14,25 @@ struct Provider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
-        completion(Entry(date: .now, snapshot: load()))
+        Task {
+            let snapshot = load()
+            completion(Entry(date: .now, snapshot: snapshot, thumbnails: await thumbnails(for: snapshot, in: context)))
+        }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
-        let snapshot = load()
-        let dates = snapshot?.entryDates(from: .now) ?? [.now]
-        let entries = dates.map { Entry(date: $0, snapshot: snapshot) }
-        completion(Timeline(entries: entries, policy: snapshot == nil ? .after(.now + 3600) : .atEnd))
+        Task {
+            let snapshot = load()
+            let thumbnails = await thumbnails(for: snapshot, in: context)
+            let dates = snapshot?.entryDates(from: .now) ?? [.now]
+            let entries = dates.map { Entry(date: $0, snapshot: snapshot, thumbnails: thumbnails) }
+            completion(Timeline(entries: entries, policy: snapshot == nil ? .after(.now + 3600) : .atEnd))
+        }
+    }
+
+    private func thumbnails(for snapshot: Snapshot?, in context: Context) async -> [URL: CGImage] {
+        guard let snapshot, context.family != .systemSmall else { return [:] }
+        return await loadThumbnails(for: snapshot, cache: .cachesDirectory.appending(path: "thumbnails"))
     }
 
     private func load() -> Snapshot? {

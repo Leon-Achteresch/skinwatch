@@ -165,3 +165,36 @@ test('pairs with code and device name', async () => {
   await pairDevice('ABCD-EFGH-JKMN', 'iPhone')
   expect(fetchMock.mock.lastCall).toMatchObject(['/pair', { method: 'POST', body: '{"code":"ABCD-EFGH-JKMN","deviceName":"iPhone"}' }])
 })
+
+test('logs in without handing the password to anything but the login', async () => {
+  vi.stubGlobal('isSecureContext', true)
+  const backend = createHttpBackend()
+  setConnection({ device: 'browser', mode: 'remote', server: 'skinwatch.example.de', online: true })
+  const login = { server: 'boese.example', email: 'ich@example.org', password: 'geheim', deviceName: 'Mac' }
+  expect(await backend.call('connection_login', login)).toMatchObject({ mode: 'remote', server: 'skinwatch.example.de' })
+  expect(fetchMock.mock.calls).toMatchObject([
+    ['/api/login', { method: 'POST', body: '{"email":"ich@example.org","password":"geheim","deviceName":"Mac"}' }],
+  ])
+  fetchMock.mockImplementation(reply({ code: 'invalid_login', message: 'E-Mail oder Passwort stimmt nicht.' }, 403))
+  await expect(backend.call('connection_login', login)).rejects.toMatchObject({ code: 'invalid_login' })
+})
+
+test('offers the login only when the server has one and the page is safe', async () => {
+  const backend = createHttpBackend()
+  vi.stubGlobal('isSecureContext', true)
+  fetchMock.mockImplementation(reply({ code: 'unpaired', message: 'Nicht gekoppelt', login: true }, 401))
+  expect(await backend.call('connection_has_login')).toBe(true)
+  vi.stubGlobal('isSecureContext', false)
+  expect(await backend.call('connection_has_login')).toBe(false)
+  vi.stubGlobal('isSecureContext', true)
+  fetchMock.mockImplementation(reply({ code: 'unpaired', message: 'Nicht gekoppelt', login: false }, 401))
+  expect(await backend.call('connection_has_login')).toBe(false)
+})
+
+test('signs out on the server and closes the stream', async () => {
+  const backend = createHttpBackend()
+  await backend.on('prices-updated', vi.fn())
+  await backend.call('connection_close')
+  expect(fetchMock.mock.lastCall).toMatchObject(['/api/logout', { method: 'POST' }])
+  expect(latest().readyState).toBe(FakeEventSource.CLOSED)
+})

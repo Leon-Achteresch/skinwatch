@@ -5,6 +5,8 @@ const count = new Intl.NumberFormat('de-DE')
 const relative = new Intl.RelativeTimeFormat('de-DE', { numeric: 'auto' })
 
 export const formatMoney = (cents: number) => euro.format(cents / 100)
+const roundEuro = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
+export const formatRoundMoney = (cents: number) => (cents >= 10_000 ? roundEuro : euro).format(cents / 100)
 export const formatSignedMoney = (cents: number) => signedEuro.format(cents / 100)
 export const formatBps = (bps: number) => `${percent.format(bps / 100)} %`
 export const formatCount = (value: number) => count.format(value)

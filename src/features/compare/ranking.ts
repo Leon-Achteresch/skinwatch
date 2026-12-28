@@ -6,7 +6,9 @@ import { isTrustworthy } from '@/lib/labels'
 export function rankOffers(offers: Offer[], side: Side) {
   const direction = side === 'sell' ? -1 : 1
   const sorted = [...offers].sort((a, b) => direction * (a.totalCents - b.totalCents))
-  const safe = sorted.filter((offer) => isTrustworthy(side, offer))
+  const trusted = sorted.filter((offer) => isTrustworthy(side, offer))
+  const payable = trusted.filter(({ warnings }) => !warnings.includes('belowMinimum'))
+  const safe = payable.length ? payable : trusted
   const [best, ...others] = safe
   return {
     best,
@@ -14,6 +16,18 @@ export function rankOffers(offers: Offer[], side: Side) {
     risky: sorted.filter((offer) => !safe.includes(offer)),
     spreadCents: best ? Math.abs((safe.at(-1) ?? best).totalCents - best.totalCents) : 0,
   }
+}
+
+type Offers = Pick<Comparison, 'sell' | 'sellNow' | 'buy'>
+
+export function rangeOf({ sell, sellNow, buy }: Offers, side: Side, quantity = 1, accepts: (offer: Offer) => boolean = () => true) {
+  const instant = side === 'sell' ? sellNow.filter(({ count }) => (count ?? 1) >= quantity) : []
+  const { best, others } = rankOffers([...(side === 'sell' ? sell : buy), ...instant].filter(accepts), side)
+  if (!best) return null
+  const listed = others.filter((offer) => !instant.includes(offer))
+  const shown = [best, ...(listed.length || !instant.includes(best) ? listed : others)]
+  const totals = shown.map(({ totalCents }) => totalCents)
+  return { best, lowCents: Math.min(...totals), highCents: Math.max(...totals), sites: new Set(shown.map(({ marketId }) => marketId)).size }
 }
 
 export function marketsByRelevance({ sell, buy }: Pick<Comparison, 'sell' | 'buy'>): string[] {

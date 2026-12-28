@@ -1,11 +1,13 @@
 use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use serde::de::IgnoredAny;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use skinwatch_core::http::{Http, HttpError, parse_json};
-use skinwatch_core::names::{PHASES, with_phase};
-use skinwatch_core::types::CatalogItem;
+use skinwatch_core::names::{PHASES, family_names, split_name, unpriced_variant, with_phase};
+use skinwatch_core::types::{CatalogItem, Edition, SkinDetails, SkinSource, SkinVariant};
 use url::Url;
 
 const BASE_URL: &str = "https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en";
@@ -53,11 +55,14 @@ const WEARS: [&str; 5] = [
 ];
 
 type Phase = (u32, u32, String);
+type Rank = (Reverse<u32>, u8, bool, usize, usize, usize);
 
 #[derive(Debug, Default)]
 pub struct Catalog {
     entries: Vec<Entry>,
     phases: Vec<Phase>,
+    skins: BTreeMap<String, Paint>,
+    sources: Vec<SkinSource>,
 }
 
 #[derive(Debug)]
@@ -77,12 +82,38 @@ struct Entry {
 struct Slim {
     items: Vec<CatalogItem>,
     phases: Vec<Phase>,
+    #[serde(default)]
+    skins: BTreeMap<String, Paint>,
+    #[serde(default)]
+    sources: Vec<SkinSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Paint {
+    min_float: f64,
+    max_float: f64,
+    paint_index: u32,
+    #[serde(flatten)]
+    origin: Origin,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct Origin {
+    collections: Vec<usize>,
+    crates: Vec<usize>,
+}
+
+#[derive(Default)]
+struct Origins {
+    skins: HashMap<String, Origin>,
+    sources: Vec<SkinSource>,
 }
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum Lenient {
-    Row(ApiRow),
+enum Lenient<T> {
+    Row(T),
     Broken(IgnoredAny),
 }
 
@@ -95,6 +126,22 @@ struct ApiRow {
     weapon: Option<ApiWeapon>,
     paint_index: Option<String>,
     phase: Option<String>,
+    skin_id: Option<Value>,
+    min_float: Option<Value>,
+    max_float: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct ApiSkin {
+    id: String,
+    collections: Option<Vec<ApiSource>>,
+    crates: Option<Vec<ApiSource>>,
+}
+
+#[derive(Deserialize)]
+struct ApiSource {
+    name: String,
+    image: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -112,7 +159,11 @@ struct ApiWeapon {
     weapon_id: Option<u32>,
 }
 
-type SlimRow = (CatalogItem, Option<Phase>);
+struct SlimRow {
+    item: CatalogItem,
+    phase: Option<Phase>,
+    paint: Option<(String, Paint)>,
+}
 
 impl Catalog {
     pub fn load(file: &Path) -> std::io::Result<Self> {
@@ -134,9 +185,10 @@ impl Catalog {
             )?;
             rows.extend(first.into_iter().chain(second).chain(third));
         }
+        let origins = load_origins(http, base).await.unwrap_or_default();
         let file = file.to_owned();
         blocking(move || {
-            let slim = Slim::from_rows(rows);
+            let slim = Slim::from_rows(rows, origins);
             if slim.items.len() < MIN_ENTRIES {
                 return Err(HttpError::Decode(format!(
                     "Der Katalog hat nur {} Einträge",
@@ -167,7 +219,91 @@ impl Catalog {
         Some(self.entries[index].item.clone())
     }
 
+    pub fn has_details(&self) -> bool {
+        !self.skins.is_empty()
+    }
+
+    pub fn details(&self, name: &str) -> Option<SkinDetails> {
+        let name = split_name(name);
+        let paint = self.skins.get(&with_phase(&name.family, name.phase))?;
+        let named = |sources: &[usize]| {
+            let known = sources.iter().filter_map(|index| self.sources.get(*index));
+            known.cloned().collect()
+        };
+        Some(SkinDetails {
+            min_float: paint.min_float,
+            max_float: paint.max_float,
+            paint_index: paint.paint_index,
+            collections: named(&paint.origin.collections),
+            crates: named(&paint.origin.crates),
+        })
+    }
+
+    pub fn variants(&self, item: &CatalogItem) -> Vec<SkinVariant> {
+        let names = family_names(&split_name(&item.name).family);
+        let known = names.iter().filter_map(|name| self.get(name));
+        let variants: Vec<_> = known.map(unpriced_variant).collect();
+        if variants.iter().any(|variant| variant.item == *item) {
+            variants
+        } else {
+            vec![unpriced_variant(item.clone())]
+        }
+    }
+
     pub fn search(&self, query: &str, limit: usize) -> Vec<CatalogItem> {
+        let mut hits = self.matches(query);
+        if limit < hits.len() {
+            hits.select_nth_unstable_by_key(limit, |(rank, _)| *rank);
+            hits.truncate(limit);
+        }
+        hits.sort_by_key(|(rank, _)| *rank);
+        hits.into_iter()
+            .map(|(_, entry)| entry.item.clone())
+            .collect()
+    }
+
+    pub fn search_skins(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Vec<(Vec<CatalogItem>, Vec<SkinVariant>)> {
+        let mut hits = self.matches(query);
+        hits.sort_unstable_by_key(|(rank, _)| *rank);
+        let same_but_wear =
+            |(a, _): &(Rank, &Entry), (b, _): &(Rank, &Entry)| (a.0, a.4) == (b.0, b.4);
+        let mut seen = HashSet::new();
+        hits.chunk_by(same_but_wear)
+            .filter_map(|matched| {
+                let ((_, _, unwanted, ..), entry) = matched[0];
+                let name = split_name(&entry.item.name);
+                let edition = name.edition;
+                if !seen.insert((name.family, edition)) {
+                    return None;
+                }
+                let mut variants = self.variants(&entry.item);
+                let has_plain = variants[0].edition == Edition::Normal;
+                if unwanted && edition != Edition::Normal && has_plain {
+                    return None;
+                }
+                variants.retain(|variant| variant.edition == edition);
+                let matched = matched.iter().map(|(_, entry)| entry.item.clone());
+                Some((matched.collect(), variants))
+            })
+            .take(limit)
+            .collect()
+    }
+
+    pub fn families(&self, wanted: impl Fn(&CatalogItem) -> bool) -> Vec<Vec<SkinVariant>> {
+        let mut seen = HashSet::new();
+        self.entries
+            .iter()
+            .map(|entry| &entry.item)
+            .filter(|item| wanted(item) && seen.insert(split_name(&item.name).family))
+            .map(|item| self.variants(item))
+            .collect()
+    }
+
+    fn matches(&self, query: &str) -> Vec<(Rank, &Entry)> {
         let text = searchable(query);
         let terms: Vec<Term> = text.split_whitespace().map(Term::new).collect();
         if terms.is_empty() {
@@ -179,8 +315,7 @@ impl Catalog {
                 .any(|term| term.word().len() > 1 && word.starts_with(term.word()))
         };
         let (stattrak, souvenir) = (asks_for("stattrak"), asks_for("souvenir"));
-        let mut hits: Vec<_> = self
-            .entries
+        self.entries
             .iter()
             .filter_map(|entry| {
                 let score = terms
@@ -200,14 +335,6 @@ impl Catalog {
                     entry,
                 ))
             })
-            .collect();
-        if limit < hits.len() {
-            hits.select_nth_unstable_by_key(limit, |(rank, _)| *rank);
-            hits.truncate(limit);
-        }
-        hits.sort_by_key(|(rank, _)| *rank);
-        hits.into_iter()
-            .map(|(_, entry)| entry.item.clone())
             .collect()
     }
 
@@ -225,8 +352,8 @@ impl Catalog {
             .map(|(weapon, paint, phase)| (*weapon, *paint, (*phase).to_owned()))
             .collect();
         Self {
-            entries: Vec::new(),
             phases,
+            ..Self::default()
         }
     }
 }
@@ -308,6 +435,8 @@ impl From<Slim> for Catalog {
         Self {
             entries,
             phases: slim.phases,
+            skins: slim.skins,
+            sources: slim.sources,
         }
     }
 }
@@ -359,6 +488,11 @@ async fn load_rows(
     blocking(move || parse_rows(&response.body, category)).await
 }
 
+async fn load_origins(http: &Http, base: &str) -> Result<Origins, HttpError> {
+    let response = http.get(&format!("{base}/skins.json"), &[]).await?;
+    blocking(move || parse_origins(&response.body)).await
+}
+
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, HttpError> + Send + 'static,
 ) -> Result<T, HttpError> {
@@ -369,15 +503,48 @@ async fn blocking<T: Send + 'static>(
     })
 }
 
+fn lenient_rows<T: DeserializeOwned>(body: &[u8]) -> Result<impl Iterator<Item = T>, HttpError> {
+    let rows: Vec<Lenient<T>> = parse_json(body)?;
+    Ok(rows.into_iter().filter_map(|row| match row {
+        Lenient::Row(row) => Some(row),
+        Lenient::Broken(_) => None,
+    }))
+}
+
 fn parse_rows(body: &[u8], category: &str) -> Result<Vec<SlimRow>, HttpError> {
-    let rows: Vec<Lenient> = parse_json(body)?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|row| match row {
-            Lenient::Row(row) => slim_row(row, category),
-            Lenient::Broken(_) => None,
-        })
+    Ok(lenient_rows(body)?
+        .filter_map(|row| slim_row(row, category))
         .collect())
+}
+
+fn parse_origins(body: &[u8]) -> Result<Origins, HttpError> {
+    let mut origins = Origins::default();
+    for skin in lenient_rows::<ApiSkin>(body)? {
+        let mut indices = |rows: Option<Vec<ApiSource>>| {
+            let rows = rows.unwrap_or_default().into_iter();
+            rows.map(|row| origins.index(row)).collect()
+        };
+        let origin = Origin {
+            collections: indices(skin.collections),
+            crates: indices(skin.crates),
+        };
+        origins.skins.insert(skin.id, origin);
+    }
+    Ok(origins)
+}
+
+impl Origins {
+    fn index(&mut self, row: ApiSource) -> usize {
+        let source = SkinSource {
+            name: row.name,
+            image_url: row.image.filter(|image| is_known_image(image)),
+        };
+        let known = self.sources.iter().position(|known| *known == source);
+        known.unwrap_or_else(|| {
+            self.sources.push(source);
+            self.sources.len() - 1
+        })
+    }
 }
 
 fn slim_row(row: ApiRow, category: &str) -> Option<SlimRow> {
@@ -393,16 +560,22 @@ fn slim_row(row: ApiRow, category: &str) -> Option<SlimRow> {
                 .find(|(name, _)| *name == english)
                 .map(|(_, german)| *german)
         });
+    let paint_index = row.paint_index.and_then(|index| index.parse().ok());
+    let paint = paint_index.and_then(|paint_index| {
+        let float = |value: Option<Value>| value?.as_f64().filter(|at| (0.0..=1.0).contains(at));
+        let paint = Paint {
+            min_float: float(row.min_float)?,
+            max_float: float(row.max_float)?,
+            paint_index,
+            origin: Origin::default(),
+        };
+        let skin_id = row.skin_id.as_ref().and_then(Value::as_str);
+        (paint.min_float < paint.max_float).then(|| (skin_id.unwrap_or_default().to_owned(), paint))
+    });
     let phase = row
         .phase
         .filter(|phase| PHASES.contains(&phase.as_str()))
-        .and_then(|phase| {
-            Some((
-                row.weapon?.weapon_id?,
-                row.paint_index?.parse().ok()?,
-                phase,
-            ))
-        });
+        .and_then(|phase| Some((row.weapon?.weapon_id?, paint_index?, phase)));
     let item = CatalogItem {
         name,
         image_url: row.image.filter(|image| is_known_image(image)),
@@ -412,7 +585,7 @@ fn slim_row(row: ApiRow, category: &str) -> Option<SlimRow> {
             .and_then(|rarity| rarity.color)
             .filter(|color| is_color(color)),
     };
-    Some((item, phase))
+    Some(SlimRow { item, phase, paint })
 }
 
 fn is_color(text: &str) -> bool {
@@ -433,16 +606,31 @@ fn is_known_image(image: &str) -> bool {
     })
 }
 
+fn add_paint(skins: &mut BTreeMap<String, Paint>, name: String, paint: Paint) {
+    let known = skins.entry(name).or_insert_with(|| paint.clone());
+    if known.origin == Origin::default() && paint.origin != Origin::default() {
+        *known = paint;
+    }
+}
+
 impl Slim {
-    fn from_rows(mut rows: Vec<SlimRow>) -> Self {
-        rows.sort_by_key(|(_, phase)| {
-            phase
-                .as_ref()
-                .is_some_and(|(_, _, phase)| phase != "Phase 1")
+    fn from_rows(mut rows: Vec<SlimRow>, origins: Origins) -> Self {
+        rows.sort_by_key(|row| {
+            let phase = row.phase.as_ref();
+            phase.is_some_and(|(_, _, phase)| phase != "Phase 1")
         });
         let mut items = Vec::with_capacity(rows.len() + 2_000);
         let mut phases = Vec::new();
-        for (item, phase) in rows {
+        let mut skins = BTreeMap::new();
+        for SlimRow { item, phase, paint } in rows {
+            if let Some((skin_id, mut paint)) = paint {
+                paint.origin = origins.skins.get(&skin_id).cloned().unwrap_or_default();
+                let family = split_name(&item.name).family;
+                if let Some((_, _, phase)) = &phase {
+                    add_paint(&mut skins, with_phase(&family, Some(phase)), paint.clone());
+                }
+                add_paint(&mut skins, family, paint);
+            }
             if let Some(phase) = phase {
                 items.push(CatalogItem {
                     name: with_phase(&item.name, Some(&phase.2)),
@@ -456,7 +644,12 @@ impl Slim {
         items.dedup_by(|later, first| later.name == first.name);
         phases.sort_unstable();
         phases.dedup();
-        Self { items, phases }
+        Self {
+            items,
+            phases,
+            skins,
+            sources: origins.sources,
+        }
     }
 
     fn write(&self, file: &Path) -> std::io::Result<()> {
@@ -483,10 +676,18 @@ mod tests {
         json!({"market_hash_name": name, "image": IMAGE, "rarity": {"color": "#eb4b4b"}, "category": {"name": category}})
     }
 
-    fn doppler(name: &str, paint_index: &str, phase: &str) -> Value {
-        let mut row = skin("Knives", name);
-        row["weapon"] = json!({"weapon_id": 507});
+    fn painted(category: &str, name: &str, paint_index: &str, skin_id: &str) -> Value {
+        let mut row = skin(category, name);
         row["paint_index"] = json!(paint_index);
+        row["skin_id"] = json!(skin_id);
+        row["min_float"] = json!(0);
+        row["max_float"] = json!(0.08);
+        row
+    }
+
+    fn doppler(name: &str, paint_index: &str, phase: &str) -> Value {
+        let mut row = painted("Knives", name, paint_index, &format!("skin-{paint_index}"));
+        row["weapon"] = json!({"weapon_id": 507});
         row["phase"] = json!(phase);
         row["image"] = json!(format!("{IMAGE}/{paint_index}"));
         row
@@ -525,7 +726,31 @@ mod tests {
         ]);
         let mut rows = parse_rows(&serde_json::to_vec(&skins()).unwrap(), "Skin").unwrap();
         rows.extend(parse_rows(&serde_json::to_vec(&stickers).unwrap(), "Sticker").unwrap());
-        Slim::from_rows(rows).into()
+        Slim::from_rows(rows, Origins::default()).into()
+    }
+
+    fn catalog_of(skins: &Value, origins: &Value) -> Catalog {
+        let rows = parse_rows(skins.to_string().as_bytes(), "Skin").unwrap();
+        let origins = parse_origins(origins.to_string().as_bytes()).unwrap_or_default();
+        Slim::from_rows(rows, origins).into()
+    }
+
+    fn family(catalog: &Catalog, name: &str) -> Vec<String> {
+        let variants = catalog.variants(&catalog.get(name).unwrap());
+        variants
+            .into_iter()
+            .map(|variant| variant.item.name)
+            .collect()
+    }
+
+    fn skin_hits(query: &str, limit: usize) -> Vec<(Vec<String>, usize)> {
+        let found = catalog().search_skins(query, limit).into_iter();
+        found
+            .map(|(matched, variants)| {
+                let names = matched.into_iter().map(|item| item.name);
+                (names.collect(), variants.len())
+            })
+            .collect()
     }
 
     fn names(query: &str) -> Vec<String> {
@@ -689,8 +914,218 @@ mod tests {
         }
     }
 
-    async fn serve(stickers: usize, status: u16) -> MockServer {
+    #[test]
+    fn a_family_has_exactly_the_same_weapon_and_finish() {
+        let rows = json!([
+            skin("Rifles", "AK-47 | Redline (Minimal Wear)"),
+            skin("Rifles", "AK-47 | Redline (Field-Tested)"),
+            skin("Rifles", "StatTrak™ AK-47 | Redline (Field-Tested)"),
+            skin("Rifles", "Souvenir AK-47 | Redline (Factory New)"),
+            skin("Rifles", "AK-47 | Red Laminate (Field-Tested)"),
+            skin("Rifles", "AK-47 | Redline Two (Field-Tested)"),
+            skin("Rifles", "M4A1-S | Redline (Field-Tested)"),
+            skin("Rifles", "M4A4 | Redline (Field-Tested)"),
+            skin("Pistols", "Desert Eagle | Fade (Factory New)"),
+            skin("Pistols", "Desert Eagle | Amber Fade (Factory New)"),
+            skin("Knives", "★ Karambit"),
+            skin("Knives", "★ StatTrak™ Karambit"),
+            skin("Knives", "★ Karambit | Fade (Factory New)"),
+            skin("Knives", "★ StatTrak™ Karambit | Fade (Factory New)"),
+            {"market_hash_name": "Music Kit | Noisia, Sharpened"},
+            {"market_hash_name": "StatTrak™ Music Kit | Noisia, Sharpened"},
+            {"market_hash_name": "Fracture Case"},
+        ]);
+        let catalog = catalog_of(&rows, &json!([]));
+        let families: [&[&str]; 9] = [
+            &[
+                "AK-47 | Redline (Minimal Wear)",
+                "AK-47 | Redline (Field-Tested)",
+                "StatTrak™ AK-47 | Redline (Field-Tested)",
+                "Souvenir AK-47 | Redline (Factory New)",
+            ],
+            &["AK-47 | Red Laminate (Field-Tested)"],
+            &["M4A1-S | Redline (Field-Tested)"],
+            &["M4A4 | Redline (Field-Tested)"],
+            &["Desert Eagle | Fade (Factory New)"],
+            &["★ Karambit", "★ StatTrak™ Karambit"],
+            &[
+                "★ Karambit | Fade (Factory New)",
+                "★ StatTrak™ Karambit | Fade (Factory New)",
+            ],
+            &[
+                "Music Kit | Noisia, Sharpened",
+                "StatTrak™ Music Kit | Noisia, Sharpened",
+            ],
+            &["Fracture Case"],
+        ];
+        for expected in families {
+            for name in expected {
+                assert_eq!(family(&catalog, name), expected, "{name}");
+            }
+        }
+        let unknown = unpriced_variant(CatalogItem {
+            name: "★ Karambit | Neu (Factory New)".into(),
+            image_url: None,
+            category: None,
+            rarity_color: None,
+        });
+        assert_eq!(catalog.variants(&unknown.item), [unknown]);
+    }
+
+    #[test]
+    fn phases_belong_to_the_family_and_follow_the_plain_entry() {
+        let catalog = catalog();
+        let doppler = [
+            "★ Karambit | Doppler (Factory New)",
+            "★ Karambit | Doppler Phase 1 (Factory New)",
+            "★ Karambit | Doppler Phase 2 (Factory New)",
+            "★ Karambit | Doppler Black Pearl (Factory New)",
+            "★ StatTrak™ Karambit | Doppler (Factory New)",
+            "★ StatTrak™ Karambit | Doppler Phase 2 (Factory New)",
+        ];
+        for name in doppler {
+            assert_eq!(family(&catalog, name), doppler, "{name}");
+        }
+        let variants = catalog.variants(&catalog.get(doppler[5]).unwrap());
+        assert_eq!(
+            (&variants[0].phase, variants[0].edition),
+            (&None, Edition::Normal)
+        );
+        assert_eq!(
+            (
+                variants[5].phase.as_deref(),
+                variants[5].wear.as_deref(),
+                variants[5].edition
+            ),
+            (Some("Phase 2"), Some("Factory New"), Edition::StatTrak)
+        );
+    }
+
+    #[test]
+    fn finds_every_skin_once_and_leaves_special_editions_out() {
+        let redline = [
+            "AK-47 | Redline (Minimal Wear)",
+            "AK-47 | Redline (Field-Tested)",
+            "AK-47 | Redline (Battle-Scarred)",
+        ];
+        let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+        assert_eq!(
+            skin_hits("redline", 9),
+            [(names(&redline), 3), (names(&["Sticker | Redlined"]), 1)]
+        );
+        assert_eq!(skin_hits("redline ft", 9), [(names(&redline[1..2]), 3)]);
+        for query in ["stattrak redline", "redline st"] {
+            let stattrak = names(&["StatTrak™ AK-47 | Redline (Field-Tested)"]);
+            assert_eq!(skin_hits(query, 9), [(stattrak, 1)], "{query}");
+        }
+        assert_eq!(
+            skin_hits("souvenir lore", 9),
+            [(names(&["Souvenir AWP | Dragon Lore (Factory New)"]), 1)]
+        );
+        assert_eq!(
+            skin_hits("dragon lore", 9),
+            [(names(&["AWP | Dragon Lore (Factory New)"]), 1)]
+        );
+        assert_eq!(skin_hits("awp", 2).len(), 2);
+        assert!(skin_hits("awp", 0).is_empty() && skin_hits(" ", 9).is_empty());
+        let alone = json!([skin(
+            "Rifles",
+            "Souvenir M4A4 | Radiation Hazard (Field-Tested)"
+        )]);
+        let alone = catalog_of(&alone, &json!([]));
+        assert_eq!(alone.search_skins("radiation", 9).len(), 1);
+    }
+
+    #[test]
+    fn phases_are_one_hit_and_a_named_phase_wins() {
+        let first = |query: &str| skin_hits(query, 9).remove(0);
+        for (query, name) in [
+            ("karambit doppler", "★ Karambit | Doppler (Factory New)"),
+            ("karambit p2", "★ Karambit | Doppler Phase 2 (Factory New)"),
+            (
+                "black pearl",
+                "★ Karambit | Doppler Black Pearl (Factory New)",
+            ),
+        ] {
+            assert_eq!(first(query), (vec![name.to_owned()], 4), "{query}");
+        }
+        assert_eq!(skin_hits("karambit doppler", 9).len(), 2);
+    }
+
+    #[test]
+    fn details_come_from_both_files_and_shared_sources() {
+        let (red, blue) = ("AK-47 | Red (Factory New)", "★ StatTrak™ Bayonet | Blue");
+        let source = |name: &str, image: &str| json!({"id": "x", "name": name, "image": image});
+        let rows = json!([
+            painted("Rifles", red, "282", "red"),
+            painted("Knives", &format!("{blue} (Field-Tested)"), "1480", "new"),
+            painted("Knives", &format!("{blue} (Field-Tested)"), "42", "old"),
+            doppler("★ Karambit | Doppler (Factory New)", "419", "Phase 2"),
+            doppler("★ Karambit | Doppler (Factory New)", "418", "Phase 1"),
+            skin("Knives", "★ Bayonet"),
+        ]);
+        let origins = json!([
+            {"id": "red", "collections": [source("Phoenix", IMAGE)], "crates": [source("Case", "https://example.com/a.png")]},
+            {"id": "old", "collections": null, "crates": [source("Case", "a.png"), source("Zwei", IMAGE)]},
+            {"id": "new", "collections": [], "crates": []},
+            {"id": 5},
+            "kaputt",
+        ]);
+        let catalog = catalog_of(&rows, &origins);
+        let seen = |name: &str| {
+            let details = catalog.details(name).unwrap();
+            let names = |sources: Vec<SkinSource>| -> Vec<String> {
+                sources.into_iter().map(|source| source.name).collect()
+            };
+            (
+                details.paint_index,
+                names(details.collections),
+                names(details.crates),
+            )
+        };
+        assert_eq!(
+            seen(red),
+            (282, vec!["Phoenix".into()], vec!["Case".into()])
+        );
+        assert_eq!(
+            seen(&format!("{blue} (Field-Tested)")),
+            (42, vec![], vec!["Case".into(), "Zwei".into()])
+        );
+        assert_eq!(seen("★ Karambit | Doppler (Factory New)").0, 418);
+        assert_eq!(seen("★ Karambit | Doppler Phase 2 (Factory New)").0, 419);
+        assert_eq!(catalog.details("★ Bayonet"), None);
+        assert_eq!(catalog.sources.len(), 3);
+        let details = catalog.details(red).unwrap();
+        assert_eq!((details.min_float, details.max_float), (0.0, 0.08));
+        assert_eq!(details.collections[0].image_url.as_deref(), Some(IMAGE));
+        assert_eq!(details.crates[0].image_url, None);
+    }
+
+    #[test]
+    fn impossible_floats_only_cost_the_details() {
+        for (min, max) in [
+            (json!(0.5), json!(0.5)),
+            (json!(0.6), json!(0.5)),
+            (json!(-0.1), json!(0.5)),
+            (json!(0), json!(1.01)),
+            (json!("0"), json!(1)),
+            (Value::Null, json!(1)),
+        ] {
+            let mut row = painted("Rifles", "AK-47 | Red (Factory New)", "282", "red");
+            (row["min_float"], row["max_float"]) = (min, max);
+            let catalog = catalog_of(&json!([row]), &json!([]));
+            assert!(catalog.get("AK-47 | Red (Factory New)").is_some(), "{row}");
+            assert!(!catalog.has_details(), "{row}");
+        }
+    }
+
+    async fn serve(stickers: usize, status: u16, origins: ResponseTemplate) -> MockServer {
         let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/skins.json"))
+            .respond_with(origins)
+            .mount(&server)
+            .await;
         for (file, _) in FILES.as_flattened() {
             let response = match *file {
                 "skins_not_grouped" => ResponseTemplate::new(200).set_body_json(skins()),
@@ -713,10 +1148,16 @@ mod tests {
         server
     }
 
+    fn no_origins() -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_string("[]")
+    }
+
     #[tokio::test]
     async fn downloads_all_files_and_loads_the_same_catalog_again() {
         let file = temporary_file("download");
-        let server = serve(MIN_ENTRIES, 200).await;
+        let origins = json!([{"id": "skin-419", "crates": [{"name": "Case", "image": IMAGE}]}]);
+        let origins = ResponseTemplate::new(200).set_body_json(origins);
+        let server = serve(MIN_ENTRIES, 200, origins).await;
         let downloaded = Catalog::download_from(&Http::default(), &server.uri(), &file)
             .await
             .unwrap();
@@ -728,6 +1169,9 @@ mod tests {
             downloaded.search("karambit p2", 9)
         );
         assert_eq!(loaded.phase(507, 419), Some("Phase 2"));
+        let phase = "★ Karambit | Doppler Phase 2 (Factory New)";
+        assert_eq!(loaded.details(phase), downloaded.details(phase));
+        assert_eq!(loaded.details(phase).unwrap().crates[0].name, "Case");
         assert_eq!(
             std::fs::read_dir(file.parent().unwrap()).unwrap().count(),
             1
@@ -736,13 +1180,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_missing_or_broken_skin_file_only_costs_the_sources() {
+        let file = temporary_file("sources");
+        for origins in [
+            ResponseTemplate::new(404),
+            ResponseTemplate::new(200).set_body_string("[{\"id\":"),
+            ResponseTemplate::new(200).set_body_string("{}"),
+        ] {
+            let server = serve(MIN_ENTRIES, 200, origins).await;
+            let downloaded = Catalog::download_from(&Http::default(), &server.uri(), &file)
+                .await
+                .unwrap();
+            let details = downloaded
+                .details("★ Karambit | Doppler Phase 2 (Factory New)")
+                .unwrap();
+            assert_eq!(details.paint_index, 419);
+            assert!(details.collections.is_empty() && details.crates.is_empty());
+        }
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_catalog_of_the_previous_version_still_loads_without_details() {
+        let file = temporary_file("previous");
+        let old = json!({
+            "items": [{"name": "AK-47 | Redline (Field-Tested)", "imageUrl": null, "category": "Gewehr", "rarityColor": null}],
+            "phases": [[507, 419, "Phase 2"]],
+        });
+        std::fs::write(&file, old.to_string()).unwrap();
+        let catalog = Catalog::load(&file).unwrap();
+        assert_eq!(catalog.search("redline", 5).len(), 1);
+        assert_eq!(catalog.search_skins("redline", 5).len(), 1);
+        assert_eq!(catalog.phase(507, 419), Some("Phase 2"));
+        assert!(!catalog.has_details());
+        assert_eq!(catalog.details("AK-47 | Redline (Field-Tested)"), None);
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
     async fn a_failed_or_implausible_download_keeps_the_old_file() {
         let file = temporary_file("implausible");
         std::fs::write(&file, "alt").unwrap();
-        let small = serve(MIN_ENTRIES / 2, 200).await;
+        let small = serve(MIN_ENTRIES / 2, 200, no_origins()).await;
         let result = Catalog::download_from(&Http::default(), &small.uri(), &file).await;
         assert!(matches!(result, Err(HttpError::Decode(_))));
-        let incomplete = serve(MIN_ENTRIES, 503).await;
+        let incomplete = serve(MIN_ENTRIES, 503, no_origins()).await;
         let result = Catalog::download_from(&Http::default(), &incomplete.uri(), &file).await;
         assert!(matches!(result, Err(HttpError::Status(503))));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "alt");
@@ -756,8 +1238,10 @@ mod tests {
         fn random_input_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..300), text in ".*", limit in 0..5usize) {
             let _ = parse_rows(&bytes, "Skin");
             let row = json!([{"market_hash_name": text, "image": text, "rarity": {"color": text}, "phase": "Ruby", "paint_index": text}]);
-            let named: Catalog = Slim::from_rows(parse_rows(row.to_string().as_bytes(), "Skin").unwrap()).into();
+            let named: Catalog = Slim::from_rows(parse_rows(row.to_string().as_bytes(), "Skin").unwrap(), Origins::default()).into();
             named.search(&text, limit);
+            named.search_skins(&text, limit);
+            let _ = parse_origins(&bytes);
             prop_assert!(catalog().search(&text, limit).len() <= limit);
         }
     }

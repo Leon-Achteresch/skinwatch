@@ -1,6 +1,6 @@
 import type { AppState } from '@/bindings/AppState'
-import type { AppError, Backend, Events } from './api'
-import { getPlatform } from './platform'
+import type { AppError, Backend, Events, Login } from './api'
+import { type ConnectionStatus, getPlatform } from './platform'
 import { parseUrl } from './url'
 
 const RETRY_MS = 3_000
@@ -34,6 +34,19 @@ async function request(path: string, body?: unknown): Promise<unknown> {
 export async function pairDevice(code: string, deviceName: string): Promise<void> {
   await request('/pair', { code, deviceName })
 }
+
+const connected = (): ConnectionStatus => ({ device: 'browser', mode: 'remote', server: getPlatform().server, online: true })
+
+async function logIn({ email, password, deviceName }: Login) {
+  await request('/api/login', { email, password, deviceName })
+  return connected()
+}
+
+const hasLogin = () =>
+  request('/api/session').then(
+    () => false,
+    (error: { login?: boolean }) => isSecureContext && error.login === true,
+  )
 
 function openTab(url: string) {
   if (parseUrl(url)?.protocol !== 'https:') {
@@ -102,6 +115,14 @@ export function createHttpBackend(): Backend {
       if (name === 'open_inventory_page') {
         if (!steamId) throw { code: 'no_account', message: 'Verbinde zuerst dein Steam-Profil.' } satisfies AppError
         return openTab(`https://steamcommunity.com/inventory/${steamId}/730/2?l=english&count=2000`) as never
+      }
+      if (name === 'connection_login') return logIn(args[0] as Login) as never
+      if (name === 'connection_has_login') return hasLogin() as never
+      if (name === 'connection_close') {
+        await send('/api/logout', {})
+        disconnect()
+        source = null
+        return connected() as never
       }
       const result = await send(`/api/${name}`, args[0] ?? {})
       if (name === 'get_state') steamId = (result as AppState).account?.steamId

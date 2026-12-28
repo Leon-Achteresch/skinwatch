@@ -1,0 +1,49 @@
+services:
+  skinwatch:
+    image: skinwatch
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 1g
+    environment:
+      - SERVICE_URL_SKINWATCH_47800
+      - SKINWATCH_PUBLIC_URL=${SERVICE_URL_SKINWATCH}
+      - SKINWATCH_SUPABASE_URL=http://supabase-envoy:8000
+      - SKINWATCH_SUPABASE_KEY=${SKINWATCH_SUPABASE_KEY}
+      - SKINWATCH_OWNER=${SKINWATCH_OWNER}
+      - DATABASE_URL=${DATABASE_URL}
+    healthcheck:
+      test: ['CMD-SHELL', "timeout 2 bash -c '</dev/tcp/127.0.0.1/47800'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    volumes:
+      - data:/data
+    networks: [default, supabase]
+
+  backup:
+    image: skinwatch
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    init: true
+    network_mode: none
+    mem_limit: 128m
+    volumes:
+      - data:/data
+      - backup:/backup
+    entrypoint: [skinwatch-backup]
+
+networks:
+  supabase:
+    external: true
+    name: ${SUPABASE_NETWORK}
+
+volumes:
+  data:
+  backup:

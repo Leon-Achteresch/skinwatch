@@ -1,8 +1,9 @@
+import { motion } from 'motion/react'
 import { type KeyboardEvent, type PointerEvent, useCallback, useState } from 'react'
 import type { SalesWindow } from '@/bindings/SalesWindow'
 import { Button } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Controls'
-import { Skeleton } from '@/components/ui/Display'
+import { MarketMark, Skeleton, SMALL_MARK } from '@/components/ui/Display'
 import { errorMessage } from '@/lib/api'
 import { formatCount, formatMoney } from '@/lib/format'
 import { useHistory } from '@/lib/queries'
@@ -13,6 +14,8 @@ const COLORS = ['#338ced', '#e76624', '#00a888', '#9887ef']
 const MAX_WIDTH = 448
 const HEIGHT = 172
 const PLOT = { left: 52, top: 8, bottom: 144 }
+
+const FOLLOW = { type: 'spring', visualDuration: 0.12, bounce: 0 } as const
 
 const shortDate = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short' })
 const axisMoney = (whole: boolean) =>
@@ -66,6 +69,7 @@ function Chart({ days, series, nameOf }: { days: number[]; series: Series[]; nam
           {series.map(({ marketId, byDay }, slot) => (
             <li key={marketId} className="flex min-w-0 items-center gap-1.5">
               <span aria-hidden className="h-0.5 w-3 shrink-0 rounded-full" style={{ backgroundColor: COLORS[slot] }} />
+              <MarketMark id={marketId} name={nameOf(marketId)} className={SMALL_MARK} />
               <span className="text-soft min-w-0 flex-1 truncate text-xs">{nameOf(marketId)}</span>
               <span className="money text-xs font-medium">{valueText(byDay.get(day))}</span>
             </li>
@@ -102,12 +106,24 @@ function Chart({ days, series, nameOf }: { days: number[]; series: Series[]; nam
           <text x={right} y={HEIGHT - 8} textAnchor="end" className="fill-dim text-[10px]">
             {dayLabel(last)}
           </text>
-          <line x1={x(day)} x2={x(day)} y1={PLOT.top} y2={PLOT.bottom} className="stroke-dim" />
+          <motion.line
+            x1={0}
+            x2={0}
+            y1={PLOT.top}
+            y2={PLOT.bottom}
+            initial={false}
+            animate={{ x: x(day) }}
+            transition={FOLLOW}
+            className="stroke-dim"
+          />
           {series.map(({ marketId, byDay }, slot) => {
             const coordinates = [...byDay].map(([at, cents]) => `${x(at).toFixed(1)} ${y(cents).toFixed(1)}`)
             return (
-              <path
-                key={marketId}
+              <motion.path
+                key={`${marketId}-${first}`}
+                initial={{ pathLength: 0, opacity: 0 }}
+                animate={{ pathLength: 1, opacity: 1 }}
+                transition={{ duration: 0.7, ease: [0.2, 0.8, 0.2, 1], delay: slot * 0.06 }}
                 d={`M${coordinates[0]}L${coordinates.join('L')}`}
                 fill="none"
                 stroke={COLORS[slot]}
@@ -121,7 +137,16 @@ function Chart({ days, series, nameOf }: { days: number[]; series: Series[]; nam
             const cents = byDay.get(day)
             return (
               cents !== undefined && (
-                <circle key={marketId} cx={x(day)} cy={y(cents)} r={5} fill={COLORS[slot]} strokeWidth={2} className="stroke-surface" />
+                <motion.circle
+                  key={marketId}
+                  r={5}
+                  initial={false}
+                  animate={{ x: x(day), y: y(cents) }}
+                  transition={FOLLOW}
+                  fill={COLORS[slot]}
+                  strokeWidth={2}
+                  className="stroke-surface"
+                />
               )
             )
           })}
@@ -134,7 +159,9 @@ function Chart({ days, series, nameOf }: { days: number[]; series: Series[]; nam
 function Sales({ windows }: { windows: SalesWindow[] }) {
   return (
     <section aria-label="Verkäufe" className="border-line mt-5 border-t pt-4">
-      <h3 className="font-semibold">Echte Verkäufe auf Skinport</h3>
+      <h3 className="flex items-center gap-2 font-semibold">
+        <MarketMark id="skinport" name="Skinport" /> Echte Verkäufe auf Skinport
+      </h3>
       <p className="text-soft mb-3">Für so viel wurde der Skin dort wirklich verkauft (Median).</p>
       {windows.length === 0 ? (
         <p className="text-soft">Verkaufszahlen unbekannt.</p>

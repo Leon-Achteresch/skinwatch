@@ -1,5 +1,7 @@
 #[cfg(unix)]
 mod cli;
+#[cfg(unix)]
+mod database;
 
 #[cfg(unix)]
 fn main() -> std::process::ExitCode {

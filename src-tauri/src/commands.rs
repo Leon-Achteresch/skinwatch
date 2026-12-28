@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 use skinwatch_client::ClientError;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
@@ -9,9 +9,11 @@ use url::Url;
 
 use crate::{Shell, autostart, connection, links, popover, windows};
 
-const POPOVER_COMMANDS: [&str; 14] = [
+const POPOVER_COMMANDS: [&str; 16] = [
     "get_state",
     "search_items",
+    "search_skins",
+    "get_skin",
     "compare_item",
     "item_history",
     "list_entries",
@@ -76,7 +78,19 @@ async fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, ClientEr
         "connection_open" => {
             let link: String = arg(&args, "link")?;
             let device_name: String = arg(&args, "deviceName")?;
-            connection::open(app, &link, &device_name).await
+            connection::open(app, skinwatch_client::pair(&link, &device_name)).await
+        }
+        "connection_login" => {
+            let server: String = arg(&args, "server")?;
+            let email: String = arg(&args, "email")?;
+            let password: String = arg(&args, "password")?;
+            let device_name: String = arg(&args, "deviceName")?;
+            let login = skinwatch_client::login(&server, &email, &password, &device_name);
+            connection::open(app, login).await
+        }
+        "connection_copied" => {
+            let copied = connection::take_copied(&app.state::<Shell>()).await?;
+            Ok(json!(copied))
         }
         "connection_close" => connection::close(app).await,
         "get_state" => {
@@ -110,9 +124,13 @@ fn open_page(app: &AppHandle, url: &Value) -> Result<Value, ClientError> {
     open_browser(app, url.as_str().unwrap_or_default()).map(|()| Value::Null)
 }
 
+fn may_leave_the_app(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|url| url.scheme() == "https")
+}
+
 fn open_browser(app: &AppHandle, url: &str) -> Result<(), ClientError> {
     let failed = || ClientError::new("browser", "Der Browser ließ sich nicht öffnen.");
-    if !Url::parse(url).is_ok_and(|url| url.scheme() == "https") {
+    if !may_leave_the_app(url) {
         return Err(failed());
     }
     app.opener()
@@ -133,6 +151,10 @@ mod tests {
             "add_entry",
             "update_entry",
             "remove_entry",
+            "list_loadouts",
+            "loadout_options",
+            "save_loadout",
+            "remove_loadout",
             "refresh_inventory",
             "import_inventory",
             "open_item",
@@ -150,6 +172,8 @@ mod tests {
             "phone_create_pairing",
             "phone_revoke",
             "connection_open",
+            "connection_login",
+            "connection_copied",
             "connection_close",
             "steam_begin_login",
             "steam_await_login",
@@ -174,6 +198,19 @@ mod tests {
     fn unknown_windows_may_do_nothing() {
         for command in COMMANDS.iter().chain(&POPOVER_COMMANDS) {
             assert!(!permitted("other", command), "{command}");
+        }
+    }
+
+    #[test]
+    fn only_secure_pages_leave_the_app() {
+        for (url, allowed) in [
+            ("https://steamcommunity.com/id/x", true),
+            ("steam://run/730", false),
+            ("http://steamcommunity.com/", false),
+            ("file:///etc/passwd", false),
+            ("", false),
+        ] {
+            assert_eq!(may_leave_the_app(url), allowed, "{url}");
         }
     }
 

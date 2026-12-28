@@ -1,6 +1,8 @@
+import { motion } from 'motion/react'
 import { type ComponentProps, type ReactNode, useEffect, useId, useState } from 'react'
 import { cx } from '@/lib/cx'
 import { formatMoney, parseMoney } from '@/lib/format'
+import { ActivePill } from './Motion'
 
 export function Toggle({ checked, onChange, label, disabled }: {
   checked: boolean
@@ -9,25 +11,24 @@ export function Toggle({ checked, onChange, label, disabled }: {
   disabled?: boolean
 }) {
   return (
-    <button
+    <motion.button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cx(
-        'touch:after:absolute touch:after:-inset-3 relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-40',
-        checked ? 'bg-accent' : 'bg-neutral-600',
-      )}
+      initial={false}
+      animate={{ backgroundColor: checked ? '#b8f03c' : '#525252' }}
+      whileTap={{ scale: 0.94 }}
+      className="touch:after:absolute touch:after:-inset-3 relative h-5 w-9 shrink-0 rounded-full disabled:opacity-40"
     >
-      <span
-        className={cx(
-          'absolute top-0.5 left-0.5 size-4 rounded-full transition-transform',
-          checked ? 'translate-x-4 bg-black' : 'bg-white',
-        )}
+      <motion.span
+        initial={false}
+        animate={{ x: checked ? 16 : 0, backgroundColor: checked ? '#000000' : '#ffffff' }}
+        className="absolute top-0.5 left-0.5 size-4 rounded-full"
       />
-    </button>
+    </motion.button>
   )
 }
 
@@ -37,6 +38,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
   onChange: (value: T) => void
   label: string
 }) {
+  const pillId = useId()
   return (
     <div role="radiogroup" aria-label={label} className="bg-surface inline-flex rounded-full p-1">
       {options.map((option) => (
@@ -47,11 +49,12 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
           aria-checked={option.value === value}
           onClick={() => onChange(option.value)}
           className={cx(
-            'touch:relative touch:h-9 touch:min-w-11 touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-1 h-6 rounded-full px-3 text-xs font-medium transition-colors',
-            option.value === value ? 'bg-active text-ink' : 'text-dim hover:text-ink',
+            'touch:h-9 touch:min-w-11 touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-1 relative h-6 rounded-full px-3 text-xs font-medium',
+            option.value === value ? 'text-ink' : 'text-dim hover:text-ink',
           )}
         >
-          {option.label}
+          {option.value === value && <ActivePill id={pillId} value={value} />}
+          <span className="relative">{option.label}</span>
         </button>
       ))}
     </div>
@@ -104,6 +107,7 @@ export function MoneyInput({ cents, onCommit, label, placeholder = 'Kein Ziel', 
           if (event.key === 'Enter') event.currentTarget.blur()
           if (event.key === 'Escape') {
             event.stopPropagation()
+            if (draft !== shown) event.preventDefault()
             setDraft(shown)
           }
         }}
@@ -115,9 +119,16 @@ export function MoneyInput({ cents, onCommit, label, placeholder = 'Kein Ziel', 
         className={cx('money text-right', invalid && 'border-bad!', className)}
       />
       {invalid && (
-        <span id={errorId} role="alert" className={left ? 'mt-1 block w-full text-right text-[11px] leading-4 text-red-300' : 'sr-only'}>
+        <motion.span
+          key={String(left)}
+          id={errorId}
+          role="alert"
+          initial={{ opacity: 0, x: 6 }}
+          animate={{ opacity: 1, x: 0 }}
+          className={left ? 'mt-1 block w-full text-right text-[11px] leading-4 text-red-300' : 'sr-only'}
+        >
           Betrag wie 12,50
-        </span>
+        </motion.span>
       )}
     </>
   )

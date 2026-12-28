@@ -2,6 +2,8 @@ import Foundation
 
 struct Row: Decodable {
     let name: String
+    let imageUrl: String?
+    let marketId: String?
     let market: String
     let totalCents: Int64
     let targetReached: Bool
@@ -66,6 +68,14 @@ func age(of updated: Date, at now: Date) -> String? {
     case ..<48: return "vor 1 Tag"
     default: return "vor \(hours / 24) Tagen"
     }
+}
+
+func thumbnailURL(_ text: String?) -> URL? {
+    guard let url = text.flatMap(URL.init(string:)), url.scheme == "https", let host = url.host(),
+          host == "raw.githubusercontent.com" || ".\(host)".hasSuffix(".steamstatic.com")
+    else { return nil }
+    let isFullSize = url.pathComponents.dropLast() == ["/", "economy", "image"]
+    return isFullSize ? url.appending(path: "128fx128f") : url
 }
 
 let planURL = URL(string: "skinwatch://plan")!

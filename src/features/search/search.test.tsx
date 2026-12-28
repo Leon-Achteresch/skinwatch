@@ -19,7 +19,7 @@ function show(failSearch: () => boolean = () => false, mock = createMockBackend(
     on: mock.on,
     call: async (command, ...args) => {
       calls(command, args[0])
-      if (command === 'search_items' && failSearch()) throw { code: 'x', message: 'Die Skin-Liste ist noch nicht geladen.' }
+      if (command === 'search_skins' && failSearch()) throw { code: 'x', message: 'Die Skin-Liste ist noch nicht geladen.' }
       return mock.call(command, ...args)
     },
   }
@@ -60,22 +60,26 @@ describe('SearchPalette', () => {
     const { input, calls } = show()
     await userEvent.type(input, 'redline')
     await screen.findByText('2 Treffer')
-    expect(calls.mock.calls.filter(([command]) => command === 'search_items')).toEqual([['search_items', { query: 'redline', limit: 30 }]])
+    expect(calls.mock.calls.filter(([command]) => command === 'search_skins')).toEqual([['search_skins', { query: 'redline', limit: 30 }]])
   })
 
-  it('adds to buy and sell without closing and never twice', async () => {
-    const { input, calls, onClose } = show()
-    await userEvent.type(input, 'glock')
-    await screen.findByText('1 Treffer')
-    await userEvent.keyboard('{Control>}{Enter}{/Control}')
-    await screen.findByText('Steht jetzt auf deiner Kaufliste.')
-    await userEvent.keyboard('{Shift>}{Enter}{/Shift}')
-    await screen.findByText('Steht jetzt auf deiner Verkaufsliste.')
-    await userEvent.keyboard('{Control>}{Enter}{/Control}')
-    await screen.findByText('Steht schon auf deiner Kaufliste.')
-    const added = calls.mock.calls.filter(([command]) => command === 'add_entry').map(([, args]) => args.entry.side)
-    expect(added).toEqual(['buy', 'sell'])
-    expect(onClose).not.toHaveBeenCalled()
+  it('shows one row per skin with the price span and what it depends on', async () => {
+    const { input } = show()
+    await userEvent.type(input, 'karambit')
+    expect(await screen.findByRole('option', { name: /^Doppler\s*★ Karambit.*von.*bis.*je nach Phase$/ })).toBeVisible()
+    await userEvent.clear(input)
+    await userEvent.type(input, 'redline')
+    expect(await screen.findByRole('option', { name: /^Redline\s*AK-47.*je nach Zustand$/ })).toBeVisible()
+  })
+
+  it('names the phase when the price belongs to that phase only', async () => {
+    const mock = createMockBackend()
+    const { call } = mock
+    const hit = { item: item('★ Karambit | Doppler Ruby (Factory New)'), variants: 2, anyPhase: false, lowCents: 600_000, highCents: 700_000 }
+    mock.call = async (command, ...args) => (command === 'search_skins' ? ([hit] as never) : call(command, ...args))
+    const { input } = show(undefined, mock)
+    await userEvent.type(input, 'karambit ruby')
+    expect(await screen.findByRole('option', { name: /^Doppler Ruby\s*★ Karambit.*je nach Zustand$/ })).toBeVisible()
   })
 
   it('explains a short query and an empty result', async () => {
@@ -86,14 +90,14 @@ describe('SearchPalette', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Suche leeren' }))
     expect(input).toHaveValue('')
     expect(input).toHaveFocus()
-    expect(calls).not.toHaveBeenCalledWith('search_items', { query: 'a', limit: 30 })
+    expect(calls).not.toHaveBeenCalledWith('search_skins', { query: 'a', limit: 30 })
   })
 
   it('waits for the skin list on the first start and then finds the skin by itself', async () => {
     let loaded = false
     const mock = createMockBackend()
     const { call } = mock
-    mock.call = async (command, ...args) => (command === 'search_items' && !loaded ? ([] as never) : call(command, ...args))
+    mock.call = async (command, ...args) => (command.startsWith('search_') && !loaded ? ([] as never) : call(command, ...args))
     show(undefined, mock)
     await userEvent.type(screen.getByRole('combobox'), 'redline')
     expect(await screen.findByText('Die Skin-Liste lädt noch')).toBeInTheDocument()

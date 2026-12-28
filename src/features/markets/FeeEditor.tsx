@@ -1,10 +1,12 @@
 import { ExternalLink, Plus, X } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import type { FeeProfile } from '@/bindings/FeeProfile'
 import type { MarketStatus } from '@/bindings/MarketStatus'
 import { Button, IconButton } from '@/components/ui/Button'
 import { TextInput, Toggle } from '@/components/ui/Controls'
 import { Badge } from '@/components/ui/Display'
+import { COLLAPSE, ErrorText, Reveal, Swap } from '@/components/ui/Motion'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { formatMoney } from '@/lib/format'
@@ -84,48 +86,58 @@ export function FeeEditor({ market }: { market: MarketStatus }) {
             <fieldset className="flex flex-col gap-2">
               <legend className="label-mono mb-2">Verkaufen</legend>
               <Field label="Verkaufsgebühr" unit="%" error={parsePercent(draft.sell) === null && PERCENT_ERROR} {...text('sell')} />
-              {draft.tiers.map((tier, index) => {
-                const others = draft.tiers.filter((other) => other.key !== tier.key).map((other) => other.from)
-                const untouched = !tier.from && !tier.percent
-                const fromError = !untouched && parseTierStart(tier.from, others) === null
-                const percentError = !untouched && parsePercent(tier.percent) === null
-                return (
-                  <div key={tier.key} role="group" aria-label={`Preisstufe ${index + 1}`}>
-                    <div className="flex items-center gap-2">
-                      <span className="text-soft">Ab</span>
-                      <UnitInput
-                        label={`Stufe ${index + 1}: Preis ab`}
-                        unit="€"
-                        invalid={fromError}
-                        value={tier.from}
-                        onChange={(from) => patchTier(tier.key, { from })}
-                      />
-                      <span className="text-soft">dann</span>
-                      <UnitInput
-                        label={`Stufe ${index + 1}: Gebühr`}
-                        unit="%"
-                        invalid={percentError}
-                        value={tier.percent}
-                        onChange={(percent) => patchTier(tier.key, { percent })}
-                      />
-                      <IconButton
-                        label={`Stufe ${index + 1} entfernen`}
-                        onClick={() => patch({ tiers: draft.tiers.filter((other) => other.key !== tier.key) })}
+              <div className="-mt-2">
+                <AnimatePresence initial={false}>
+                  {draft.tiers.map((tier, index) => {
+                    const others = draft.tiers.filter((other) => other.key !== tier.key).map((other) => other.from)
+                    const untouched = !tier.from && !tier.percent
+                    const fromError = !untouched && parseTierStart(tier.from, others) === null
+                    const percentError = !untouched && parsePercent(tier.percent) === null
+                    return (
+                      <motion.div
+                        key={tier.key}
+                        {...COLLAPSE}
+                        role="group"
+                        aria-label={`Preisstufe ${index + 1}`}
+                        className="overflow-clip pt-2 [overflow-clip-margin:4px]"
                       >
-                        <X />
-                      </IconButton>
-                    </div>
-                    {untouched && (
-                      <p className="text-dim mt-1 text-right text-[11px]">Trag Preis und Gebühr ein oder entferne die Stufe.</p>
-                    )}
-                    {(fromError || percentError) && (
-                      <p role="alert" className="mt-1 text-right text-[11px] text-red-300">
-                        {fromError ? 'Jede Stufe braucht einen eigenen Preis über 0 €' : PERCENT_ERROR}
-                      </p>
-                    )}
-                  </div>
-                )
-              })}
+                        <div className="flex items-center gap-2">
+                          <span className="text-soft">Ab</span>
+                          <UnitInput
+                            label={`Stufe ${index + 1}: Preis ab`}
+                            unit="€"
+                            invalid={fromError}
+                            value={tier.from}
+                            onChange={(from) => patchTier(tier.key, { from })}
+                          />
+                          <span className="text-soft">dann</span>
+                          <UnitInput
+                            label={`Stufe ${index + 1}: Gebühr`}
+                            unit="%"
+                            invalid={percentError}
+                            value={tier.percent}
+                            onChange={(percent) => patchTier(tier.key, { percent })}
+                          />
+                          <IconButton
+                            label={`Stufe ${index + 1} entfernen`}
+                            onClick={() => patch({ tiers: draft.tiers.filter((other) => other.key !== tier.key) })}
+                          >
+                            <X />
+                          </IconButton>
+                        </div>
+                        {untouched && (
+                          <p className="text-dim mt-1 text-right text-[11px]">Trag Preis und Gebühr ein oder entferne die Stufe.</p>
+                        )}
+                        {(fromError || percentError) && (
+                          <ErrorText className="mt-1 text-right text-[11px] text-red-300">
+                            {fromError ? 'Jede Stufe braucht einen eigenen Preis über 0 €' : PERCENT_ERROR}
+                          </ErrorText>
+                        )}
+                      </motion.div>
+                    )
+                  })}
+                </AnimatePresence>
+              </div>
               <Button
                 variant="ghost"
                 className="-ml-2 self-start px-2"
@@ -144,13 +156,9 @@ export function FeeEditor({ market }: { market: MarketStatus }) {
           {info.canSell && (
             <fieldset className="flex flex-col gap-2">
               <legend className="label-mono mb-2">Geld auszahlen</legend>
-              <Switch
-                label="Auszahlung möglich"
-                checked={draft.payoutPossible}
-                onChange={(payoutPossible) => patch({ payoutPossible })}
-              />
-              {draft.payoutPossible && (
-                <>
+              <Switch label="Auszahlung möglich" checked={draft.payoutPossible} onChange={(payoutPossible) => patch({ payoutPossible })} />
+              <Reveal show={draft.payoutPossible} className="-mt-2">
+                <div className="flex flex-col gap-2 pt-2">
                   <Field
                     label="Auszahlungsgebühr"
                     unit="%"
@@ -169,8 +177,8 @@ export function FeeEditor({ market }: { market: MarketStatus }) {
                     error={parseAmount(draft.payoutMin) === null && AMOUNT_ERROR}
                     {...text('payoutMin')}
                   />
-                </>
-              )}
+                </div>
+              </Reveal>
               <Switch
                 label="Guthaben für Käufe nutzbar"
                 checked={draft.balanceReusable}
@@ -205,18 +213,9 @@ export function FeeEditor({ market }: { market: MarketStatus }) {
         </div>
 
         <footer className="border-line bg-surface sticky bottom-0 z-10 border-t px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-          {error != null && (
-            <p role="alert" className="mb-2 text-red-300">
-              {errorMessage(error)}
-            </p>
-          )}
+          {error != null && <ErrorText className="mb-2 text-red-300">{errorMessage(error)}</ErrorText>}
           <div className="flex items-center gap-2 max-md:flex-wrap">
-            <Button
-              type="submit"
-              variant="primary"
-              busy={command.isPending}
-              disabled={!parsed || (!changed && !unconfirmed)}
-            >
+            <Button type="submit" variant="primary" busy={command.isPending} disabled={!parsed || (!changed && !unconfirmed)}>
               {!changed && unconfirmed ? 'Gebühren stimmen so' : 'Gebühren speichern'}
             </Button>
             {changed && !command.isPending && (
@@ -249,7 +248,7 @@ function Example({ fees, canSell, canBuy }: { fees: FeeProfile | null; canSell: 
           {canSell && (
             <p className="flex items-baseline justify-between gap-3 py-2.5">
               <span className="text-soft">Bei 100 € Verkauf bekommst du{!fees.payoutPossible && ' als Guthaben'}</span>{' '}
-              <strong className="text-lg font-medium whitespace-nowrap">{formatMoney(saleProceeds(fees, EXAMPLE_CENTS))}</strong>
+              <Amount cents={saleProceeds(fees, EXAMPLE_CENTS)} />
             </p>
           )}
           {canSell && belowPayoutMinimum(fees, EXAMPLE_CENTS) && (
@@ -257,8 +256,7 @@ function Example({ fees, canSell, canBuy }: { fees: FeeProfile | null; canSell: 
           )}
           {canBuy && (
             <p className="flex items-baseline justify-between gap-3 py-2.5">
-              <span className="text-soft">Für 100 € Einkauf zahlst du</span>{' '}
-              <strong className="text-lg font-medium whitespace-nowrap">{formatMoney(purchaseCost(fees, EXAMPLE_CENTS))}</strong>
+              <span className="text-soft">Für 100 € Einkauf zahlst du</span> <Amount cents={purchaseCost(fees, EXAMPLE_CENTS)} />
             </p>
           )}
           {canBuy && belowPurchaseMinimum(fees, EXAMPLE_CENTS) && (
@@ -269,6 +267,12 @@ function Example({ fees, canSell, canBuy }: { fees: FeeProfile | null; canSell: 
     </div>
   )
 }
+
+const Amount = ({ cents }: { cents: number }) => (
+  <strong className="text-lg font-medium whitespace-nowrap">
+    <Swap value={String(cents)}>{formatMoney(cents)}</Swap>
+  </strong>
+)
 
 function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
@@ -309,7 +313,13 @@ function UnitInput({ label, unit, value, onChange, invalid, describedBy, id }: U
   )
 }
 
-function Field({ label, unit, value, onChange, error }: {
+function Field({
+  label,
+  unit,
+  value,
+  onChange,
+  error,
+}: {
   label: string
   unit: '%' | '€'
   value: string
@@ -335,9 +345,9 @@ function Field({ label, unit, value, onChange, error }: {
         />
       </div>
       {error && (
-        <p id={errorId} role="alert" className="mt-1 text-right text-[11px] text-red-300">
+        <ErrorText id={errorId} className="mt-1 text-right text-[11px] text-red-300">
           {error}
-        </p>
+        </ErrorText>
       )}
     </div>
   )

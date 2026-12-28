@@ -3,6 +3,7 @@ import type { MarketStatus } from '@/bindings/MarketStatus'
 import { Button } from '@/components/ui/Button'
 import { Toggle } from '@/components/ui/Controls'
 import { Badge, MarketMark, StatusDot } from '@/components/ui/Display'
+import { ErrorText } from '@/components/ui/Motion'
 import { Dialog, DialogHeader } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
 import { useCommand } from '@/lib/queries'
@@ -23,7 +24,7 @@ export function MarketPanel({ market, refreshing, onClose }: {
           <DialogHeader
             title={
               <span className="flex items-center gap-2.5">
-                <MarketMark id={market.info.id} name={market.info.name} />
+                <MarketMark id={market.info.id} name={market.info.name} className="size-6" />
                 <span className="truncate">{market.info.name}</span>
               </span>
             }
@@ -80,9 +81,7 @@ function StatusSection({ market, refreshing }: { market: MarketStatus; refreshin
         </Button>
       </div>
       {error != null && (
-        <p role="alert" className="text-red-300">
-          {errorMessage(error)}
-        </p>
+        <ErrorText className="text-red-300">{errorMessage(error)}</ErrorText>
       )}
     </section>
   )

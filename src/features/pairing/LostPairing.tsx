@@ -19,7 +19,7 @@ export function LostPairing({ onConnect }: { onConnect: () => void }) {
     >
       <div className="space-y-3">
         <Button variant="primary" className="h-10 w-full" disabled={restarting} onClick={onConnect}>
-          Neu verbinden
+          Neu anmelden
         </Button>
         <Button
           className="h-10 w-full"

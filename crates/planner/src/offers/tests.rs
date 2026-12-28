@@ -666,3 +666,62 @@ fn the_comparison_names_the_offer_that_goals_and_alerts_use() {
     let empty = compared(&prices("A", Vec::new()), &abc());
     assert_eq!((empty.best_sell, empty.best_buy), (None, None));
 }
+
+#[test]
+fn trustworthy_offers_start_with_the_best_and_leave_doubtful_ones_out() {
+    let deposit = FeeProfile {
+        purchase_min_cents: 100_000,
+        ..free_market()
+    };
+    let mut markets = abc();
+    markets.extend([
+        market("outlier", free_market()),
+        market("old", free_market()),
+        market("minimum", deposit),
+        MarketTerms {
+            trade_value: true,
+            ..market("trade", free_market())
+        },
+    ]);
+    let mut old = quote("old", 900, None);
+    old.quote.fetched_at = NOW - 2 * HOUR;
+    let quotes = vec![
+        quote("a", 1_000, None),
+        quote("b", 1_100, Some((950, 5))),
+        quote("c", 1_200, None),
+        quote("outlier", 9_000, None),
+        old,
+        quote("minimum", 990, None),
+        quote("trade", 800, None),
+    ];
+    let trusted = |side, result: &Comparison| -> Vec<(String, Cents)> {
+        trustworthy_offers(side, result, 1)
+            .into_iter()
+            .map(|offer| (offer.market_id.clone(), offer.total_cents))
+            .collect()
+    };
+    let result = compared(&prices("AK", quotes.clone()), &markets);
+    let buy = trusted(Side::Buy, &result);
+    assert_eq!(
+        buy,
+        [
+            ("a".into(), 1_000),
+            ("b".into(), 1_100),
+            ("c".into(), 1_200)
+        ]
+    );
+    assert_eq!(result.best_buy.as_ref().unwrap().total_cents, buy[0].1);
+    let sell = trusted(Side::Sell, &result);
+    let totals = || sell.iter().map(|(_, total)| *total);
+    assert_eq!(
+        result.best_sell.as_ref().unwrap().total_cents,
+        totals().max().unwrap()
+    );
+    assert_eq!(totals().min(), Some(950));
+
+    let below = compared(&prices("AK", quotes[5..].to_vec()), &markets);
+    assert_eq!(trusted(Side::Buy, &below), [("minimum".into(), 990)]);
+    assert_eq!(below.best_buy, None);
+    let doubtful = compared(&prices("AK", quotes[6..].to_vec()), &markets);
+    assert!(trusted(Side::Buy, &doubtful).is_empty());
+}

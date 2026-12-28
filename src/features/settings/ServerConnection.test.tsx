@@ -1,6 +1,7 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test } from 'vitest'
+import { PairingGate } from '@/features/pairing/PairingGate'
 import { getPlatform, setConnection } from '@/lib/platform'
 import { ServerConnection } from './ServerConnection'
 import { SettingsView } from './SettingsView'
@@ -16,10 +17,11 @@ beforeEach(() => {
 
 test('connects the computer to a server and waits for the restart', async () => {
   const { call } = renderWithBackend(<ServerConnection />)
-  await userEvent.click(screen.getByRole('button', { name: 'Mit Server verbinden' }))
-  const dialog = screen.getByRole('dialog', { name: 'Mit Server verbinden' })
+  await userEvent.click(screen.getByRole('button', { name: 'Anmelden' }))
+  const dialog = screen.getByRole('dialog', { name: 'Anmelden' })
   expect(dialog).toHaveTextContent('startet danach einmal neu')
   expect(dialog).toHaveTextContent('Deine Listen kommen mit')
+  await userEvent.click(screen.getByRole('button', { name: 'Mit Code koppeln' }))
   expect(screen.getByRole('button', { name: 'Verbinden und neu starten' })).toBeDisabled()
 
   const link = `https://${server}/#pair=ABCD-EFGH-JKMN`
@@ -34,11 +36,11 @@ test('connects the computer to a server and waits for the restart', async () => 
 test('disconnects only after a confirmation', async () => {
   setConnection({ device: 'mac', mode: 'remote', server, online: true })
   const { call } = renderWithBackend(<ServerConnection />)
-  expect(screen.getByRole('status')).toHaveTextContent('Verbunden')
-  await userEvent.click(screen.getByRole('button', { name: 'Verbindung trennen' }))
+  expect(screen.getByRole('status')).toHaveTextContent('Angemeldet')
+  await userEvent.click(screen.getByRole('button', { name: 'Abmelden' }))
   expect(screen.getByRole('dialog')).toHaveTextContent('zeigt wieder die Listen von diesem Computer')
   expect(call).not.toHaveBeenCalled()
-  await userEvent.click(screen.getByRole('button', { name: 'Trennen und neu starten' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Abmelden und neu starten' }))
   await waitFor(() => expect(call).toHaveBeenCalledWith('connection_close', undefined))
 })
 
@@ -47,9 +49,25 @@ test('lets a phone leave its server without a restart', async () => {
   renderWithBackend(<ServerConnection />, {
     connection_close: async () => ({ device: 'ios', mode: 'none', server: null, online: false }),
   })
-  await userEvent.click(screen.getByRole('button', { name: 'Verbindung trennen' }))
-  await userEvent.click(screen.getByRole('button', { name: 'Trennen' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Abmelden' }))
+  const dialog = screen.getByRole('dialog', { name: 'Abmelden' })
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Abmelden' }))
   await waitFor(() => expect(getPlatform().mode).toBe('none'))
+})
+
+test('signs a browser out and brings it back to the login', async () => {
+  setConnection({ device: 'browser', mode: 'remote', server, online: true })
+  const { call } = renderWithBackend(
+    <PairingGate initialCode={null}>
+      <ServerConnection />
+    </PairingGate>,
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Abmelden' }))
+  const dialog = screen.getByRole('dialog', { name: 'Abmelden' })
+  expect(dialog).toHaveTextContent('Auf dem Server bleibt alles')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Abmelden' }))
+  expect(await screen.findByRole('heading', { name: 'Melde dich an' })).toBeInTheDocument()
+  expect(call).toHaveBeenCalledWith('connection_close', undefined)
 })
 
 test('keeps the way out of a dead server when nothing else loads', async () => {
@@ -57,5 +75,5 @@ test('keeps the way out of a dead server when nothing else loads', async () => {
   renderWithBackend(<SettingsView />, { get_state: () => Promise.reject({ code: 'offline', message: 'Nicht erreichbar.' }) })
   expect(await screen.findByText('Einstellungen nicht geladen')).toBeInTheDocument()
   expect(screen.getByText(server)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Verbindung trennen' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Abmelden' })).toBeEnabled()
 })

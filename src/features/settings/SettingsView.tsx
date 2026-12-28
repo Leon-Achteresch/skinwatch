@@ -5,6 +5,7 @@ import type { Settings } from '@/bindings/Settings'
 import { Button } from '@/components/ui/Button'
 import { Toggle } from '@/components/ui/Controls'
 import { Card, EmptyState, Skeleton } from '@/components/ui/Display'
+import { Rise } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
 import { usePlatform } from '@/lib/platform'
@@ -18,7 +19,7 @@ import { ServerConnection } from './ServerConnection'
 import { SteamAccountRow, SteamConnect } from './SteamConnect'
 
 export function SettingsView() {
-  const { native, home, local } = usePlatform()
+  const { home, local } = usePlatform()
   const state = useAppState()
   return (
     <div className="mx-auto max-w-2xl space-y-7 px-5 py-7 max-md:px-4 max-md:py-5">
@@ -38,7 +39,7 @@ export function SettingsView() {
           <Skeleton className="h-44 rounded-2xl!" />
         </div>
       )}
-      {native && (
+      {!home && (
         <Section title="Server">
           <ServerConnection />
         </Section>
@@ -98,7 +99,8 @@ function Privacy() {
     ['Inventar, Listen und Preise', local ? 'Nur auf diesem Gerät' : place],
     ['API-Schlüssel', local ? 'Im Schlüsselbund des Systems' : place],
     ['Steam', 'Nur SteamID, Name und Bild'],
-    ['Passwort', 'Sieht die App nie'],
+    ['Steam-Passwort', 'Sieht die App nie'],
+    ...(local || home ? [] : [['Dein Passwort für Skinwatch', 'Wird nirgends gespeichert']]),
   ]
   return (
     <Section title="Datenschutz">
@@ -116,9 +118,9 @@ function Privacy() {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div>
+    <Rise>
       <h2 className="label-mono mb-2 px-1">{title}</h2>
       <Card className="divide-line divide-y">{children}</Card>
-    </div>
+    </Rise>
   )
 }

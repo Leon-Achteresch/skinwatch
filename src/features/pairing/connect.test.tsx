@@ -28,6 +28,8 @@ const renderGate = (overrides?: Parameters<typeof renderWithBackend>[1]) =>
     overrides,
   )
 
+const switchToCode = () => userEvent.click(screen.getByRole('button', { name: 'Mit Code koppeln' }))
+
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
     this.open = true
@@ -48,7 +50,8 @@ test('reads the server out of every kind of link', () => {
 test('connects a new phone with the pasted link', async () => {
   setConnection(status({ mode: 'none', server: null, online: false }))
   const { call } = renderGate()
-  expect(screen.getByRole('heading', { name: 'Verbinde Skinwatch mit deinem Server' })).toBeInTheDocument()
+  await switchToCode()
+  expect(screen.getByRole('heading', { name: 'Koppel dieses Gerät' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Verbinden' })).toBeDisabled()
   expect(screen.getByRole('textbox', { name: 'Name für dieses Gerät' })).toHaveValue('iPhone')
 
@@ -66,6 +69,7 @@ test('connects a new phone with the pasted link', async () => {
 test('says what to do with an expired link', async () => {
   setConnection(status({ mode: 'none', server: null }))
   renderGate({ connection_open: () => Promise.reject({ code: 'invalid_code', message: 'Falsch' }) })
+  await switchToCode()
   await userEvent.type(screen.getByRole('textbox', { name: 'Link vom Server' }), `${LINK}{Enter}`)
   expect(await screen.findByRole('alert')).toHaveTextContent('stimmt nicht oder ist abgelaufen.Hol dir einen neuen')
   expect(screen.getByRole('button', { name: 'Verbinden' })).toBeEnabled()
@@ -86,7 +90,7 @@ test('asks on a computer before an opened link replaces the server', async () =>
   history.replaceState(null, '', `/?remote&link=${encodeURIComponent('https://neu.example/#pair=ABCD')}`)
   setConnection(status({ device: 'mac' }))
   const { call } = renderGate()
-  const dialog = await screen.findByRole('dialog', { name: 'Mit Server verbinden' })
+  const dialog = await screen.findByRole('dialog', { name: 'Mit Code koppeln' })
   expect(dialog).toHaveTextContent('Das ersetzt die Verbindung zu skinwatch.example.de.')
   expect(dialog).toHaveTextContent('Verbindet dich mit neu.example')
   expect(call.mock.calls.map(([name]) => name)).not.toContain('connection_open')
@@ -100,8 +104,9 @@ test('brings a phone back to the connect screen when a call says the pairing is 
   const { mock } = renderGate({
     get_state: () => (known ? mock.call('get_state') : Promise.reject({ code: 'unpaired', message: 'Nicht gekoppelt' })),
   })
-  expect(await screen.findByRole('heading', { name: 'Verbinde dieses Gerät neu' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Melde dieses Gerät neu an' })).toBeInTheDocument()
   known = true
+  await switchToCode()
   await userEvent.type(screen.getByRole('textbox', { name: 'Link vom Server' }), `${LINK}{Enter}`)
   expect(await screen.findByText('App Beispielspieler')).toBeInTheDocument()
 })
@@ -111,7 +116,9 @@ test('gives a computer without pairing two clear ways on', async () => {
   const { call } = renderGate()
   act(() => setUnpaired(true))
   expect(screen.getByRole('heading', { name: 'Dieses Gerät ist getrennt' })).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Neu verbinden' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Neu anmelden' }))
+  expect(screen.getByRole('dialog', { name: 'Anmelden' })).toHaveTextContent('skinwatch.example.de')
+  await switchToCode()
   expect(screen.getByRole('textbox', { name: 'Name für dieses Gerät' })).toHaveValue('Windows-PC')
   await userEvent.click(screen.getByRole('button', { name: 'Schließen' }))
   await userEvent.click(screen.getByRole('button', { name: 'Ohne Server weiter' }))

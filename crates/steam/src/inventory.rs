@@ -18,6 +18,8 @@ const PAGE_PAUSE: Duration = Duration::from_secs(20);
 const MAX_PAGES: usize = 100;
 const MAX_EXPORT_BYTES: usize = 32 * 1024 * 1024;
 const MAX_COUNT: u64 = 1_000_000;
+const MAX_PAINT_SEED: u32 = 1_000;
+const INSPECT_URL: &str = "steam://run/730//+csgo_econ_action_preview%20";
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OwnedItem {
@@ -29,6 +31,8 @@ pub struct OwnedItem {
     pub tradable: bool,
     pub tradable_after: Option<UnixMs>,
     pub float_value: Option<f64>,
+    pub paint_seed: Option<u32>,
+    pub inspect_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -180,7 +184,14 @@ impl<'a> Collector<'a> {
         let float_value = property(properties, 2, "float_value")
             .and_then(|float| float.parse::<f64>().ok())
             .filter(|float| (0.0..=1.0).contains(float));
-        let name = with_phase(plain_name, self.phase(asset_id, properties, float_value));
+        let paint_seed = property(properties, 1, "int_value")
+            .and_then(|seed| seed.parse().ok())
+            .filter(|seed| *seed <= MAX_PAINT_SEED);
+        let certificate = genuine_certificate(asset_id, properties, float_value);
+        let phase = certificate
+            .as_ref()
+            .and_then(|(_, certificate)| self.phase(certificate));
+        let name = with_phase(plain_name, phase);
         let tradable = number(description.get("tradable")) == Some(1);
         let tradable_after = if tradable {
             None
@@ -201,25 +212,15 @@ impl<'a> Collector<'a> {
             tradable,
             tradable_after,
             float_value,
+            paint_seed,
+            inspect_url: certificate
+                .map(|(hex, _)| format!("{INSPECT_URL}{}", hex.to_ascii_uppercase())),
         };
         let stackable = number(description.get("commodity")) == Some(1) && float_value.is_none();
         Some((item, stackable))
     }
 
-    fn phase(
-        &self,
-        asset_id: &str,
-        properties: &[Value],
-        float_value: Option<f64>,
-    ) -> Option<&'a str> {
-        let certificate = Certificate::decode(property(properties, 6, "string_value")?)?;
-        let seed = property(properties, 1, "int_value");
-        let genuine = asset_id.parse() == Ok(certificate.item_id)
-            && seed.is_none_or(|seed| seed.parse() == Ok(certificate.seed))
-            && float_value.is_none_or(|float| certificate.wear() == Some(float as f32));
-        if !genuine {
-            return None;
-        }
+    fn phase(&self, certificate: &Certificate) -> Option<&'a str> {
         self.catalog.phase(
             certificate.defindex.try_into().ok()?,
             certificate.paint_index.try_into().ok()?,
@@ -251,6 +252,20 @@ impl<'a> Collector<'a> {
             hidden_count: u32::try_from(hidden).unwrap_or(u32::MAX),
         }
     }
+}
+
+fn genuine_certificate<'v>(
+    asset_id: &str,
+    properties: &'v [Value],
+    float_value: Option<f64>,
+) -> Option<(&'v str, Certificate)> {
+    let hex = property(properties, 6, "string_value")?;
+    let certificate = Certificate::decode(hex)?;
+    let seed = property(properties, 1, "int_value");
+    let genuine = asset_id.parse() == Ok(certificate.item_id)
+        && seed.is_none_or(|seed| seed.parse() == Ok(certificate.seed))
+        && float_value.is_none_or(|float| certificate.wear() == Some(float as f32));
+    genuine.then_some((hex, certificate))
 }
 
 fn rows(value: Option<&Value>) -> &[Value] {
@@ -512,6 +527,50 @@ mod tests {
                 "{wrong}"
             );
         }
+    }
+
+    #[test]
+    fn links_to_the_game_only_with_a_genuine_certificate() {
+        let hex = certificate(9, 500, 9_999, 0.01234, 77);
+        let link = doppler(&hex).items.remove(0).inspect_url.unwrap();
+        assert_eq!(
+            link,
+            format!(
+                "steam://run/730//+csgo_econ_action_preview%20{}",
+                hex.to_uppercase()
+            )
+        );
+        for wrong in [
+            certificate(8, 500, 419, 0.01234, 77),
+            certificate(9, 500, 419, 0.01235, 77),
+            certificate(9, 500, 419, 0.01234, 78),
+            "CC".repeat(38),
+            "zz".into(),
+            String::new(),
+        ] {
+            assert_eq!(doppler(&wrong).items[0].inspect_url, None, "{wrong}");
+        }
+        let fixture = export(CONTEXT_2).unwrap();
+        assert_eq!(fixture.items[0].inspect_url, None);
+        assert!(fixture.items[1].inspect_url.is_some());
+    }
+
+    #[test]
+    fn reads_only_possible_paint_seeds() {
+        let seed = |value: Value| {
+            let properties = json!({"asset_properties": [{"assetid": "9", "asset_properties": [
+                {"propertyid": 1, "int_value": value},
+            ]}]});
+            let owned = export(&page(&[(9, "3")], properties).to_string()).unwrap();
+            owned.items[0].paint_seed
+        };
+        assert_eq!(seed(json!("0")), Some(0));
+        assert_eq!(seed(json!("1000")), Some(1_000));
+        for wrong in ["1001", "-1", "4294967296", "7.5", "", "abc"] {
+            assert_eq!(seed(json!(wrong)), None, "{wrong}");
+        }
+        assert_eq!(seed(Value::Null), None);
+        assert_eq!(export(CONTEXT_2).unwrap().items[1].paint_seed, Some(355));
     }
 
     #[test]

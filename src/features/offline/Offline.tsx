@@ -1,13 +1,18 @@
 import { CloudOff } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { EmptyState, StatusDot } from '@/components/ui/Display'
+import { Reveal } from '@/components/ui/Motion'
 import { formatSince } from '@/lib/format'
 import { usePlatform } from '@/lib/platform'
 import { useReconnect } from '@/lib/queries'
 
 export function OfflineBar() {
   const { offlineSince } = usePlatform()
-  return offlineSince !== null && <Offline key={offlineSince} since={offlineSince} />
+  return (
+    <Reveal show={offlineSince !== null} className="shrink-0">
+      {offlineSince !== null && <Offline key={offlineSince} since={offlineSince} />}
+    </Reveal>
+  )
 }
 
 function Offline({ since }: { since: number }) {
