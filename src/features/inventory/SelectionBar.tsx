@@ -4,7 +4,7 @@ import type { InventoryItem } from '@/bindings/InventoryItem'
 import { Button, IconButton } from '@/components/ui/Button'
 import { ItemImage } from '@/components/ui/Display'
 import { ErrorText, Swap } from '@/components/ui/Motion'
-import { formatCount, formatMoney } from '@/lib/format'
+import { formatCount, formatPayout } from '@/lib/format'
 import type { summarize } from './model'
 
 const SHOWN_IMAGES = 4
@@ -57,7 +57,7 @@ export function SelectionBar({ summary, selected, busy, error, onSell, onContrac
           <span className="text-dim"> · </span>
           {unpriced < pieces && (
             <strong className="font-semibold">
-              <Swap value={String(valueCents)}>{formatMoney(valueCents)}</Swap>
+              <Swap value={String(valueCents)}>{formatPayout(valueCents)}</Swap>
             </strong>
           )}
           {unpriced > 0 && (

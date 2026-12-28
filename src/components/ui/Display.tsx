@@ -3,7 +3,7 @@ import { motion } from 'motion/react'
 import { type ReactNode, useState } from 'react'
 import type { CatalogItem } from '@/bindings/CatalogItem'
 import { cx } from '@/lib/cx'
-import { formatMoney, splitName } from '@/lib/format'
+import { formatPayout, splitName } from '@/lib/format'
 import { type ImageSize, imageSources, isPadded } from '@/lib/images'
 import { marketLogo } from '@/lib/logos'
 import { Dots } from './Effects'
@@ -169,13 +169,13 @@ export function ItemName({ item: { name, rarityColor, category }, wearless = fal
 
 export const PriceRange = ({ lowCents, highCents }: { lowCents: number; highCents: number }) =>
   lowCents === highCents ? (
-    formatMoney(lowCents)
+    formatPayout(lowCents)
   ) : (
     <>
       <span className="sr-only">von </span>
-      {formatMoney(lowCents)}
+      {formatPayout(lowCents)}
       <span className="text-dim font-normal"> bis </span>
-      {formatMoney(highCents)}
+      {formatPayout(highCents)}
     </>
   )
 

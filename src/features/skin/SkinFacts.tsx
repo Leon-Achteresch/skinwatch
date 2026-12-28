@@ -10,7 +10,7 @@ import { Reveal } from '@/components/ui/Motion'
 import { formatFloat } from '@/features/inventory/model'
 import { Gain, PaidInput } from '@/features/inventory/PaidInput'
 import { type Piece, pieceOf } from '@/features/tryon/model'
-import { formatMoney } from '@/lib/format'
+import { formatPayout } from '@/lib/format'
 import { useSpecimen } from '@/lib/insights'
 import { possibleFloats, wearNamed, WEARS } from '@/lib/skins'
 import { patternOf } from './pattern'
@@ -113,7 +113,7 @@ function OwnedRow({ copy, onView, onOpen }: OwnedProps & { copy: InventoryItem }
         </div>
         {bestSellCents !== null && (
           <span className="money text-right font-medium">
-            {formatMoney(bestSellCents)}
+            {formatPayout(bestSellCents)}
             {quantity > 1 && <span className="text-dim block text-[11px] leading-4 font-normal">je Stück</span>}
           </span>
         )}

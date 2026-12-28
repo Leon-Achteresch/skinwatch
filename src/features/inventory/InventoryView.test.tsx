@@ -32,6 +32,31 @@ test('names what a knife without a finish is', async () => {
   expect(screen.getByRole('button', { name: 'Kilowatt Case vergleichen' })).toHaveTextContent('Behälter')
 })
 
+test('a skin that brings nothing after fees says so instead of 0,00 €', async () => {
+  const mock = createMockBackend()
+  renderWithBackend(<InventoryView {...props} />, {
+    get_inventory: async () => {
+      const inventory = (await mock.call('get_inventory'))!
+      const [first] = inventory.items.filter((owned) => owned.item.name === 'Kilowatt Case')
+      const [second] = inventory.items.filter((owned) => owned.item.name === 'Sticker | Crown (Foil)')
+      return {
+        ...inventory,
+        items: [
+          { ...first!, bestSellCents: 0, lowestSellCents: 0 },
+          { ...second!, bestSellCents: 13, lowestSellCents: 0 },
+        ],
+      }
+    },
+  })
+  for (const layout of ['Raster', 'Tabelle']) {
+    await userEvent.click(await screen.findByRole('radio', { name: layout }))
+    const list = await screen.findByRole(layout === 'Raster' ? 'list' : 'table', { name: 'Inventar' })
+    expect(list).toHaveTextContent('unter 1 Cent')
+    expect(list).toHaveTextContent(/0,13\s€/)
+    expect(list).not.toHaveTextContent('0,00')
+  }
+})
+
 test('adds selected items and part of a stack to the sell list', async () => {
   const { mock } = renderWithBackend(<InventoryView {...props} />)
   await userEvent.click(await screen.findByRole('checkbox', { name: 'Kilowatt Case auswählen' }))

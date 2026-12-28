@@ -5,7 +5,7 @@ import type { Offer } from '@/bindings/Offer'
 import type { PriceWarning } from '@/bindings/PriceWarning'
 import { Badge, MarketMark } from '@/components/ui/Display'
 import { AnimatedMoney, OrderedRow } from '@/components/ui/Motion'
-import { formatAgo, formatCount, formatMoney, formatSignedMoney } from '@/lib/format'
+import { formatAgo, formatCount, formatMoney, formatPayout, formatSignedMoney } from '@/lib/format'
 import { isSerious, WARNING_TEXT, warningTone } from '@/lib/labels'
 import { rankOffers } from './ranking'
 
@@ -46,7 +46,7 @@ function OfferDetails({ offer, mode }: { offer: Offer; mode: OfferMode }) {
         </span>
       )}
       {!realistic && `${price} ${formatMoney(priceCents)}, `}
-      Gebühr {formatMoney(feeCents)} · {count === null ? 'Anzahl unbekannt' : `${formatCount(count)} ${supply[count === 1 ? 0 : 1]}`}
+      {feeCents ? `Gebühr ${formatMoney(feeCents)}` : 'keine Gebühr'} · {count === null ? 'Anzahl unbekannt' : `${formatCount(count)} ${supply[count === 1 ? 0 : 1]}`}
       {!warnings.includes('dayOldBid') && ` · ${formatAgo(fetchedAt)}`}
     </>
   )
@@ -101,7 +101,7 @@ function BestOffer({ offer, mode, onOpen }: OfferProps) {
       </span>
       <span className="mt-1 flex items-end justify-between gap-3 max-md:flex-wrap">
         <span className="text-[28px] leading-9 money font-semibold tracking-tight">
-          <AnimatedMoney cents={offer.totalCents} />
+          <AnimatedMoney cents={offer.totalCents} format={formatPayout} />
         </span>
         <span className="mb-0.5 inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-white pr-3 pl-4 font-medium text-black group-hover:bg-neutral-200 touch:h-11 max-md:mb-1 max-md:w-full max-md:justify-center">
           Seite öffnen
@@ -131,7 +131,7 @@ function OfferRow({ offer, mode, onOpen, bestCents, barShare }: OfferProps & { b
         <ArrowUpRight className="text-dim size-3.5 shrink-0 opacity-0 group-hover:opacity-100 touch:opacity-100" aria-hidden />
       </span>
       <span className="money text-right text-[15px] font-semibold">
-        <AnimatedMoney cents={offer.totalCents} />
+        <AnimatedMoney cents={offer.totalCents} format={formatPayout} />
       </span>
       <span className="text-dim money col-span-2 col-start-2 text-[11px] leading-4">
         <OfferDetails offer={offer} mode={mode} />
@@ -149,8 +149,8 @@ function OfferRow({ offer, mode, onOpen, bestCents, barShare }: OfferProps & { b
         )}
         {bestCents !== undefined && (
           <span className="text-soft money text-xs whitespace-nowrap">
-            {formatSignedMoney(offer.totalCents - bestCents)}
-            {barShare === undefined && ' zum besten Angebot'}
+            {offer.totalCents === bestCents ? 'gleich gut' : formatSignedMoney(offer.totalCents - bestCents)}
+            {offer.totalCents !== bestCents && barShare === undefined && ' zum besten Angebot'}
           </span>
         )}
       </span>

@@ -7,7 +7,7 @@ import { Ring } from '@/components/ui/Effects'
 import { Rise } from '@/components/ui/Motion'
 import { hiddenText } from '@/features/inventory/model'
 import { errorMessage } from '@/lib/api'
-import { formatMoney } from '@/lib/format'
+import { formatPayout } from '@/lib/format'
 import { useStoredInventory } from '@/lib/queries'
 import { type LockDay, lockDays, openingText } from './locks'
 import { ROW_BUTTON } from './logic'
@@ -70,7 +70,7 @@ function OpeningDay({ day, index, openItem }: { day: LockDay; index: number; ope
             </p>
           </div>
           <p className="money text-right">
-            <span className="block text-lg leading-6 font-semibold">{unpriced < pieces ? formatMoney(valueCents) : 'Preis offen'}</span>
+            <span className="block text-lg leading-6 font-semibold">{unpriced < pieces ? formatPayout(valueCents) : 'Preis offen'}</span>
             <span className="text-dim block text-[11px] leading-4">bester Erlös</span>
           </p>
         </header>
@@ -85,7 +85,7 @@ function OpeningDay({ day, index, openItem }: { day: LockDay; index: number; ope
               </span>
               <span className="money text-soft">
                 {quantity > 1 && `${quantity} × `}
-                {bestSellCents === null ? 'ohne Preis' : formatMoney(bestSellCents)}
+                {bestSellCents === null ? 'ohne Preis' : formatPayout(bestSellCents)}
               </span>
             </li>
           ))}

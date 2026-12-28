@@ -10,7 +10,7 @@ import { ListRow } from '@/components/ui/Motion'
 import { Dialog, DialogHeader, useToast } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
-import { formatMoney, formatSignedMoney, parseMoney } from '@/lib/format'
+import { formatMoney, formatPayout, formatSignedMoney, parseMoney } from '@/lib/format'
 import { useCommand } from '@/lib/queries'
 import { asTable, formatDay } from './depot'
 import { filterItems, formatFloat, NO_FILTER } from './model'
@@ -186,7 +186,7 @@ function OwnRow({ owned }: { owned: InventoryItem }) {
   const { item, quantity, floatValue, purchase, bestSellCents } = owned
   const { save, refused } = useSavePurchase(owned)
   const facts = [
-    bestSellCents !== null && `Jetzt ${formatMoney(bestSellCents)}${quantity > 1 ? ' je Stück' : ''}`,
+    bestSellCents !== null && `Jetzt ${formatPayout(bestSellCents)}${quantity > 1 ? ' je Stück' : ''}`,
     quantity > 1 ? `${quantity} Stück` : floatValue !== null && `Float ${formatFloat(floatValue)}`,
     purchase && purchase.quantity < quantity && `Kaufpreis für ${purchase.quantity} davon`,
   ]

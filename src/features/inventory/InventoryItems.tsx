@@ -5,7 +5,7 @@ import { type ReactNode, type RefObject, useCallback, useState } from 'react'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import { Badge, ItemImage, ItemName, MarketName } from '@/components/ui/Display'
 import { cx } from '@/lib/cx'
-import { formatCount, formatMoney } from '@/lib/format'
+import { formatCount, formatMoney, formatPayout } from '@/lib/format'
 import { useMedia } from '@/lib/media'
 import { useMarketIds } from '@/lib/queries'
 import { formatFloat, holdText, type Selection, stackValue } from './model'
@@ -152,7 +152,7 @@ function GridCard({ owned, amount, listed, warning, marketId, onAmount, openItem
           <div className="flex items-baseline gap-1.5">
             <Proceeds owned={owned} className="text-[16px] leading-6 font-semibold" />
             {quantity > 1 && owned.bestSellCents !== null && (
-              <span className="text-dim truncate text-[11px]">je {formatMoney(owned.bestSellCents)}</span>
+              <span className="text-dim truncate text-[11px]">je {formatPayout(owned.bestSellCents)}</span>
             )}
           </div>
           <div className="text-dim flex h-4 justify-between gap-2 text-[11px] leading-4">
@@ -304,7 +304,7 @@ const ListedBadge = () => (
 )
 
 const lowEnd = ({ marketable, lowestSellCents, bestSellCents, quantity }: InventoryItem) =>
-  marketable && lowestSellCents !== null && lowestSellCents !== bestSellCents ? lowestSellCents * quantity : null
+  marketable && lowestSellCents && lowestSellCents !== bestSellCents ? lowestSellCents * quantity : null
 
 function LowEnd({ owned }: { owned: InventoryItem }) {
   const cents = lowEnd(owned)
@@ -315,7 +315,7 @@ function Proceeds({ owned, className }: { owned: InventoryItem; className: strin
   const value = stackValue(owned)
   if (!owned.marketable) return <span className="text-dim leading-6">Nicht verkaufbar</span>
   if (value === null) return <span className="text-dim leading-6">Preis unbekannt</span>
-  return <span className={className}>{formatMoney(value)}</span>
+  return <span className={className}>{formatPayout(value)}</span>
 }
 
 function SelectBox({ owned, amount, onAmount, className }: Pick<ItemProps, 'owned' | 'amount' | 'onAmount'> & { className?: string }) {

@@ -11,7 +11,7 @@ import { filterOptions, type OptionFilter, type Sort, typeOf } from '@/features/
 import { skinParts } from '@/features/loadout/slots'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
-import { formatCount, formatMoney, formatRoundMoney } from '@/lib/format'
+import { formatCount, formatPayout, formatRoundMoney } from '@/lib/format'
 import { useLoadoutOptions, useStoredInventory } from '@/lib/queries'
 import { type Piece, pieceOf, type Spot, spotOf, SPOTS, WEAPON_GROUPS } from './model'
 
@@ -131,7 +131,7 @@ const isSame = (piece: Piece, { item, floatValue, paintSeed }: InventoryItem) =>
 const OwnCard = ({ owned, active, onPick }: { owned: InventoryItem; active: boolean; onPick: (piece: Piece) => void }) => (
   <SkinCard item={owned.item} active={active} onClick={() => onPick(pieceOf(owned.item.name, owned.floatValue, owned.paintSeed))}>
     <span className="text-dim font-mono">{skinParts(owned.item.name).wear}</span>
-    {owned.bestSellCents !== null && <span className="money">{formatMoney(owned.bestSellCents)}</span>}
+    {owned.bestSellCents !== null && <span className="money">{formatPayout(owned.bestSellCents)}</span>}
   </SkinCard>
 )
 
