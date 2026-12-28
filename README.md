@@ -1,4 +1,4 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<img src="src-tauri/icons/icon.svg" width="96" height="96" alt="">
 
 # Skinwatch
 
@@ -203,4 +203,4 @@ Oberfläche mit Beispieldaten: `npx vite`, dann `http://localhost:1420`. Schalte
 
 ## Lizenz
 
-Skinwatch steht unter der MIT-Lizenz, siehe `LICENSE`. Fremder Code steht in `THIRD-PARTY-NOTICES.md` und `viewer3d/THIRD_PARTY_NOTICES.md`, `viewer3d/pipeline/depotdownloader.patch` steht unter GPL-2.0. Logos und Namen der Marktplätze in `src/assets/markets` gehören den jeweiligen Seiten, Counter-Strike und Steam gehören Valve. Skinwatch hat mit keinem davon etwas zu tun.
+Skinwatch steht unter der MIT-Lizenz, siehe `LICENSE`. Fremder Code steht in `THIRD-PARTY-NOTICES.md` und `viewer3d/THIRD_PARTY_NOTICES.md`, `viewer3d/pipeline/depotdownloader.patch` steht unter GPL-2.0. Logos und Namen der Marktplätze in `src/assets/markets` gehören den jeweiligen Seiten, Counter-Strike, Steam und die Skin-Bilder in `public/landing` gehören Valve. Skinwatch hat mit keinem davon etwas zu tun.

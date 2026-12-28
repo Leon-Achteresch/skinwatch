@@ -22,6 +22,7 @@ export function keepLastKnown(client: QueryClient) {
       shouldDehydrateQuery: ({ queryKey: [key], state }) =>
         state.data !== undefined && KEPT.includes(String(key)) && (key !== 'plan' || state.dataUpdatedAt === newestPlan),
     })
+    if (!queries.length) return
     try {
       localStorage.setItem(KEY, JSON.stringify({ queries }))
     } catch {

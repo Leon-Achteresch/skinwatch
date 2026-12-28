@@ -28,3 +28,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ```
+
+## Skin-Bilder
+
+Die Skin-Bilder in `public/landing` und auf `public/og.png` stammen aus Counter-Strike 2, © Valve Corporation. Sie stehen nicht unter der MIT-Lizenz dieses Projekts. Skinwatch gehört nicht zu Valve.
