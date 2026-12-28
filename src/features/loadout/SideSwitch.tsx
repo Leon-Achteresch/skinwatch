@@ -7,8 +7,8 @@ import { cx } from '@/lib/cx'
 import { otherTeam, TEAMS } from './slots'
 
 export const SIDES = {
-  t: { icon: Swords, text: 'text-[#f2c078]', dot: 'bg-[#e8a33d]', pill: 'bg-[#e8a33d]/20!', glow: '[background:radial-gradient(60%_100%_at_62%_0%,#e8a33d,transparent)]' },
-  ct: { icon: Shield, text: 'text-[#8fbcff]', dot: 'bg-[#5b9bff]', pill: 'bg-[#3b82f6]/25!', glow: '[background:radial-gradient(60%_100%_at_62%_0%,#3b82f6,transparent)]' },
+  t: { icon: Swords, text: 'text-[#f2c078] light:text-[#8a5200]', dot: 'bg-[#e8a33d]', pill: 'bg-[#e8a33d]/20!', glow: '[background:radial-gradient(60%_100%_at_62%_0%,#e8a33d,transparent)]' },
+  ct: { icon: Shield, text: 'text-[#8fbcff] light:text-[#1d5fc4]', dot: 'bg-[#5b9bff]', pill: 'bg-[#3b82f6]/25!', glow: '[background:radial-gradient(60%_100%_at_62%_0%,#3b82f6,transparent)]' },
 }
 
 export function SideSwitch({ value, filled, total, onChange }: {
