@@ -38,11 +38,10 @@ test('says what to do when it could not start', async () => {
   expect(screen.getByText('Geht gerade nicht. Starte Skinwatch neu.')).toBeInTheDocument()
 })
 
-test.each(['ios', 'browser'] as const)('a plain client (%s) has an account but no service', async (device) => {
+test.each(['ios', 'browser'] as const)('a plain client (%s) cannot deliver prices', async (device) => {
   setConnection({ device, mode: 'remote', online: true })
-  const { call } = renderWithBackend(<SettingsView />)
-  expect(await screen.findByText('ich@example.org')).toBeInTheDocument()
-  expect(screen.queryByText('Dienst')).not.toBeInTheDocument()
-  expect(screen.queryByText('Am Handy öffnen')).not.toBeInTheDocument()
+  const { call } = renderWithBackend(<SettingsView section="app" goTo={() => undefined} />)
+  expect(await screen.findByText('Preise laden')).toBeInTheDocument()
+  expect(screen.queryByText(/liefert/)).not.toBeInTheDocument()
   expect(call.mock.calls.map(([name]) => name)).not.toContain('service_status')
 })

@@ -1,19 +1,24 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test } from 'vitest'
+import { useNews } from '@/features/news/News'
 import { renderWithBackend } from '@/features/settings/testing'
 import type { Commands } from '@/lib/api'
 import { setConnection } from '@/lib/platform'
 import { useAppState } from '@/lib/queries'
 import { Onboarding } from './Onboarding'
 
-beforeEach(() => history.replaceState(null, '', '/?onboarding&empty'))
+beforeEach(() => {
+  localStorage.clear()
+  history.replaceState(null, '', '/?onboarding&empty')
+})
 afterEach(() => history.replaceState(null, '', '/'))
 
 function Harness() {
   const { data } = useAppState()
+  const { fresh } = useNews()
   if (!data) return null
-  return data.settings.onboardingDone ? <p>Fertig</p> : <Onboarding state={data} />
+  return data.settings.onboardingDone ? <p>{fresh ? 'Neuigkeiten' : 'Fertig'}</p> : <Onboarding state={data} />
 }
 
 test('runs through all steps without Steam and stores the choices', async () => {

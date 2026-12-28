@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Display'
 import { ErrorText } from '@/components/ui/Motion'
 import { LogoParade } from '@/features/login/LogoParade'
+import { useNews } from '@/features/news/News'
 import { NotificationsRow } from '@/features/settings/NotificationsRow'
 import { RefreshInterval } from '@/features/settings/RefreshInterval'
 import { Row } from '@/features/settings/Row'
@@ -32,6 +33,7 @@ export function Onboarding({ state }: { state: AppState }) {
     notifications: state.settings.notifications,
   })
   const finish = useCommand('update_settings')
+  const { markRead } = useNews()
   const { title, text } = steps[step] ?? steps[0]!
   const go = (offset: number) => {
     setDirection(offset)
@@ -87,7 +89,10 @@ export function Onboarding({ state }: { state: AppState }) {
               <Button
                 variant="primary"
                 busy={finish.isPending}
-                onClick={() => finish.mutate({ settings: { ...state.settings, ...draft, onboardingDone: true } })}
+                onClick={() => {
+                  markRead()
+                  finish.mutate({ settings: { ...state.settings, ...draft, onboardingDone: true } })
+                }}
               >
                 Los geht’s
               </Button>

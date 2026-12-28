@@ -163,6 +163,7 @@ export function App() {
   const refreshing = online && data?.refreshing
   const freshness = unreachable ? 'Keine Verbindung' : data?.lastRefreshAt ? `Preise ${formatAgo(data.lastRefreshAt)}` : 'Noch keine Preise'
   const parent = PARENT[viewId]
+  const back = viewId === 'settings' && place.name ? 'settings' : parent
   const greets = viewId === 'home' && !skin
   const choose = (id: View) => {
     if (id === viewId && !skin && !place.name) main.current?.scrollTo({ top: 0, behavior: 'smooth' })
@@ -220,8 +221,8 @@ export function App() {
           data-tauri-drag-region
           className="border-line flex h-12 shrink-0 items-center gap-2 border-b px-5 max-md:h-auto max-md:gap-0 max-md:pt-[calc(0.375rem+env(safe-area-inset-top))] max-md:pr-2 max-md:pb-1.5 max-md:pl-4"
         >
-          {parent && !skin && (
-            <IconButton label="Zurück" className="-ml-2.5 md:hidden" onClick={() => goTo(parent)}>
+          {back && !skin && (
+            <IconButton label="Zurück" className="-ml-2.5 md:hidden" onClick={() => goTo(back)}>
               <ArrowLeft />
             </IconButton>
           )}

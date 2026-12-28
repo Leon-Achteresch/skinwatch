@@ -1,88 +1,64 @@
-import { Laptop, QrCode, Smartphone, Trash2, UserRound } from 'lucide-react'
-import { AnimatePresence } from 'motion/react'
+import { LogOut, Mail, QrCode } from 'lucide-react'
 import { useState } from 'react'
-import { Button, IconButton } from '@/components/ui/Button'
-import { ListRow } from '@/components/ui/Motion'
+import { Button } from '@/components/ui/Button'
 import { useToast } from '@/components/ui/Overlay'
-import { type Device, errorMessage } from '@/lib/api'
-import { formatAgo, formatSince } from '@/lib/format'
+import { Avatar } from '@/features/profile/Avatar'
+import { ProfileEditor } from '@/features/profile/ProfileEditor'
+import { useMe } from '@/features/profile/useMe'
 import { usePlatform } from '@/lib/platform'
-import { useAccount, useCommand } from '@/lib/queries'
-import { Row } from './Row'
+import { belongsToOwner, useAccount, useAppState } from '@/lib/queries'
+import { EmailDialog } from './EmailDialog'
+import { Group, Row } from './Row'
 import { SignOutDialog } from './SignOutDialog'
 
+const month = new Intl.DateTimeFormat('de-DE', { month: 'short', year: 'numeric' })
+
 export function Account() {
-  const { desktop, offlineSince } = usePlatform()
+  const { desktop } = usePlatform()
   const { data } = useAccount()
-  const others = data?.devices.filter(({ current }) => !current) ?? []
+  const me = useMe()
+  const [opened, setOpened] = useState<'profile' | 'email' | 'signOut' | null>(null)
+  const close = () => setOpened(null)
   return (
     <>
-      <Row
-        icon={UserRound}
-        label={data?.email ?? 'Dein Konto'}
-        hint={offlineSince === null ? 'Angemeldet' : `Nicht erreichbar ${formatSince(offlineSince)}`}
-      >
-        <SignOut />
-      </Row>
-      {others.length > 0 && (
-        <ul aria-label="Andere angemeldete Geräte" className="divide-line divide-y">
-          <AnimatePresence initial={false}>
-            {others.map((device) => (
-              <DeviceRow key={device.id} device={device} />
-            ))}
-          </AnimatePresence>
-        </ul>
-      )}
-      {desktop && data && <PhoneHint url={data.url} />}
-    </>
-  )
-}
-
-function SignOut() {
-  const [confirming, setConfirming] = useState(false)
-  return (
-    <>
-      <Button onClick={() => setConfirming(true)}>Abmelden</Button>
-      <SignOutDialog open={confirming} onClose={() => setConfirming(false)} />
-    </>
-  )
-}
-
-function DeviceRow({ device: { id, name, lastSeenAt } }: { device: Device }) {
-  const remove = useCommand('remove_device')
-  const toast = useToast()
-  const [confirming, setConfirming] = useState(false)
-  return (
-    <ListRow>
-      <Row icon={/iphone|ipad|android/i.test(name) ? Smartphone : Laptop} label={name} hint={confirming ? 'Muss sich danach neu anmelden.' : `Zuletzt aktiv: ${formatAgo(lastSeenAt)}`}>
-        {confirming ? (
-          <div className="flex gap-2">
-            <Button autoFocus variant="ghost" onClick={() => setConfirming(false)}>
-              Abbrechen
-            </Button>
-            <Button
-              variant="danger"
-              busy={remove.isPending}
-              onClick={() =>
-                remove.mutate(
-                  { id },
-                  {
-                    onSuccess: () => toast({ tone: 'info', text: `${name} ist abgemeldet` }),
-                    onError: (error) => toast({ tone: 'error', text: `Nicht abgemeldet: ${errorMessage(error)}` }),
-                  },
-                )
-              }
-            >
-              Abmelden
-            </Button>
+      <Group>
+        <div className="flex items-center gap-4 p-4 max-md:flex-wrap">
+          <Avatar name={me.name} picture={me.picture} isSkin={me.isSkin} glow={me.profile?.favorite?.rarityColor} className="size-16" />
+          <div className="min-w-0 flex-1 basis-24">
+            <p className="truncate text-lg font-semibold tracking-tight">{me.name}</p>
+            {me.profile && <p className="text-dim text-xs">Dabei seit {month.format(me.profile.since)}</p>}
           </div>
-        ) : (
-          <IconButton label={`${name} abmelden`} onClick={() => setConfirming(true)}>
-            <Trash2 />
-          </IconButton>
-        )}
-      </Row>
-    </ListRow>
+          <Button aria-label="Profil bearbeiten" onClick={() => setOpened('profile')}>
+            Bearbeiten
+          </Button>
+        </div>
+      </Group>
+      <Group index={1}>
+        <EmailRow onChange={() => setOpened('email')} />
+        {desktop && data && <PhoneHint url={data.url} />}
+        <Row icon={LogOut} label="Dieses Gerät" hint="Deine Listen bleiben im Konto">
+          <Button onClick={() => setOpened('signOut')}>Abmelden</Button>
+        </Row>
+      </Group>
+      <ProfileEditor open={opened === 'profile'} onClose={close} />
+      <EmailDialog open={opened === 'email'} onClose={close} />
+      <SignOutDialog open={opened === 'signOut'} onClose={close} />
+    </>
+  )
+}
+
+function EmailRow({ onChange }: { onChange: () => void }) {
+  const { data } = useAccount()
+  const isOwner = belongsToOwner(useAppState().data)
+  const canChange = data?.selfService && !isOwner
+  return (
+    <Row
+      icon={Mail}
+      label={<span className="block break-all select-text">{data?.email ?? 'Dein Konto'}</span>}
+      hint={isOwner ? 'Als Betreiber auf dem Server festgelegt' : 'Damit meldest du dich an'}
+    >
+      {canChange && <Button onClick={onChange}>Ändern</Button>}
+    </Row>
   )
 }
 

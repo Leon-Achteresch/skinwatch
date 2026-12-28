@@ -1,3 +1,107 @@
-export const useNews = () => ({ fresh: false, markRead: () => undefined })
+import { BellRing, CircleUserRound, Download, House, LockKeyholeOpen, type LucideIcon, ShieldCheck, SunMoon } from 'lucide-react'
+import { motion } from 'motion/react'
+import { useEffect, useSyncExternalStore } from 'react'
+import { Dots } from '@/components/ui/Effects'
+import { Rise } from '@/components/ui/Motion'
+import { Dialog, DialogHeader } from '@/components/ui/Overlay'
+import { cx } from '@/lib/cx'
 
-export const NewsDialog = ({ open }: { open: boolean; onClose: () => void }) => (open ? null : null)
+const RELEASES: { version: string; news: { icon: LucideIcon; title: string; text: string }[] }[] = [
+  {
+    version: '0.3.0',
+    news: [
+      { icon: House, title: 'Startseite', text: 'Das Wichtigste auf einen Blick, gleich beim Öffnen.' },
+      { icon: CircleUserRound, title: 'Dein Profil', text: 'Mit Name, Bild und Abzeichen. Als Bild geht auch dein Lieblings-Skin.' },
+      { icon: ShieldCheck, title: 'Konto und Sicherheit', text: 'Passwort ändern, Wiederherstellungscode, Geräte abmelden, Daten mitnehmen oder alles löschen.' },
+      { icon: SunMoon, title: 'Heller Modus', text: 'Dunkel, hell oder so, wie dein Gerät es gerade macht.' },
+      { icon: BellRing, title: 'Als App installieren', text: 'Skinwatch liegt dann zwischen deinen Apps und schickt dir Mitteilungen, auch aufs Handy.' },
+    ],
+  },
+  {
+    version: '0.2.0',
+    news: [
+      { icon: Download, title: 'Updates von selbst', text: 'Die Mac-App lädt neue Versionen allein. Du startest nur noch neu.' },
+      { icon: LockKeyholeOpen, title: 'Gesperrte Skins', text: 'Skins mit Handelssperre holst du in der Mac-App über ein Steam-Fenster dazu.' },
+    ],
+  },
+]
+
+const LATEST = RELEASES[0]!
+const KEY = 'skinwatch.news'
+const listeners = new Set<() => void>()
+const isFresh = () => localStorage.getItem(KEY) !== LATEST.version
+
+function markRead() {
+  localStorage.setItem(KEY, LATEST.version)
+  for (const listener of listeners) listener()
+}
+
+function follow(onChange: () => void) {
+  listeners.add(onChange)
+  return () => listeners.delete(onChange)
+}
+
+export const useNews = () => ({ fresh: useSyncExternalStore(follow, isFresh), markRead })
+
+export function NewsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  useEffect(() => {
+    if (open) markRead()
+  }, [open])
+  return (
+    <Dialog open={open} onClose={onClose} label="Neuigkeiten" className="flex w-[480px] flex-col">
+      <DialogHeader title="Neuigkeiten" onClose={onClose} />
+      <div className="min-h-0 flex-1 space-y-7 overflow-y-auto p-4 pb-6 max-md:max-h-[76dvh]">
+        <Fan />
+        {RELEASES.map(({ version, news }, release) => (
+          <section key={version} aria-labelledby={`news-${version}`}>
+            <h3 id={`news-${version}`} className={release ? 'label-mono' : 'text-xl font-semibold tracking-tight'}>
+              {release ? 'Version' : 'Neu in'} {version}
+            </h3>
+            <ul className="mt-4 space-y-4">
+              {news.map(({ icon: Icon, title, text }, index) => (
+                <li key={title}>
+                  <Rise index={index + 3} className="flex gap-3">
+                    <span className="bg-raised flex size-9 shrink-0 items-center justify-center rounded-xl">
+                      <Icon className={cx('size-4.5', !release && 'text-accent')} aria-hidden />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block font-medium">{title}</span>
+                      <span className="text-soft block">{text}</span>
+                    </span>
+                  </Rise>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </Dialog>
+  )
+}
+
+const MIDDLE = (LATEST.news.length - 1) / 2
+
+const Fan = () => (
+  <div aria-hidden className="border-line bg-canvas relative isolate flex h-36 items-center justify-center overflow-hidden rounded-2xl border">
+    <span className="absolute inset-0 -z-10 opacity-25 [background:radial-gradient(60%_90%_at_50%_110%,var(--color-accent),transparent)]" />
+    <Dots className="text-dim -z-10 opacity-40 [mask-image:radial-gradient(closest-side,#000,transparent)]" />
+    {LATEST.news.map(({ icon: Icon, title }, index) => {
+      const offset = index - MIDDLE
+      return (
+        <motion.span
+          key={title}
+          initial={{ opacity: 0, x: offset * -44, y: 40, rotate: 0 }}
+          animate={{ opacity: 1, x: 0, y: offset ** 2 * 5, rotate: offset * 8 }}
+          transition={{ type: 'spring', visualDuration: 0.55, bounce: 0.4, delay: 0.1 + Math.abs(offset) * 0.05 }}
+          style={{ zIndex: LATEST.news.length - Math.abs(offset) }}
+          className={cx(
+            'border-line -mx-1 flex size-15 items-center justify-center rounded-2xl border max-[359px]:size-12',
+            offset === 0 ? 'bg-accent text-on-accent' : 'bg-surface text-soft',
+          )}
+        >
+          <Icon className="size-6" />
+        </motion.span>
+      )
+    })}
+  </div>
+)
