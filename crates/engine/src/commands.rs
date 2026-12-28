@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use skinwatch_core::types::{
     AlertEvent, AppState, CatalogItem, Cents, Comparison, Confidence, FeeProfile, History,
@@ -91,7 +91,7 @@ pub fn valid_fees(mut fees: FeeProfile, built_in: &FeeProfile) -> Result<FeeProf
     Ok(fees)
 }
 
-fn unknown_item() -> EngineError {
+pub fn unknown_item() -> EngineError {
     EngineError::new("not_found", "Diesen Skin kennt Skinwatch nicht.")
 }
 
@@ -489,8 +489,10 @@ impl Engine {
         Ok(())
     }
 
-    pub async fn update_settings(&self, settings: Settings) -> Result<Settings, EngineError> {
+    pub async fn update_settings(&self, mut settings: Settings) -> Result<Settings, EngineError> {
         valid_settings(&settings)?;
+        let mut kinds = HashSet::new();
+        settings.muted.retain(|kind| kinds.insert(*kind));
         {
             let _write = self.write.lock().await;
             let stored = json(&settings);

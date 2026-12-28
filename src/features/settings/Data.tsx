@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { useToast } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
+import { usePlatform } from '@/lib/platform'
 import { belongsToOwner, useAccount, useAppState, useCommand } from '@/lib/queries'
 import { DeleteDialog } from './DeleteDialog'
 import { Group, Row } from './Row'
@@ -47,9 +48,10 @@ export function Data() {
 function ExportRow() {
   const download = useCommand('export_account')
   const toast = useToast()
+  const { device } = usePlatform()
   const save = () =>
     download.mutate(undefined, {
-      onSuccess: () => toast({ tone: 'info', text: 'Die Datei liegt in deinen Downloads' }),
+      onSuccess: () => device !== 'ios' && toast({ tone: 'info', text: 'Die Datei liegt in deinen Downloads' }),
       onError: (error) => toast({ tone: 'error', text: `Nicht exportiert: ${errorMessage(error)}` }),
     })
   return (

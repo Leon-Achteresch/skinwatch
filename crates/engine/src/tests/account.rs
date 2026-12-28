@@ -3,15 +3,16 @@ use std::sync::atomic::AtomicBool;
 use skinwatch_core::types::{LoadoutDraft, LoadoutSlot, NewPurchase, SlotGroup, Team};
 use skinwatch_steam::inventory::OwnedItem;
 
+use super::commands::code;
 use super::insight::owned;
 use super::*;
 use crate::{AccountArchive, AccountData, Adopted, read_account};
 
 #[derive(Default)]
-struct Cabinet {
-    kept: Mutex<Option<AccountData>>,
+pub struct Cabinet {
+    pub kept: Mutex<Option<AccountData>>,
     saved: AtomicI64,
-    lost: AtomicBool,
+    pub lost: AtomicBool,
 }
 
 impl Cabinet {
@@ -44,7 +45,7 @@ impl AccountArchive for Cabinet {
     }
 }
 
-fn kept_in(dir: &Path, markets: &[&Arc<Fake>], cabinet: &Arc<Cabinet>) -> App {
+pub fn kept_in(dir: &Path, markets: &[&Arc<Fake>], cabinet: &Arc<Cabinet>) -> App {
     let config = EngineConfig {
         accounts: Some(cabinet.clone()),
         ..config(dir, markets)
@@ -115,6 +116,42 @@ async fn guests_save_one_after_the_other_and_the_owner_at_once() {
     drop(busy);
     main.advance(5).await;
     assert_eq!(other.names(), [REDLINE]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_erased_account_stays_empty_whatever_happens_next() {
+    let (home, away) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (own, cabinet) = (Arc::new(Cabinet::default()), Arc::new(Cabinet::default()));
+    let market = seller();
+    let main = kept_in(home.path(), &[&market], &own);
+    main.settle().await;
+    main.add(Side::Buy, REDLINE, None).await;
+    let archive = Some(cabinet.clone() as Arc<dyn AccountArchive>);
+    let config = EngineConfig::guest(away.path().into(), main.engine.clone(), archive);
+    let guest = open_at(config, Arc::default(), main.engine.now()).unwrap();
+    guest.run();
+    guest.add(Side::Buy, REDLINE, None).await;
+    guest.engine.save_account().await.unwrap();
+    assert_eq!(cabinet.names(), [REDLINE]);
+    let whole = guest.engine.export_account().await.unwrap();
+    assert_eq!(*cabinet.kept.lock().unwrap(), Some(whole));
+
+    cabinet.lost.store(true, Ordering::Relaxed);
+    assert!(guest.engine.erase_account().await.is_err());
+    assert_eq!(names(&guest).await, [REDLINE]);
+    cabinet.lost.store(false, Ordering::Relaxed);
+    guest.engine.erase_account().await.unwrap();
+    assert!(cabinet.names().is_empty());
+    guest.add(Side::Sell, ASIIMOV, None).await;
+    guest.engine.save_account().await.unwrap();
+    main.advance(200).await;
+    assert!(cabinet.names().is_empty());
+    guest.stop().await;
+    assert!(cabinet.names().is_empty());
+
+    assert_eq!(code(main.engine.erase_account().await), "internal");
+    main.advance(200).await;
+    assert_eq!(own.names(), [REDLINE]);
 }
 
 #[tokio::test(start_paused = true)]

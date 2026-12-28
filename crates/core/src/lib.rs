@@ -1,4 +1,5 @@
 pub mod http;
+pub mod message;
 mod money;
 pub mod names;
 pub mod rates;

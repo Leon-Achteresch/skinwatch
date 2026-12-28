@@ -4,28 +4,30 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::Deserialize;
 use serde_json::Value;
 use skinwatch_client::{Client, ClientEvent};
+use skinwatch_core::message::Message;
 use skinwatch_core::types::{AlertEvent, Notice, WidgetSnapshot};
 use tauri::{AppHandle, Emitter, Manager, async_runtime};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::session::{self, Shell};
-use crate::{autostart, links, test_data_dir, text, tray, widget};
+use crate::{autostart, links, test_data_dir, tray, widget, windows};
 
 const ITEM: &str = "item";
+const VIEW: &str = "view";
 const ALERT: &str = "alert";
 const NOTICE: &str = "notice";
 const WIDGET: &str = "widget";
 const STATE: &str = "state-changed";
 
-pub fn open_items_from_notifications(app: &AppHandle) -> tauri_plugin_notification::Result<()> {
+pub fn open_notifications_in_the_app(app: &AppHandle) -> tauri_plugin_notification::Result<()> {
     let handle = app.clone();
     app.notification().on_action(move |action| {
-        let item = action
-            .notification()
-            .and_then(|shown| shown.extra().get(ITEM)?.as_str());
-        if let Some(name) = item {
+        let wanted = |key| action.notification()?.extra().get(key)?.as_str();
+        if let Some(name) = wanted(ITEM) {
             links::open_item(&handle, name.into());
+        } else if let Some(path) = wanted(VIEW) {
+            links::open_view(&handle, path.into());
         }
     })
 }
@@ -75,19 +77,11 @@ async fn take_over(app: AppHandle, client: Arc<Client>) {
 fn deliver(app: &AppHandle, name: &str, mut payload: Value) {
     match name {
         ALERT => match AlertEvent::deserialize(&payload) {
-            Ok(alert) => notify(
-                app,
-                "Ziel erreicht",
-                &text::alert(&alert),
-                Some(&alert.item.name),
-            ),
+            Ok(alert) => notify(app, &Message::from(&alert)),
             Err(_) => return,
         },
         NOTICE => match Notice::deserialize(&payload) {
-            Ok(notice) => {
-                let item = notice.item.as_ref().map(|item| item.name.as_str());
-                notify(app, &notice.title, &notice.text, item);
-            }
+            Ok(notice) => notify(app, &Message::from(&notice)),
             Err(_) => return,
         },
         WIDGET => match WidgetSnapshot::deserialize(&payload) {
@@ -101,18 +95,25 @@ fn deliver(app: &AppHandle, name: &str, mut payload: Value) {
             }
             Err(_) => return,
         },
-        STATE => autostart::fill_in(app, payload.get_mut("settings")),
-        "prices-updated" | "inventory-updated" | "entries-updated" | "loadouts-updated" => {}
+        STATE => {
+            autostart::fill_in(app, payload.get_mut("settings"));
+            windows::show_unseen(app, &payload);
+        }
+        "prices-updated" | "inventory-updated" | "entries-updated" | "loadouts-updated"
+        | "profile-updated" => {}
         _ => return,
     }
     let _ = app.emit(name, &payload);
 }
 
-fn notify(app: &AppHandle, title: &str, body: &str, item: Option<&str>) {
-    let mut shown = app.notification().builder().title(title).body(body);
-    if let Some(item) = item {
-        shown = shown.extra(ITEM, item);
-    }
+fn notify(app: &AppHandle, message: &Message) {
+    let shown = app
+        .notification()
+        .builder()
+        .title(&message.title)
+        .body(&message.body)
+        .extra(ITEM, &message.item)
+        .extra(VIEW, message.view);
     if let Err(error) = shown.show() {
         eprintln!("notification: {error}");
     }

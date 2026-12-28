@@ -12,7 +12,7 @@ use crate::{
     Visitor, weakest,
 };
 
-const NEW: &str = "neu@example.org";
+pub const NEW: &str = "neu@example.org";
 
 impl Setup {
     async fn register_as(&self, email: &str, password: &str) -> Response {
@@ -23,13 +23,13 @@ impl Setup {
             .unwrap()
     }
 
-    async fn enter(&self, email: &str) -> String {
+    pub async fn enter(&self, email: &str) -> String {
         let answer = self.log_in(email, PASSWORD).await;
         assert_eq!(answer.status(), StatusCode::OK);
         cookie(&answer).split(';').next().unwrap().to_owned()
     }
 
-    async fn answer(&self, session: &str, command: &str, args: Value) -> Value {
+    pub async fn answer(&self, session: &str, command: &str, args: Value) -> Value {
         let answer = self.call(session, command, args).await;
         assert_eq!(answer.status(), StatusCode::OK, "{command}");
         answer.json().await.unwrap()
@@ -61,7 +61,7 @@ fn new_account(id: &str, email: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(json!({ "access_token": "geheim", "user": user }))
 }
 
-fn refused(status: u16, code: &str) -> ResponseTemplate {
+pub fn refused(status: u16, code: &str) -> ResponseTemplate {
     let body = json!({ "code": status, "error_code": code, "msg": "No" });
     ResponseTemplate::new(status).set_body_json(body)
 }
@@ -487,11 +487,11 @@ impl Secrets for NoKeys {
     }
 }
 
-struct Real {
-    server: Server,
-    accounts: Arc<Accounts>,
+pub struct Real {
+    pub server: Server,
+    pub accounts: Arc<Accounts>,
     main: Arc<Engine>,
-    supabase: MockServer,
+    pub supabase: MockServer,
     client: Client,
 }
 
@@ -515,8 +515,15 @@ impl Real {
         Self::start_with(data_dir, None).await
     }
 
-    async fn start_with(data_dir: &Path, archives: Option<Archives>) -> Self {
-        let supabase = supabase().await;
+    pub async fn start_with(data_dir: &Path, archives: Option<Archives>) -> Self {
+        Self::start_in(supabase().await, data_dir, archives).await
+    }
+
+    pub async fn start_in(
+        supabase: MockServer,
+        data_dir: &Path,
+        archives: Option<Archives>,
+    ) -> Self {
         let nowhere = "http://127.0.0.1:9";
         let config = EngineConfig {
             rates_url: nowhere.into(),
@@ -547,7 +554,7 @@ impl Real {
         }
     }
 
-    fn setup(&self) -> String {
+    pub fn setup(&self) -> String {
         format!("http://{}", self.server.address())
     }
 
@@ -564,7 +571,7 @@ impl Real {
         timeout(Duration::from_secs(5), resting).await.unwrap();
     }
 
-    async fn send(&self, session: &str, command: &str, args: Value) -> Response {
+    pub async fn send(&self, session: &str, command: &str, args: Value) -> Response {
         let base = self.setup();
         self.client
             .post(format!("{base}/api/{command}"))
@@ -576,20 +583,20 @@ impl Real {
             .unwrap()
     }
 
-    async fn answer(&self, session: &str, command: &str, args: Value) -> Value {
+    pub async fn answer(&self, session: &str, command: &str, args: Value) -> Value {
         let answer = self.send(session, command, args).await;
         assert_eq!(answer.status(), StatusCode::OK, "{command}");
         answer.json().await.unwrap()
     }
 
-    async fn enter(&self, email: &str) -> String {
+    pub async fn enter(&self, email: &str) -> String {
         let args = json!({ "email": email, "password": PASSWORD, "deviceName": "Mac" });
         let answer = self.send("", "login", args).await;
         assert_eq!(answer.status(), StatusCode::OK);
         cookie(&answer).split(';').next().unwrap().to_owned()
     }
 
-    async fn loadouts(&self, session: &str) -> Vec<String> {
+    pub async fn loadouts(&self, session: &str) -> Vec<String> {
         let found = self.answer(session, "list_loadouts", json!({})).await;
         let found = found.as_array().unwrap().iter();
         found
@@ -597,7 +604,7 @@ impl Real {
             .collect()
     }
 
-    async fn save(&self, session: &str, name: &str) {
+    pub async fn save(&self, session: &str, name: &str) {
         let places = [
             ("knife", 1),
             ("gloves", 1),
@@ -621,7 +628,7 @@ impl Real {
             .await;
     }
 
-    async fn stop(self) {
+    pub async fn stop(self) {
         self.server.stop().await;
         self.accounts.stop().await;
     }

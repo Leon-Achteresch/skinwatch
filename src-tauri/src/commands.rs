@@ -1,12 +1,13 @@
+use chrono::Local;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use skinwatch_client::ClientError;
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Theme, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 use crate::session::{self, Shell};
-use crate::{autostart, links, popover, steam_window, updates, windows};
+use crate::{autostart, export, links, popover, steam_window, updates, windows};
 
 const POPOVER_COMMANDS: [&str; 17] = [
     "get_state",
@@ -71,22 +72,48 @@ async fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, ClientEr
     let shell = app.state::<Shell>();
     match name {
         "connection_status" => Ok(shell.status()),
-        "connection_login" | "connection_register" => {
+        "connection_login" | "connection_register" | "connection_recover" => {
             let server: String = arg(&args, "server")?;
             let email: String = arg(&args, "email")?;
             let password: String = arg(&args, "password")?;
             let device_name: String = arg(&args, "deviceName")?;
             let entering = async {
-                if name == "connection_register" {
-                    skinwatch_client::register(&server, &email, &password, &device_name).await
-                } else {
-                    skinwatch_client::login(&server, &email, &password, &device_name).await
+                match name {
+                    "connection_register" => {
+                        skinwatch_client::register(&server, &email, &password, &device_name).await
+                    }
+                    "connection_recover" => {
+                        let code: String = arg(&args, "code")?;
+                        skinwatch_client::recover(&server, &email, &password, &code, &device_name)
+                            .await
+                    }
+                    _ => skinwatch_client::login(&server, &email, &password, &device_name).await,
                 }
             };
             session::open(app, entering).await
         }
         "connection_copied" => Ok(json!(shell.take_copied().await?)),
         "connection_close" => session::close(app).await,
+        "delete_account" => {
+            shell.call(name, args).await?;
+            session::close(app).await
+        }
+        "export_account" => {
+            let data = shell.call(name, args).await?;
+            let downloads = app.path().download_dir().ok();
+            let day = Local::now().date_naive();
+            let saved = downloads.and_then(|dir| export::save(&dir, day, &data).ok());
+            let saved = saved.ok_or_else(|| {
+                ClientError::new(
+                    "storage",
+                    "Die Datei ließ sich nicht im Ordner Downloads speichern.",
+                )
+            })?;
+            if let Err(error) = app.opener().reveal_item_in_dir(saved) {
+                eprintln!("the export is not shown: {error}");
+            }
+            Ok(Value::Null)
+        }
         "service_status" => Ok(shell.collector.status()),
         "update_status" => Ok(app.state::<updates::Updates>().status()),
         "update_check" => Ok(updates::check(app, true).await),
@@ -95,6 +122,7 @@ async fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, ClientEr
         "get_state" => {
             let mut state = shell.call(name, args).await?;
             autostart::fill_in(app, state.get_mut("settings"));
+            windows::show_unseen(app, &state);
             if state["account"].is_null() {
                 steam_window::forget_soon(app);
             }
@@ -127,9 +155,27 @@ async fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, ClientEr
             }
             shell.call(name, args).await
         }
+        "set_theme" => {
+            let theme: String = arg(&args, "theme")?;
+            app.set_theme(match &*theme {
+                "dark" => Some(Theme::Dark),
+                "light" => Some(Theme::Light),
+                _ => None,
+            });
+            Ok(Value::Null)
+        }
         "open_url" => open_page(app, &shell.call("check_url", args).await?),
         "open_inventory_page" => {
             open_page(app, &shell.call("inventory_page_url", Value::Null).await?)
+        }
+        "open_page" => {
+            let client = shell.client();
+            let server = match &client {
+                Ok(client) => client.server().as_str(),
+                Err(_) => args["server"].as_str().unwrap_or_default(),
+            };
+            let page: String = arg(&args, "page")?;
+            open_page(app, &json!(skinwatch_client::page(server, &page)?))
         }
         "show_main_window" => {
             windows::show_main(app);
@@ -193,6 +239,23 @@ mod tests {
             "open_inventory_page",
             "get_account",
             "remove_device",
+            "sign_out_others",
+            "change_password",
+            "change_email",
+            "create_recovery_code",
+            "delete_account",
+            "export_account",
+            "get_legal",
+            "save_legal",
+            "open_page",
+            "set_theme",
+            "push_key",
+            "push_subscribe",
+            "push_unsubscribe",
+            "push_test",
+            "get_profile",
+            "save_profile",
+            "earn_badges",
             "service_status",
             "service_set_active",
             "update_status",
@@ -200,6 +263,7 @@ mod tests {
             "update_restart",
             "connection_login",
             "connection_register",
+            "connection_recover",
             "connection_copied",
             "connection_close",
             "steam_begin_login",

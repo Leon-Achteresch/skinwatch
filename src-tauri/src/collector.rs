@@ -326,6 +326,7 @@ mod tests {
             login: LoginConfig {
                 supabase_url: Url::parse(&supabase.uri()).unwrap(),
                 supabase_key: "anon".into(),
+                admin_key: None,
                 owner: EMAIL.into(),
             },
         };

@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 use std::{fs, io};
 
 use hmac::{Hmac, KeyInit, Mac};
@@ -9,6 +11,7 @@ use skinwatch_core::types::UnixMs;
 use subtle::ConstantTimeEq;
 
 use crate::files::{create_private_dir, write_private};
+use crate::push::Target;
 
 const FILE: &str = "devices.json";
 pub const SESSION_DAYS: i64 = 90;
@@ -47,11 +50,14 @@ struct Entry {
     #[serde(flatten)]
     device: Device,
     token_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    push: Option<Target>,
 }
 
 pub struct Devices {
     path: PathBuf,
     entries: Vec<Entry>,
+    changed: HashMap<Option<String>, Instant>,
 }
 
 impl Devices {
@@ -66,7 +72,11 @@ impl Devices {
         entries.retain(|entry| {
             entry.device.account.is_some() == entry.token_sha256.starts_with(GUEST)
         });
-        let mut devices = Self { path, entries };
+        let mut devices = Self {
+            path,
+            entries,
+            changed: HashMap::new(),
+        };
         devices.drop_expired(now);
         Ok(devices)
     }
@@ -100,6 +110,7 @@ impl Devices {
         self.entries.push(Entry {
             device: device.clone(),
             token_sha256: format!("{kind}{}", digest(&token)),
+            push: None,
         });
         if let Err(error) = self.save() {
             self.entries.pop();
@@ -161,8 +172,68 @@ impl Devices {
         Some(hex(&mac.finalize().into_bytes()))
     }
 
+    pub fn target(&self, id: &str) -> Option<&Target> {
+        self.find(id)?.push.as_ref()
+    }
+
+    pub fn targets(&mut self, guest: Option<&str>, now: UnixMs) -> Vec<Target> {
+        self.drop_expired(now);
+        let own = self
+            .entries
+            .iter()
+            .filter(|entry| entry.device.guest() == guest);
+        own.filter_map(|entry| entry.push.clone()).collect()
+    }
+
+    pub fn set_target(&mut self, id: &str, target: Option<Target>) -> io::Result<()> {
+        if let Some(target) = &target {
+            self.drop_targets(|known| known.endpoint == target.endpoint);
+        }
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.device.id == id) {
+            entry.push = target;
+        }
+        self.save()
+    }
+
+    pub fn forget_targets(&mut self, is_gone: impl Fn(&Target) -> bool) -> io::Result<()> {
+        if self.drop_targets(is_gone) {
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    fn drop_targets(&mut self, is_gone: impl Fn(&Target) -> bool) -> bool {
+        let known = self.entries.iter_mut().map(|entry| &mut entry.push);
+        let gone = known.filter_map(|target| target.take_if(|target| is_gone(target)));
+        gone.count() > 0
+    }
+
     pub fn remove(&mut self, id: &str) -> io::Result<()> {
         self.entries.retain(|entry| entry.device.id != id);
+        self.save()
+    }
+
+    pub fn sign_out(&mut self, guest: Option<&str>, except: Option<&str>) -> io::Result<()> {
+        self.changed
+            .insert(guest.map(str::to_owned), Instant::now());
+        self.entries.retain(|entry| {
+            entry.device.guest() != guest || except == Some(entry.device.id.as_str())
+        });
+        self.save()
+    }
+
+    pub fn has_changed(&self, guest: Option<&str>, since: Instant) -> bool {
+        let last = self.changed.get(&guest.map(str::to_owned));
+        last.is_some_and(|last| *last > since)
+    }
+
+    pub fn rename(&mut self, guest: &str, email: &str) -> io::Result<()> {
+        self.changed.insert(Some(guest.into()), Instant::now());
+        let entries = self.entries.iter_mut();
+        let accounts = entries.filter_map(|entry| entry.device.account.as_mut());
+        for account in accounts.filter(|account| account.id == guest) {
+            account.email = email.into();
+        }
         self.save()
     }
 
@@ -190,7 +261,7 @@ pub fn random_hex<const N: usize>() -> io::Result<String> {
     Ok(hex(&bytes))
 }
 
-fn digest(token: &str) -> String {
+pub fn digest(token: &str) -> String {
     hex(&Sha256::digest(token))
 }
 

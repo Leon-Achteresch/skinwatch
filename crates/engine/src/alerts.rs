@@ -1,5 +1,5 @@
 use skinwatch_core::types::{
-    AlertEvent, Plan, PlanOptions, Side, UnixMs, WidgetRow, WidgetSnapshot,
+    AlertEvent, AlertKind, Plan, PlanOptions, Side, UnixMs, WidgetRow, WidgetSnapshot,
 };
 use tokio::time::{Duration, sleep};
 
@@ -60,7 +60,7 @@ impl Engine {
             (
                 state.view(),
                 state.entries.clone(),
-                state.settings.notifications,
+                state.settings.wants(AlertKind::Goal),
             )
         };
         let mut fired = Vec::new();

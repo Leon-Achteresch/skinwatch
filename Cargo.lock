@@ -4292,6 +4292,7 @@ name = "skinwatch"
 version = "0.2.0"
 dependencies = [
  "async-trait",
+ "chrono",
  "keyring",
  "percent-encoding",
  "rfd",
@@ -4394,6 +4395,7 @@ name = "skinwatch-mobile"
 version = "0.2.0"
 dependencies = [
  "block2",
+ "chrono",
  "objc2",
  "objc2-foundation",
  "objc2-ui-kit",
@@ -4424,6 +4426,7 @@ name = "skinwatch-server"
 version = "0.2.0"
 dependencies = [
  "async-trait",
+ "aws-lc-rs",
  "axum",
  "base64 0.22.1",
  "chrono",

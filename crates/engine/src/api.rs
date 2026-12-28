@@ -54,6 +54,10 @@ pub const COMMANDS: &[&str] = &[
     "set_purchase",
     "settle_purchase",
     "list_notices",
+    "get_profile",
+    "save_profile",
+    "earn_badges",
+    "export_account",
 ];
 
 fn arg<T: DeserializeOwned>(args: &mut Value, name: &str) -> Result<T, EngineError> {
@@ -161,6 +165,9 @@ impl Engine {
             "list_alerts" => reply(self.list_alerts().await?),
             "mark_alerts_seen" => reply(self.mark_alerts_seen().await?),
             "list_notices" => reply(self.list_notices().await?),
+            "get_profile" => reply(self.get_profile().await?),
+            "save_profile" => reply(self.save_profile(arg(args, "profile")?).await?),
+            "earn_badges" => reply(self.earn_badges(arg(args, "ids")?).await?),
             "get_depot" => reply(self.get_depot().await?),
             "set_purchase" => {
                 let asset_id: String = arg(args, "assetId")?;
@@ -180,6 +187,7 @@ impl Engine {
                 self.only_owner()?;
                 reply(self.price_demand())
             }
+            "export_account" => reply(self.export_account().await?),
             "import_account" => reply(self.import_account(arg(args, "data")?).await?),
             "skin_insights" => reply(self.skin_insights(arg(args, "names")?).await?),
             "list_bargains" => reply(self.list_bargains().await?),
@@ -204,6 +212,7 @@ impl EngineEvent {
             Self::InventoryUpdated => Some("inventory-updated"),
             Self::EntriesUpdated => Some("entries-updated"),
             Self::LoadoutsUpdated => Some("loadouts-updated"),
+            Self::ProfileUpdated => Some("profile-updated"),
             Self::Alert(_) => Some("alert"),
             Self::Notice(_) => Some("notice"),
             Self::Widget(_) => Some("widget"),
@@ -219,7 +228,8 @@ impl EngineEvent {
             Self::PricesUpdated
             | Self::InventoryUpdated
             | Self::EntriesUpdated
-            | Self::LoadoutsUpdated => Ok(Value::Null),
+            | Self::LoadoutsUpdated
+            | Self::ProfileUpdated => Ok(Value::Null),
         }
         .unwrap_or_default()
     }

@@ -4,6 +4,7 @@ mod autostart;
 mod collector;
 mod commands;
 mod events;
+mod export;
 mod links;
 #[cfg(target_os = "macos")]
 mod menu;
@@ -123,10 +124,10 @@ fn start(app: &mut App) -> Result<(), Box<dyn Error>> {
     app.manage(Shell::new(data_dir, keychain, collector));
 
     #[cfg(target_os = "macos")]
-    app.set_menu(menu::create(app)?)?;
+    menu::create(app)?;
     windows::create(app)?;
     tray::create(app)?;
-    events::open_items_from_notifications(&app_handle)?;
+    events::open_notifications_in_the_app(&app_handle)?;
     session::restore(&app_handle)?;
     updates::watch(&app_handle);
 

@@ -5,12 +5,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use futures::future::{BoxFuture, FutureExt};
 use serde_json::{Value, json};
 use skinwatch_engine::EngineError;
-use skinwatch_server::{Answer, Backend, LoginConfig, Server, ServerConfig, ServerEvent};
+use skinwatch_server::{
+    Addressed, Answer, Backend, LoginConfig, Server, ServerConfig, ServerEvent,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
-use wiremock::matchers::path;
+use wiremock::matchers::{body_json, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
@@ -33,6 +35,10 @@ impl Backend for Shared {
     fn listen(&self, _guest: Option<String>) -> Answer<broadcast::Receiver<ServerEvent>> {
         let events = self.1.subscribe();
         async move { Ok(events) }.boxed()
+    }
+
+    fn messages(&self) -> broadcast::Receiver<Addressed> {
+        broadcast::Sender::new(1).subscribe()
     }
 
     fn finish_steam_login(&self, _query: String) -> Answer<()> {
@@ -105,6 +111,7 @@ async fn start(dir: &tempfile::TempDir, port: u16) -> Running {
         login: LoginConfig {
             supabase_url: Url::parse(&supabase.uri()).unwrap(),
             supabase_key: "anon".into(),
+            admin_key: None,
             owner: EMAIL.into(),
         },
     };
@@ -360,9 +367,19 @@ async fn redirects_foreign_pages_and_huge_answers_are_refused() {
 }
 
 #[tokio::test]
-async fn commands_cannot_leave_their_path() {
+async fn commands_cannot_leave_their_path_and_push_stays_in_the_browser() {
     let client = client(SocketAddr::from((Ipv4Addr::LOCALHOST, 1)));
-    for command in ["../login", "a/b", "a?b", "A", "%2e%2e"] {
+    for command in [
+        "../login",
+        "a/b",
+        "a?b",
+        "A",
+        "%2e%2e",
+        "push_key",
+        "push_subscribe",
+        "push_unsubscribe",
+        "push_test",
+    ] {
         assert_eq!(
             client.call(command, json!({})).await.unwrap_err().code,
             "unsupported",
@@ -398,6 +415,57 @@ async fn a_login_reads_the_token_and_never_counts_as_signed_out() {
     let request = server.await.unwrap();
     assert!(request.starts_with("POST /api/login HTTP/1.1"));
     assert!(request.contains(r#""password":"geheim""#));
+}
+
+#[tokio::test]
+async fn a_recovery_sends_the_code_and_signs_in() {
+    let server = MockServer::start().await;
+    let given = json!({
+        "email": EMAIL,
+        "password": "ein neues Passwort",
+        "code": "ABCD-EFGH",
+        "deviceName": "Mac",
+    });
+    let cookie = format!("skinwatch_session={TOKEN}; Path=/; HttpOnly");
+    let entered = ResponseTemplate::new(200)
+        .insert_header("Set-Cookie", &*cookie)
+        .set_body_json(json!({}));
+    Mock::given(path("/api/recover"))
+        .and(body_json(given))
+        .respond_with(entered)
+        .mount(&server)
+        .await;
+    let enter = |code: &'static str| {
+        let server = server.uri();
+        async move { recover(&server, EMAIL, "ein neues Passwort", code, "Mac").await }
+    };
+    assert_eq!(enter("ABCD-EFGH").await.unwrap().token, TOKEN);
+    assert!(enter("falsch").await.is_err());
+}
+
+#[test]
+fn only_the_public_pages_of_the_server_can_be_opened() {
+    for (server, name, url) in [
+        (
+            "https://skins.example.org/",
+            "impressum",
+            "https://skins.example.org/impressum",
+        ),
+        (
+            "skins.example.org",
+            "datenschutz",
+            "https://skins.example.org/datenschutz",
+        ),
+    ] {
+        assert_eq!(page(server, name).unwrap().as_str(), url);
+    }
+    for name in ["", "api/logout", "../impressum", "Impressum"] {
+        let refused = page("https://skins.example.org", name).unwrap_err();
+        assert_eq!(refused.code, "invalid_input", "{name}");
+    }
+    let refused = page("http://skins.example.org", "impressum").unwrap_err();
+    assert_eq!(refused.code, "insecure");
+    assert_eq!(page("", "impressum").is_ok(), HOME.is_some());
 }
 
 #[test]

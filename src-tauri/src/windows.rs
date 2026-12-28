@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use serde_json::Value;
 use tauri::webview::WebviewWindowBuilder;
 use tauri::{App, AppHandle, Manager, Window, WindowEvent};
 
@@ -40,6 +41,13 @@ pub fn show_main(app: &AppHandle) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+    }
+}
+
+pub fn show_unseen(app: &AppHandle, state: &Value) {
+    let unseen = state["unseenAlerts"].as_i64().filter(|count| *count > 0);
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.set_badge_count(unseen);
     }
 }
 

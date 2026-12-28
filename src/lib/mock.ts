@@ -668,6 +668,7 @@ export function createMockBackend(): Backend {
     },
     get_legal: () => legal,
     save_legal: ({ legal: next }) => (legal = next),
+    set_theme: () => null,
     open_page: ({ page }) => {
       window.open(`/${page}`, '_blank', 'noopener')
       return null

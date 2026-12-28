@@ -2,6 +2,8 @@ use serde_json::json;
 use skinwatch_engine::AccountData;
 use tokio_postgres::{Client, Error};
 
+pub const ONE_AT_A_TIME: &str = "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))";
+
 struct Table {
     name: &'static str,
     key: &'static str,
@@ -64,8 +66,13 @@ const TABLES: [Table; 10] = [
     Table {
         name: "settings",
         key: "name",
-        rows: "SELECT key AS name, value FROM jsonb_each(nullif(account -> 'settings', 'null'))",
-        part: "'settings', (SELECT jsonb_object_agg(name, value) FROM settings)",
+        rows: "
+            SELECT key AS name, value FROM jsonb_each(nullif(account -> 'settings', 'null'))
+            UNION ALL
+            SELECT 'profile', account -> 'profile' WHERE account -> 'profile' <> 'null'",
+        part: "
+            'settings', (SELECT jsonb_object_agg(name, value) FROM settings WHERE name <> 'profile'),
+            'profile', (SELECT value FROM settings WHERE name = 'profile')",
     },
     Table {
         name: "market_settings",
@@ -203,6 +210,7 @@ pub async fn read(client: &Client, account: &str) -> Result<String, Error> {
 pub async fn write(client: &mut Client, account: &str, data: &AccountData) -> Result<(), Error> {
     let data = json!(data).to_string();
     let transaction = client.transaction().await?;
+    transaction.execute(ONE_AT_A_TIME, &[&account]).await?;
     for Table {
         name, key, rows, ..
     } in &TABLES

@@ -1,23 +1,26 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures::future::{BoxFuture, FutureExt, join_all};
 use serde_json::Value;
+use skinwatch_core::message::Message;
 use skinwatch_engine::{AccountArchive, Engine, EngineConfig, EngineError, EngineEvent, Secrets};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::sync::{Mutex, broadcast};
 use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::timeout;
 
-use crate::{Answer, Backend, Device, ServerEvent, create_private_dir};
+use crate::login::is_uuid;
+use crate::{Addressed, Answer, Backend, Device, ServerEvent, create_private_dir};
 
 const FOLDER: &str = "accounts";
 const MOST_ACCOUNTS: usize = 100;
 const EVENTS_FOR_OWNER: usize = 256;
 const EVENTS_PER_GUEST: usize = 64;
+const MESSAGES: usize = 1_024;
 const LAST_SAVE: Duration = Duration::from_secs(5);
 
 pub type Archives = Box<dyn Fn(&str) -> Arc<dyn AccountArchive> + Send + Sync>;
@@ -44,21 +47,38 @@ struct Room {
     events: broadcast::Sender<ServerEvent>,
 }
 
+type Guests = HashMap<String, (Room, JoinHandle<()>)>;
+
 pub struct Accounts {
     owner: Room,
-    guests: Mutex<HashMap<String, (Room, JoinHandle<()>)>>,
+    guests: Mutex<Guests>,
+    leaving: std::sync::Mutex<HashSet<String>>,
     folder: PathBuf,
     archives: Option<Archives>,
+    messages: broadcast::Sender<Addressed>,
+}
+
+fn message(event: &EngineEvent) -> Option<Message> {
+    match event {
+        EngineEvent::Alert(alert) => Some(alert.into()),
+        EngineEvent::Notice(notice) => Some(notice.into()),
+        _ => None,
+    }
 }
 
 fn forward(
     mut received: UnboundedReceiver<EngineEvent>,
     kept: usize,
+    guest: Option<String>,
+    messages: broadcast::Sender<Addressed>,
 ) -> broadcast::Sender<ServerEvent> {
     let events = broadcast::Sender::new(kept);
     let forwarded = events.clone();
     tokio::spawn(async move {
         while let Some(event) = received.recv().await {
+            if let Some(message) = message(&event) {
+                let _ = messages.send((guest.clone(), message));
+            }
             if let Some(name) = event.name() {
                 let _ = forwarded.send(ServerEvent {
                     name: name.into(),
@@ -81,15 +101,22 @@ impl Accounts {
         data_dir: &Path,
         archives: Option<Archives>,
     ) -> Self {
+        let messages = broadcast::Sender::new(MESSAGES);
         Self {
             owner: Room {
                 engine: owner,
-                events: forward(events, EVENTS_FOR_OWNER),
+                events: forward(events, EVENTS_FOR_OWNER, None, messages.clone()),
             },
             guests: Mutex::default(),
+            leaving: std::sync::Mutex::default(),
             folder: data_dir.join(FOLDER),
             archives,
+            messages,
         }
+    }
+
+    fn leaving(&self) -> MutexGuard<'_, HashSet<String>> {
+        self.leaving.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn is_full(&self) -> bool {
@@ -101,16 +128,27 @@ impl Accounts {
             return Ok(self.owner.clone());
         };
         let mut guests = self.guests.lock().await;
-        if let Some((room, _)) = guests.get(id).filter(|(_, running)| !running.is_finished()) {
-            return Ok(room.clone());
+        if self.leaving().contains(id) {
+            return Err(EngineError::new(
+                "busy",
+                "Dieses Konto wird gerade gelöscht.",
+            ));
         }
-        let folder = self.folder.join(id);
-        if !folder.exists() && self.is_full() {
+        let is_new = !guests.contains_key(id) && !self.folder.join(id).exists();
+        if is_new && self.is_full() {
             return Err(EngineError::new(
                 "registration_closed",
                 "Gerade sind keine neuen Konten möglich.",
             ));
         }
+        self.open(&mut guests, id).await
+    }
+
+    async fn open(&self, guests: &mut Guests, id: &str) -> Result<Room, EngineError> {
+        if let Some((room, _)) = guests.get(id).filter(|(_, running)| !running.is_finished()) {
+            return Ok(room.clone());
+        }
+        let folder = self.folder.join(id);
         let archive = self.archives.as_ref().map(|open| open(id));
         let main = Arc::clone(&self.owner.engine);
         let (sender, received) = unbounded_channel();
@@ -122,7 +160,12 @@ impl Accounts {
         let engine = engine.await.map_err(|_| unavailable())??;
         let room = Room {
             engine: Arc::clone(&engine),
-            events: forward(received, EVENTS_PER_GUEST),
+            events: forward(
+                received,
+                EVENTS_PER_GUEST,
+                Some(id.into()),
+                self.messages.clone(),
+            ),
         };
         let running = tokio::spawn(async move { engine.run().await });
         guests.insert(id.into(), (room.clone(), running));
@@ -135,6 +178,30 @@ impl Accounts {
                 eprintln!("Konto {id} ist nicht geöffnet: {}", error.message);
             }
         }
+    }
+
+    async fn shut(&self, guest: &str) {
+        let mut guests = self.guests.lock().await;
+        if let Some((room, running)) = guests.remove(guest) {
+            room.engine.shutdown();
+            let _ = running.await;
+        }
+    }
+
+    async fn empty(&self, guest: &str) -> Result<(), EngineError> {
+        let engine = {
+            let mut guests = self.guests.lock().await;
+            self.leaving().insert(guest.into());
+            self.open(&mut guests, guest).await?.engine
+        };
+        let erased = engine.erase_account().await;
+        self.shut(guest).await;
+        erased?;
+        let folder = self.folder.join(guest);
+        let removed = spawn_blocking(move || fs::remove_dir_all(folder)).await;
+        removed
+            .map_err(|_| unavailable())?
+            .map_err(|error| EngineError::new("storage", error.to_string()))
     }
 
     pub async fn stop(&self) {
@@ -163,6 +230,10 @@ impl Backend for Arc<Accounts> {
     fn listen(&self, guest: Option<String>) -> Answer<broadcast::Receiver<ServerEvent>> {
         let accounts = Arc::clone(self);
         async move { Ok(accounts.room(guest.as_deref()).await?.events.subscribe()) }.boxed()
+    }
+
+    fn messages(&self) -> broadcast::Receiver<Addressed> {
+        self.messages.subscribe()
     }
 
     fn dispatch(&self, guest: Option<String>, command: String, args: Value) -> Answer<Value> {
@@ -197,12 +268,30 @@ impl Backend for Arc<Accounts> {
             if let Some(engine) = engine {
                 let _ = timeout(LAST_SAVE, engine.save_account()).await;
             }
-            let mut guests = accounts.guests.lock().await;
-            if let Some((room, running)) = guests.remove(&guest) {
-                room.engine.shutdown();
-                let _ = running.await;
-            }
+            accounts.shut(&guest).await;
         }
         .boxed()
+    }
+
+    fn erase(&self, guest: String) -> Answer<()> {
+        let accounts = Arc::clone(self);
+        async move {
+            if !is_uuid(&guest) {
+                return Err(unavailable());
+            }
+            accounts.empty(&guest).await.map_err(|error| {
+                eprintln!("Konto löschen: {}", error.message);
+                accounts.reopen(&guest);
+                EngineError::new(
+                    "storage",
+                    "Dein Konto ließ sich gerade nicht löschen. Versuch es gleich noch einmal.",
+                )
+            })
+        }
+        .boxed()
+    }
+
+    fn reopen(&self, guest: &str) {
+        self.leaving().remove(guest);
     }
 }

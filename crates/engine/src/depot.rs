@@ -4,6 +4,7 @@ use std::time::Duration;
 use chrono::{DateTime, Datelike, Days, NaiveDate, TimeDelta};
 use serde::{Deserialize, Serialize};
 use skinwatch_core::euro;
+use skinwatch_core::message::Message;
 use skinwatch_core::types::{
     Bargain, Cents, Depot, GonePurchase, NewPurchase, Notice, NoticeKind, Purchase, Side, UnixMs,
 };
@@ -318,9 +319,11 @@ impl Engine {
             fresh
         };
         self.publish().await;
-        if self.state().settings.notifications {
-            for notice in fresh {
-                self.emit(EngineEvent::Notice(self.notice(notice)));
+        let settings = self.state().settings.clone();
+        for notice in fresh {
+            let notice = self.notice(notice);
+            if settings.wants(Message::from(&notice).kind) {
+                self.emit(EngineEvent::Notice(notice));
             }
         }
         Ok(())

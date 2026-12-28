@@ -9,6 +9,7 @@ mod insight;
 mod loadouts;
 mod login;
 mod prices;
+mod profile;
 mod skins;
 mod soak;
 mod storage;

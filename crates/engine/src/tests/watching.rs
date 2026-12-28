@@ -1,5 +1,5 @@
 use serde_json::json;
-use skinwatch_core::types::{AlertEvent, Settings};
+use skinwatch_core::types::{AlertEvent, AlertKind, Settings};
 
 use super::*;
 
@@ -136,6 +136,30 @@ async fn switched_off_notifications_only_store_the_alert() {
     app.engine.remove_entry(entry.id).await.unwrap();
     assert!(app.engine.list_alerts().await.unwrap().is_empty());
     assert_eq!(app.engine.get_state().await.unwrap().unseen_alerts, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_muted_goal_only_shows_up_in_the_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let market = Arc::new(fake("good", &[(REDLINE, 2_000)]));
+    let mut app = running(dir.path(), &[&market]);
+    app.settle().await;
+    for (muted, told) in [
+        (vec![AlertKind::Goal], 0),
+        (vec![AlertKind::Bargain, AlertKind::LocksOpen], 1),
+    ] {
+        let settings = Settings {
+            muted,
+            ..Settings::default()
+        };
+        app.engine.update_settings(settings).await.unwrap();
+        let entry = app.add(Side::Buy, REDLINE, Some(2_500)).await;
+        next_price(&app, &market, 2_000).await;
+        assert_eq!(alerts(&mut app).len(), told);
+        assert_eq!(app.engine.list_alerts().await.unwrap().len(), 1);
+        assert_eq!(app.engine.get_state().await.unwrap().unseen_alerts, 1);
+        app.engine.remove_entry(entry.id).await.unwrap();
+    }
 }
 
 #[tokio::test(start_paused = true)]

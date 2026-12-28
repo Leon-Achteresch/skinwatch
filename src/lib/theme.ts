@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react'
+import { call } from './api'
+import { host } from './platform'
 
 export const THEMES = ['dark', 'light', 'system'] as const
 export type Theme = (typeof THEMES)[number]
@@ -18,13 +20,19 @@ function apply() {
   for (const listener of listeners) listener()
 }
 
+function tellDevice() {
+  if (host === 'tauri') void call('set_theme', { theme: read() }).catch(() => undefined)
+}
+
 export function setTheme(theme: Theme) {
   localStorage.setItem(KEY, theme)
   apply()
+  tellDevice()
 }
 
 export function followTheme() {
   apply()
+  tellDevice()
   prefersLight.addEventListener('change', apply)
   window.addEventListener('storage', apply)
 }

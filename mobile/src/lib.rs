@@ -1,11 +1,15 @@
 #![cfg(target_vendor = "apple")]
 
+#[cfg(target_os = "ios")]
+mod appearance;
 mod commands;
 #[cfg(target_os = "ios")]
 mod keyboard;
 mod keychain;
 mod links;
 mod session;
+#[cfg(target_os = "ios")]
+mod share;
 
 use tauri::webview::{PageLoadEvent, WebviewWindowBuilder};
 use tauri::{App, Manager};
@@ -66,7 +70,10 @@ fn start(app: &App) -> tauri::Result<()> {
             })
             .build()?;
         #[cfg(target_os = "ios")]
-        keyboard::keep_page_above(&_window)?;
+        {
+            appearance::show(&_window, "dark")?;
+            keyboard::keep_page_above(&_window)?;
+        }
     }
     let handle = app.handle().clone();
     app.deep_link().on_open_url(move |event| {

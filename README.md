@@ -6,11 +6,14 @@ Vergleicht CS2-Skin-Preise auf vielen Marktplätzen nach allen Gebühren und rec
 
 | Ansicht | Was sie zeigt |
 |---|---|
+| Start | was dein Depot heute macht, was sich lohnt und was du als Nächstes einrichten kannst |
 | Tauschplan | was du wo verkaufst und kaufst, was übrig bleibt und ob ein direkter Tausch billiger ist |
 | Loadout, Anprobe | Ausrüstung für beide Seiten planen und in 3D ansehen |
 | Inventar | was dein Depot wert ist, was sich bewegt hat, was du bezahlt hast und dein Gewinn |
 | Alarme | Wunschpreise, Schnäppchen und wann Handelssperren enden |
 | Marktplätze | welche Seiten gerade Preise liefern und welche Gebühren gelten |
+| Profil | Name, Bild, Lieblingsskin, Zahlen und Abzeichen |
+| Einstellungen | Konto, Geräte, Sicherheit, Mitteilungen, hell oder dunkel, Datenexport |
 
 ## Aufbau
 
@@ -34,6 +37,16 @@ Die fertige App für Macs mit Apple-Chip ab macOS 14 liegt unter [Releases](http
 
 Die App sucht beim Start und alle 6 Stunden bei GitHub nach einer neuen Version, lädt sie und prüft ihre Signatur. Danach zeigt sie „Neu starten“. Selbst gebaute Apps aktualisieren sich nicht. Die App aus den Releases meldet sich an `skinwatch.leon-achteresch.de` an. Für einen eigenen Server baust du sie selbst, siehe unten.
 
+## Im Browser als App
+
+Am Handy oder an anderen Rechnern reicht der Browser. Öffne die Adresse deines Servers und leg Skinwatch als App ab:
+
+- **iPhone und iPad:** in Safari auf Teilen, dann „Zum Home-Bildschirm“
+- **Android:** in Chrome im Menü „App installieren“
+- **Rechner:** in Chrome oder Edge das Symbol zum Installieren in der Adresszeile
+
+Danach schaltest du unter Einstellungen, Mitteilungen „Hier Bescheid geben“ ein, auf jedem Gerät einzeln. Sie kommen auch, wenn Skinwatch zu ist. Auf dem iPhone geht das nur in der abgelegten App, nicht in Safari selbst. Die Adresse muss mit https beginnen.
+
 ## Auf dem Mac starten
 
 Die App braucht einen Server. Setz seine Adresse vor jeden Baubefehl, sonst fragt die App beim Anmelden danach.
@@ -45,7 +58,7 @@ Die App braucht einen Server. Setz seine Adresse vor jeden Baubefehl, sonst frag
 
 Die App liegt danach in `target/release/bundle/macos/Skinwatch.app`. Beim ersten Start meldest du dich an. Listen, Alarme, Loadouts und Inventar, die schon auf diesem Mac liegen, kommen dabei in das Konto des Betreibers. Gelöscht wird nichts.
 
-Solange die Mac-App läuft und der Betreiber angemeldet ist, holt sie selbst Preise und liefert sie an den Server. So kommen auch Seiten herein, die den Server abweisen. Pausieren kannst du das unter Einstellungen, Dienst.
+Solange die Mac-App läuft und der Betreiber angemeldet ist, holt sie selbst Preise und liefert sie an den Server. So kommen auch Seiten herein, die den Server abweisen. Pausieren kannst du das unter Einstellungen, App.
 
 ## Server einrichten
 
@@ -67,8 +80,18 @@ Jeden Tag prüft der Server die Datenbank und legt eine Kopie an (1 = Montag bis
 
 - Eine zurückgeholte Kopie ersetzt beim nächsten Start auch den Stand in Postgres.
 - Ohne `DATABASE_URL` gilt: Sind deine Listen plötzlich leer, war die Datenbank beschädigt und der Server hat neu begonnen. Die letzte gute Kopie heißt dann `vor-schaden`: `docker compose run --rm backup restore vor-schaden`, davor den Server stoppen, danach starten. Mit Postgres kommen die Listen von selbst zurück.
-- Die Kopien liegen auf derselben Festplatte und enthalten weder API-Schlüssel noch Geräte.
+- Die Kopien liegen auf derselben Festplatte und enthalten nur die Datenbank, nicht die Dateien aus der nächsten Tabelle.
 - In den Kopien stehen nur die Listen des Betreibers. Die Listen aller anderen Konten sichert Postgres, ohne `DATABASE_URL` gibt es davon keine Kopie.
+
+Neben der Datenbank liegen im Volume `data` diese Dateien. Nur der Server kann sie lesen:
+
+| Datei | Inhalt | Wenn sie fehlt |
+|---|---|---|
+| `devices.json` | angemeldete Geräte und wohin ihre Mitteilungen gehen | alle melden sich neu an |
+| `push.key` | Schlüssel für Mitteilungen im Browser, entsteht beim ersten Start | alle schalten Mitteilungen neu ein |
+| `recovery.json` | Wiederherstellungscodes, nur als Prüfsumme | alle erstellen einen neuen Code |
+| `legal.json` | Impressum und Hoster | du trägst beides neu ein |
+| `keys.json` | API-Schlüssel der Marktplätze | du trägst sie neu ein |
 
 ## Supabase vorbereiten
 
@@ -80,8 +103,12 @@ Supabase prüft die Anmeldung und speichert die Konten und die Preise.
 | `SKINWATCH_SUPABASE_KEY` | der anon-Schlüssel |
 | `SKINWATCH_OWNER` | E-Mail des Betreibers, dieses Konto verwaltet den Server |
 | `DATABASE_URL` | `postgres://skinwatch:PASSWORT@supabase-db:5432/postgres` |
+| `SKINWATCH_SUPABASE_ADMIN_KEY` | der service_role-Schlüssel |
 
-Fehlt eine der ersten drei, startet der Server nicht und sagt warum. `DATABASE_URL` ist freiwillig: Ohne sie liegt alles nur in der SQLite-Datei des Servers.
+Fehlt eine der ersten drei, startet der Server nicht und sagt warum. Die beiden anderen sind freiwillig:
+
+- Ohne `DATABASE_URL` liegt alles nur in der SQLite-Datei des Servers.
+- Ohne `SKINWATCH_SUPABASE_ADMIN_KEY` können Nutzer in der App nur ihr Passwort ändern. Mit ihm auch die E-Mail ändern, ein vergessenes Passwort zurücksetzen und ihr Konto löschen. Der Schlüssel darf in Supabase alles. Er gehört nur auf den Server, nie in die App und nie ins Repo.
 
 1. In Supabase Studio dein Konto mit E-Mail und Passwort anlegen. Mach das vor Schritt 2: E-Mails werden nicht bestätigt, sonst könnte sich ein Fremder mit deiner Adresse zuerst registrieren.
 2. Festlegen, wer hineindarf. `GOTRUE_MAILER_AUTOCONFIRM=true` muss in beiden Fällen gesetzt sein.
@@ -113,13 +140,31 @@ Fehlt eine der ersten drei, startet der Server nicht und sagt warum. `DATABASE_U
 
 - Ein Konto sieht nie die Daten eines anderen. Fragt der Server eine Seite einzeln pro Skin, sieht ein Konto dort nur Preise ab dem Moment, in dem es sich den Skin gemerkt hat. Sonst würde es verraten, was andere beobachten.
 - Grenzen: 100 Konten und 3 neue Konten pro Tag und Internetanschluss. Alle außer dem Betreiber haben höchstens 300 Einträge, 2.000 Einkäufe, 20 Geräte und ein Inventar bis 1,5 MB, das reicht für 1.000 Waffen mit Stickern.
-- Ein vergessenes Passwort setzt du in Supabase Studio neu, denn der Server verschickt keine E-Mails.
-- Ein Konto löschst du von Hand:
+- **Passwort vergessen:** Der Server verschickt keine E-Mails. Darum erstellt sich jeder vorher unter Einstellungen, Sicherheit einen Wiederherstellungscode. Mit E-Mail und Code setzt er beim Anmelden ein neues Passwort. Dabei werden alle Geräte abgemeldet, und der Code gilt nicht mehr. Ohne Code setzt du das Passwort in Supabase Studio neu.
+- **Daten mitnehmen:** „Daten exportieren“ unter Einstellungen, Daten lädt alles aus dem eigenen Konto als JSON-Datei.
+- **Konto löschen:** „Konto löschen“ unter Einstellungen, Daten entfernt das Konto in Supabase und alle Daten auf dem Server und in Postgres. In den Sicherungen von Postgres bleiben sie, bis du diese löschst. Das Konto des Betreibers lässt sich in der App weder löschen noch auf eine andere E-Mail umstellen, sie steht in `SKINWATCH_OWNER`.
+- Ohne `SKINWATCH_SUPABASE_ADMIN_KEY` löschst du ein Konto von Hand:
   1. den Nutzer in Supabase Studio löschen, seine ID vorher merken
   2. den Server stoppen
   3. im Volume `data` den Ordner `accounts/ID` löschen und seine Geräte aus `devices.json` nehmen
   4. in Postgres im Schema `skinwatch` alle Zeilen löschen, bei denen `account` diese ID ist
   5. den Server starten
+
+## Impressum und Datenschutz
+
+Können andere deinen Server nutzen, brauchst du in Deutschland meist ein Impressum. Trag unter Einstellungen, Betreiber deinen Namen, deine Anschrift und deinen Hoster ein. Beides erscheint ohne Anmeldung unter `/impressum` und `/datenschutz`. Der Text ist eine Vorlage aus dem Verhalten von Skinwatch, keine Rechtsberatung.
+
+## Mitteilungen
+
+| Gerät | Weg |
+|---|---|
+| Mac- und Windows-App | die App meldet sich selbst, solange sie läuft |
+| Browser und abgelegte App | über den Push-Dienst des Browsers: Google, Mozilla, Apple oder Microsoft |
+| iPhone-App aus `mobile/` | noch keine, nimm dafür die abgelegte App aus Safari |
+
+- Der Server verschlüsselt jede Mitteilung für das eine Gerät. Der Push-Dienst sieht nur, dass eine kommt, nicht was darin steht.
+- Er schickt nur an diese vier Dienste. Braucht dein Server eine Freigabe für ausgehende Verbindungen: `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`, `*.notify.windows.com`, jeweils Port 443.
+- Kommt eine Mitteilung nicht an, versucht der Server es nicht noch einmal. Der Alarm steht trotzdem in der App.
 
 ## 3D-Ansicht
 

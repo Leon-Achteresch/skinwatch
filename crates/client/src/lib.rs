@@ -20,6 +20,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::{Instant, sleep, timeout};
 
 const USER_AGENT: &str = concat!("Skinwatch/", env!("CARGO_PKG_VERSION"));
+const HOME: Option<&str> = option_env!("VITE_SKINWATCH_SERVER");
 const COOKIE_NAME: &str = "skinwatch_session";
 const STEAM_HOST: &str = "steamcommunity.com";
 const MAX_ANSWER_BYTES: usize = 32 * 1024 * 1024;
@@ -91,7 +92,8 @@ pub async fn login(
     password: &str,
     device_name: &str,
 ) -> Result<Connection, ClientError> {
-    enter("/api/login", server, email, password, device_name).await
+    let given = json!({ "email": email, "password": password, "deviceName": device_name });
+    enter("/api/login", server, given).await
 }
 
 pub async fn register(
@@ -100,19 +102,43 @@ pub async fn register(
     password: &str,
     device_name: &str,
 ) -> Result<Connection, ClientError> {
-    enter("/api/register", server, email, password, device_name).await
+    let given = json!({ "email": email, "password": password, "deviceName": device_name });
+    enter("/api/register", server, given).await
 }
 
-async fn enter(
-    path: &str,
+pub async fn recover(
     server: &str,
     email: &str,
     password: &str,
+    code: &str,
     device_name: &str,
 ) -> Result<Connection, ClientError> {
+    let given = json!({
+        "email": email,
+        "password": password,
+        "code": code,
+        "deviceName": device_name,
+    });
+    enter("/api/recover", server, given).await
+}
+
+pub fn page(server: &str, name: &str) -> Result<Url, ClientError> {
+    if !matches!(name, "impressum" | "datenschutz") {
+        return Err(ClientError::new(
+            "invalid_input",
+            "Diese Seite gibt es nicht.",
+        ));
+    }
+    let server = match server {
+        "" => HOME.unwrap_or_default(),
+        _ => server,
+    };
+    Ok(address(&link::parse_server(server)?, &format!("/{name}")))
+}
+
+async fn enter(path: &str, server: &str, given: Value) -> Result<Connection, ClientError> {
     let server = link::parse_server(server)?;
-    let body = json!({ "email": email, "password": password, "deviceName": device_name });
-    let response = send(post(&http()?, &server, path).json(&body)).await?;
+    let response = send(post(&http()?, &server, path).json(&given)).await?;
     let token = session_token(response.headers());
     answer(response).await.map_err(|error| match &*error.code {
         "unpaired" => ClientError::unexpected(),
@@ -224,6 +250,9 @@ impl Client {
             .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
         {
             return Err(ClientError::new("unsupported", "Das gibt es hier nicht."));
+        }
+        if command.starts_with("push_") {
+            return Err(ClientError::new("unsupported", "Das geht nur im Browser."));
         }
         let args = if args.is_null() { json!({}) } else { args };
         self.ask(command, |request| request.json(&args)).await

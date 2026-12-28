@@ -1,14 +1,5 @@
 use skinwatch_core::euro;
-use skinwatch_core::types::{AlertEvent, Cents};
-
-pub fn alert(alert: &AlertEvent) -> String {
-    format!(
-        "{}\n{} bei {}",
-        alert.item.name,
-        euro(alert.total_cents),
-        alert.market_name
-    )
-}
+use skinwatch_core::types::Cents;
 
 pub fn tooltip(net_cents: Option<Cents>) -> String {
     match net_cents {
@@ -22,27 +13,6 @@ pub fn tooltip(net_cents: Option<Cents>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn notification_names_item_amount_and_market() {
-        let event: AlertEvent = serde_json::from_value(serde_json::json!({
-            "id": 1,
-            "entryId": 1,
-            "side": "buy",
-            "item": { "name": "AK-47 | Redline (Field-Tested)", "imageUrl": null, "rarityColor": null },
-            "marketName": "Skinport",
-            "totalCents": 123_450,
-            "targetCents": 125_000,
-            "url": "https://skinport.com/",
-            "at": 0,
-            "seen": false,
-        }))
-        .unwrap();
-        assert_eq!(
-            alert(&event),
-            "AK-47 | Redline (Field-Tested)\n1.234,50\u{a0}€ bei Skinport"
-        );
-    }
 
     #[test]
     fn tooltip_tells_the_net_result() {

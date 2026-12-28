@@ -25,11 +25,13 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::login::{TRIES_FOR_ALL, TRIES_PER_ADDRESS};
 use crate::routes::{CONTENT_POLICY, RETURN_POLICY, RETURN_STYLE};
 use crate::{
-    Answer, Asset, Backend, LoginConfig, MAX_CONNECTIONS, MAX_STREAMS, Server, ServerConfig,
-    ServerError, ServerEvent,
+    Addressed, Answer, Asset, Backend, LoginConfig, MAX_CONNECTIONS, MAX_STREAMS, Server,
+    ServerConfig, ServerError, ServerEvent,
 };
 
 mod accounts;
+mod push;
+mod self_service;
 mod viewer;
 
 type Log<T> = Arc<Mutex<Vec<T>>>;
@@ -42,6 +44,7 @@ struct Fake {
     closed: Log<String>,
     events: broadcast::Sender<ServerEvent>,
     events_of_guests: broadcast::Sender<ServerEvent>,
+    messages: broadcast::Sender<Addressed>,
     is_full: Arc<AtomicBool>,
     released: Arc<Semaphore>,
 }
@@ -55,6 +58,7 @@ impl Default for Fake {
             closed: Log::default(),
             events: broadcast::Sender::new(4),
             events_of_guests: broadcast::Sender::new(4),
+            messages: broadcast::Sender::new(4),
             is_full: Arc::default(),
             released: Arc::new(Semaphore::new(0)),
         }
@@ -73,6 +77,10 @@ impl Backend for Fake {
         };
         let events = events.subscribe();
         async move { Ok(events) }.boxed()
+    }
+
+    fn messages(&self) -> broadcast::Receiver<Addressed> {
+        self.messages.subscribe()
     }
 
     fn dispatch(&self, guest: Option<String>, command: String, args: Value) -> Answer<Value> {
@@ -152,6 +160,15 @@ async fn start_with(
     public_url: Option<&str>,
     supabase: &str,
 ) -> Setup {
+    start_as(ip, data_dir, public_url, accounts(supabase)).await
+}
+
+async fn start_as(
+    ip: IpAddr,
+    data_dir: &Path,
+    public_url: Option<&str>,
+    login: LoginConfig,
+) -> Setup {
     let backend = Fake::default();
     let asked_assets = Log::default();
     let asked = Arc::clone(&asked_assets);
@@ -163,8 +180,10 @@ async fn start_with(
             asked.lock().unwrap().push(path.to_owned());
             let mime = match path {
                 "index.html" => "text/html",
-                "assets/index-abc.js" => "text/javascript",
-                "icon-192.png" => "image/png",
+                "assets/index-abc.js" | "sw.js" | "theme.js" => "text/javascript",
+                "icon-192.png" | "icon-maskable-512.png" => "image/png",
+                "landing/start.webp" => "image/webp",
+                "robots.txt" => "text/plain; charset=utf-8",
                 _ => return None,
             };
             Some(Asset {
@@ -173,7 +192,7 @@ async fn start_with(
             })
         }),
         viewer_dir: Some(data_dir.join("3d")),
-        login: accounts(supabase),
+        login,
     };
     let server = Server::start(config, backend.clone()).await.unwrap();
     let base = format!("http://{}", server.address());
@@ -571,8 +590,25 @@ async fn static_files_have_fitting_cache_and_security_headers() {
             "assets/index-abc.js",
         ),
         ("/icon-192.png", "image/png", "no-cache", "icon-192.png"),
+        ("/impressum", "text/html", "no-cache", "index.html"),
+        ("/datenschutz", "text/html", "no-cache", "index.html"),
+        ("/sw.js", "text/javascript", "no-cache", "sw.js"),
+        ("/theme.js", "text/javascript", "no-cache", "theme.js"),
+        (
+            "/robots.txt",
+            "text/plain; charset=utf-8",
+            "no-cache",
+            "robots.txt",
+        ),
+        (
+            "/landing/start.webp",
+            "image/webp",
+            "public, max-age=86400",
+            "landing/start.webp",
+        ),
     ] {
         let response = setup.get(path).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["content-type"], mime);
         assert_eq!(response.headers()["cache-control"], cache);
         assert_eq!(
@@ -602,6 +638,25 @@ async fn static_files_have_fitting_cache_and_security_headers() {
         (&json!("Skinwatch"), &json!("standalone"))
     );
     assert_eq!(manifest["icons"][1]["src"], "/icon-512.png");
+    assert_eq!(manifest["icons"][2]["purpose"], "maskable");
+    assert_eq!(
+        (&manifest["id"], &manifest["scope"]),
+        (&json!("/"), &json!("/"))
+    );
+    let shortcuts = manifest["shortcuts"].as_array().unwrap().iter();
+    let shortcuts: Vec<_> = shortcuts
+        .map(|shortcut| (shortcut["name"].as_str(), shortcut["url"].as_str()))
+        .collect();
+    assert_eq!(
+        shortcuts,
+        [
+            (Some("Tauschplan"), Some("/#plan")),
+            (Some("Inventar"), Some("/#inventory")),
+            (Some("Alarme"), Some("/#alerts")),
+        ]
+    );
+    let policy = CONTENT_POLICY.split(';').map(str::trim);
+    assert!(policy.into_iter().any(|rule| rule == "worker-src 'self'"));
 }
 
 #[test]
@@ -820,7 +875,10 @@ async fn the_account_lists_its_devices_and_can_sign_them_out() {
     let current: Vec<_> = devices.iter().map(|device| &device["current"]).collect();
     assert_eq!(current, [false, true]);
     let fields: Vec<_> = devices[0].as_object().unwrap().keys().collect();
-    assert_eq!(fields, ["createdAt", "current", "id", "lastSeenAt", "name"]);
+    assert_eq!(
+        fields,
+        ["createdAt", "current", "id", "lastSeenAt", "name", "push"]
+    );
 
     let args = json!({ "id": devices[0]["id"] });
     let left = setup.call(&second, "remove_device", args).await;
@@ -1093,6 +1151,7 @@ async fn a_refused_request_keeps_the_connection_or_announces_its_end() {
 
 const OWNER: &str = "Ich@Example.org";
 const PASSWORD: &str = "sehr-geheim";
+const ADMIN_KEY: &str = "admin-geheim";
 const OWNER_ID: &str = "00000000-0000-4000-8000-000000000001";
 const GUEST_ID: &str = "00000000-0000-4000-8000-000000000002";
 
@@ -1129,6 +1188,7 @@ fn accounts(supabase: &str) -> LoginConfig {
     LoginConfig {
         supabase_url: Url::parse(supabase).unwrap(),
         supabase_key: "anon".into(),
+        admin_key: Some(ADMIN_KEY.into()),
         owner: OWNER.into(),
     }
 }

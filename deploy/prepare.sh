@@ -18,6 +18,8 @@ prepare() {
     grep -qs "^$name=." /opt/skinwatch/.env || missing+=" $name"
   done
   [[ -z $missing ]] || fail "Trag auf dem Server in /opt/skinwatch/.env noch ein:$missing. Was hineingehört, steht im README unter „Supabase vorbereiten“."
+  grep -qs "^SKINWATCH_SUPABASE_ADMIN_KEY=." /opt/skinwatch/.env ||
+    echo "Hinweis: Ohne SKINWATCH_SUPABASE_ADMIN_KEY kann niemand sein Passwort selbst zurücksetzen oder sein Konto selbst löschen." >&2
   local host=${1:-}
   if [[ -z $host && -f /opt/skinwatch/.env ]]; then
     host=$(sed -n 's/^SKINWATCH_HOST=//p' /opt/skinwatch/.env)

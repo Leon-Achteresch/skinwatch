@@ -9,7 +9,7 @@ const LAMINATE: &str = "AK-47 | Red Laminate (Field-Tested)";
 const KARAMBIT: &str = "★ Karambit";
 const DOPPLER: &str = "★ Karambit | Doppler Phase 2 (Factory New)";
 
-fn write_catalog(dir: &Path) {
+pub fn write_catalog(dir: &Path) {
     let mut items = [
         (REDLINE, "Gewehr"),
         (WORN, "Gewehr"),

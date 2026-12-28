@@ -1,8 +1,12 @@
 mod accounts;
 mod devices;
 mod files;
+mod legal;
 mod login;
+mod push;
+mod recovery;
 mod routes;
+mod self_service;
 #[cfg(test)]
 mod tests;
 mod viewer;
@@ -25,13 +29,18 @@ use futures::future::BoxFuture;
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
+use legal::LegalTexts;
 use login::Login;
 pub use login::LoginConfig;
+use push::Push;
+use recovery::Recovery;
+use routes::Failure;
 use serde_json::Value;
+use skinwatch_core::message::Message;
 use skinwatch_core::now_ms;
 use skinwatch_engine::EngineError;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, oneshot, watch};
+use tokio::sync::{OwnedMutexGuard, OwnedSemaphorePermit, Semaphore, broadcast, oneshot, watch};
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use url::Url;
 
@@ -44,14 +53,21 @@ const HEADER_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 
 const STOP_GRACE: Duration = Duration::from_secs(3);
 
 pub type Answer<T> = BoxFuture<'static, Result<T, EngineError>>;
+pub type Addressed = (Option<String>, Message);
 
 pub trait Backend: Send + Sync + 'static {
     fn has_room(&self) -> bool;
     fn listen(&self, guest: Option<String>) -> Answer<broadcast::Receiver<ServerEvent>>;
+    fn messages(&self) -> broadcast::Receiver<Addressed>;
     fn dispatch(&self, guest: Option<String>, command: String, args: Value) -> Answer<Value>;
     fn contribute(&self, from: String, packed: Vec<u8>) -> Answer<bool>;
     fn finish_steam_login(&self, query: String) -> Answer<()>;
     fn close(&self, guest: String) -> BoxFuture<'static, ()>;
+    fn erase(&self, _guest: String) -> Answer<()> {
+        let refused = EngineError::new("unsupported", "Konten löschen geht hier nicht.");
+        Box::pin(async { Err(refused) })
+    }
+    fn reopen(&self, _guest: &str) {}
 }
 
 pub struct Asset {
@@ -138,7 +154,11 @@ struct Shared {
     viewer_dir: Option<PathBuf>,
     backend: Box<dyn Backend>,
     devices: Mutex<Devices>,
+    push: Push,
     login: Login,
+    recovery: Mutex<Recovery>,
+    legal: Mutex<LegalTexts>,
+    changes: Mutex<HashMap<Option<String>, Arc<tokio::sync::Mutex<()>>>>,
     streams: Mutex<Vec<Stream>>,
     turns: Mutex<HashMap<String, Turns>>,
     uploads: Arc<Semaphore>,
@@ -149,6 +169,41 @@ struct Shared {
 impl Shared {
     fn devices(&self) -> MutexGuard<'_, Devices> {
         self.devices.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn device(&self, id: &str) -> Result<Device, Failure> {
+        let known = self.devices().get(id).cloned();
+        known.ok_or_else(Failure::signed_out)
+    }
+
+    fn recovery(&self) -> MutexGuard<'_, Recovery> {
+        self.recovery.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn legal(&self) -> MutexGuard<'_, LegalTexts> {
+        self.legal.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    async fn change(&self, guest: Option<&str>) -> OwnedMutexGuard<()> {
+        let own = {
+            let changes = self.changes.lock();
+            let mut changes = changes.unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(changes.entry(guest.map(str::to_owned)).or_default())
+        };
+        own.lock_owned().await
+    }
+
+    fn sign_out(&self, guest: Option<&str>, except: Option<&str>) -> io::Result<()> {
+        let signed_out = self.devices().sign_out(guest, except);
+        self.stopping.send_modify(|_| {});
+        signed_out
+    }
+
+    fn email(&self, device: &Device) -> String {
+        let known = device.account.as_ref();
+        known
+            .map_or(self.login.owner(), |account| &account.email)
+            .into()
     }
 
     fn revoke(&self, by: &Device, id: &str) -> io::Result<()> {
@@ -240,7 +295,13 @@ impl Server {
         {
             return Err(ServerError::PublicUrl);
         }
-        let devices = Devices::open(&config.data_dir, now_ms())?;
+        let mut devices = Devices::open(&config.data_dir, now_ms())?;
+        let (push, is_new) = Push::open(&config.data_dir)?;
+        if is_new {
+            devices.forget_targets(|_| true)?;
+        }
+        let recovery = Recovery::open(&config.data_dir)?;
+        let legal = LegalTexts::open(&config.data_dir)?;
         let unavailable = |error| ServerError::Bind(config.bind, error);
         let listener = TcpListener::bind(config.bind).await.map_err(unavailable)?;
         let shared = Arc::new(Shared {
@@ -250,13 +311,19 @@ impl Server {
             viewer_dir: config.viewer_dir,
             backend: Box::new(backend),
             devices: Mutex::new(devices),
+            push,
             login: Login::new(config.login),
+            recovery: Mutex::new(recovery),
+            legal: Mutex::new(legal),
+            changes: Mutex::default(),
             streams: Mutex::default(),
             turns: Mutex::default(),
             uploads: Arc::new(Semaphore::new(LARGE_UPLOADS_OF_GUESTS)),
             unpacking: Arc::new(Semaphore::new(1)),
             stopping: watch::Sender::new(false),
         });
+        let messages = shared.backend.messages();
+        tokio::spawn(push::deliver(Arc::clone(&shared), messages));
         let task = tokio::spawn(accept(
             listener,
             routes::router(Arc::clone(&shared)),

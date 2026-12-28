@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -14,6 +15,7 @@ use tokio::time::{sleep, timeout};
 use crate::contribute::is_name;
 use crate::db::{self, Db, json};
 use crate::depot::{StoredNotice, StoredPurchase};
+use crate::profile::{self, StoredProfile};
 use crate::state::{Entry, StoredInventory};
 use crate::{Engine, EngineError, EngineEvent, commands, loadouts, refresh};
 
@@ -47,6 +49,7 @@ pub struct AccountData {
     pub purchases: Vec<StoredPurchase>,
     pub depot_days: Vec<DepotDay>,
     pub notices: Vec<StoredNotice>,
+    pub profile: Option<StoredProfile>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +102,7 @@ fn read(connection: &Connection) -> rusqlite::Result<AccountData> {
         purchases: db::purchases(connection)?,
         depot_days: db::depot_days(connection)?,
         notices: db::notices(connection)?,
+        profile: db::get(connection, profile::KEY)?,
     })
 }
 
@@ -132,6 +136,7 @@ fn replace(connection: &Connection, data: &AccountData) -> rusqlite::Result<()> 
         db::insert_notice(connection, notice)?;
     }
     put(connection, "settings", data.settings.as_ref().map(json))?;
+    put(connection, profile::KEY, data.profile.as_ref().map(json))?;
     put(connection, "account", data.steam.as_ref().map(json))?;
     put(connection, "inventory", data.inventory.as_ref().map(json))?;
     db::put(connection, "enabled", &json(&data.enabled))?;
@@ -222,6 +227,11 @@ fn adopt(connection: &Connection, data: AccountData) -> rusqlite::Result<Adopted
         (known, given) => known.or(given),
     };
     put(connection, "settings", settings.as_ref().map(json))?;
+    let profile = match (known.profile, data.profile) {
+        (Some(known), Some(given)) => Some(known.joined(given)),
+        (known, given) => known.or(given),
+    };
+    put(connection, profile::KEY, profile.as_ref().map(json))?;
     let steam = known.steam.or(data.steam);
     let owner = steam.as_ref().map(|steam| &steam.steam_id);
     let inventory = data
@@ -272,6 +282,7 @@ impl AccountData {
         self.purchases.clear();
         self.depot_days.clear();
         self.notices.clear();
+        self.profile = None;
         let missed = before - count(&self);
         (self, missed)
     }
@@ -325,6 +336,7 @@ impl Engine {
     async fn show_account(&self) {
         self.publish().await;
         self.emit(EngineEvent::LoadoutsUpdated);
+        self.emit(EngineEvent::ProfileUpdated);
         self.wake.notify_one();
     }
 
@@ -367,11 +379,39 @@ impl Engine {
         self.sync_account(archive.as_ref(), &mut false).await
     }
 
+    pub async fn export_account(&self) -> Result<AccountData, EngineError> {
+        self.db.call(|connection| read(connection)).await
+    }
+
+    pub async fn erase_account(&self) -> Result<(), EngineError> {
+        let Some(guest) = &self.guest else {
+            return Err(EngineError::internal());
+        };
+        let _turn = guest.main.visits.saves.acquire().await;
+        if let Some(archive) = &self.accounts {
+            archive.load().await?;
+        }
+        self.erased.store(true, Ordering::Relaxed);
+        let erase = |connection: &mut Connection| {
+            let transaction = connection.transaction()?;
+            replace(&transaction, &AccountData::default())?;
+            transaction.commit()
+        };
+        self.db.call(erase).await?;
+        match &self.accounts {
+            Some(archive) => archive.save(&AccountData::default()).await,
+            None => Ok(()),
+        }
+    }
+
     async fn sync_account(
         &self,
         archive: &dyn AccountArchive,
         restored: &mut bool,
     ) -> Result<(), EngineError> {
+        if self.erased.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         if !*restored {
             match archive.load().await? {
                 Some(kept) => self.restore_account(kept).await?,

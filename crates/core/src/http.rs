@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use futures::StreamExt;
+pub use reqwest::Method;
 use reqwest::{StatusCode, header};
 use serde::de::DeserializeOwned;
 
@@ -105,13 +106,27 @@ impl Http {
         self.send(request).await
     }
 
+    pub async fn post_bytes(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Vec<u8>,
+    ) -> Result<Response, HttpError> {
+        let mut request = self.client.post(url).body(body);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        self.send(request).await
+    }
+
     pub async fn exchange_json(
         &self,
+        method: Method,
         url: &str,
         headers: &[(&str, &str)],
         body: &serde_json::Value,
     ) -> Result<(u16, Vec<u8>), HttpError> {
-        let mut request = self.client.post(url).json(body);
+        let mut request = self.client.request(method, url).json(body);
         for (name, value) in headers {
             request = request.header(*name, *value);
         }

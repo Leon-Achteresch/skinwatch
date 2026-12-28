@@ -37,6 +37,9 @@ Anmelden mit E-Mail und Passwort (Pflicht, nur als Umgebungsvariablen):
   SKINWATCH_SUPABASE_KEY    der anon-Schlüssel von Supabase
   SKINWATCH_OWNER           deine E-Mail, dieses Konto verwaltet den Server
 
+Passwort vergessen, E-Mail ändern und Konto löschen anbieten (nur als Umgebungsvariable):
+  SKINWATCH_SUPABASE_ADMIN_KEY  der service_role-Schlüssel von Supabase
+
 Skins drehbar in 3D zeigen (nur als Umgebungsvariable):
   SKINWATCH_VIEWER_DIR      Ordner aus viewer3d/README.md, ohne ihn gibt es nur Bilder
 
@@ -81,6 +84,7 @@ struct Options {
 }
 
 fn read_login(environment: impl Fn(&str) -> Option<String>) -> Result<LoginConfig, Failure> {
+    let admin_key = environment("SKINWATCH_SUPABASE_ADMIN_KEY");
     let variables = [
         "SKINWATCH_SUPABASE_URL",
         "SKINWATCH_SUPABASE_KEY",
@@ -93,6 +97,7 @@ fn read_login(environment: impl Fn(&str) -> Option<String>) -> Result<LoginConfi
                 .filter(|url| matches!(url.scheme(), "http" | "https"))
                 .ok_or("SKINWATCH_SUPABASE_URL ist keine gültige Adresse.")?,
             supabase_key,
+            admin_key,
             owner,
         }),
         _ => Err(format!(
@@ -304,7 +309,9 @@ fn mime(path: &str) -> &'static str {
         Some("woff2") => "font/woff2",
         Some("png") => "image/png",
         Some("svg") => "image/svg+xml",
+        Some("webp") => "image/webp",
         Some("ico") => "image/x-icon",
+        Some("txt") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
 }
@@ -410,6 +417,7 @@ mod tests {
             login: LoginConfig {
                 supabase_url: Url::parse("https://supabase.example").unwrap(),
                 supabase_key: "anon-geheim".into(),
+                admin_key: None,
                 owner: "ich@example.org".into(),
             },
             database: None,
@@ -441,9 +449,11 @@ mod tests {
     #[test]
     fn login_and_database_come_from_the_environment_and_stay_hidden() {
         let database = ("DATABASE_URL", "postgres://sw:pg-geheim@db:5432/postgres");
+        let admin = ("SKINWATCH_SUPABASE_ADMIN_KEY", " admin-geheim\n");
         let args = ["--data-dir", "/a"];
-        let read = options(&args, &[&LOGIN[..], &[database]].concat()).unwrap();
+        let read = options(&args, &[&LOGIN[..], &[database, admin]].concat()).unwrap();
         assert_eq!(read.login.supabase_key, "anon-geheim");
+        assert_eq!(read.login.admin_key.as_deref(), Some("admin-geheim"));
         assert!(read.database.is_some());
         assert!(!format!("{read:?}").contains("geheim"));
 
@@ -536,6 +546,15 @@ mod tests {
         );
         for path in ["link.txt", "../geheim.txt", "assets", ""] {
             assert!(assets(path).is_none());
+        }
+        for (path, expected) in [
+            ("landing/start.webp", "image/webp"),
+            ("robots.txt", "text/plain; charset=utf-8"),
+            ("og.png", "image/png"),
+            ("sw.js", "text/javascript"),
+            ("unbekannt.xyz", "application/octet-stream"),
+        ] {
+            assert_eq!(mime(path), expected);
         }
     }
 

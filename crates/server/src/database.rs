@@ -955,6 +955,10 @@ mod tests {
                 { "key": "bargain:2026-12-28:Kiste", "kind": "bargain", "title": "20 % unter dem üblichen Preis", "text": "Kiste: 0,24 € bei A",
                   "name": "Kiste", "at": START + DAY, "seen": false },
             ],
+            "profile": {
+                "name": "Mia", "picture": "photo", "photo": "data:image/webp;base64,AAAA",
+                "favorite": "AK-47 | Redline", "badges": { "goal": START + 5, "steam": START }, "since": START,
+            },
         });
         let data = serde_json::from_value(given.clone()).unwrap();
         assert_eq!(json!(data), given);
@@ -1021,6 +1025,44 @@ mod tests {
         guest.save(&AccountData::default()).await.unwrap();
         assert!(guest.load().await.unwrap().is_none());
         assert_eq!(owner.load().await.unwrap().unwrap(), account());
+        let tables = "SELECT table_name::text FROM information_schema.columns
+            WHERE table_schema = 'skinwatch' AND column_name = 'account'";
+        let tables = client.query(tables, &[]).await.unwrap();
+        assert_eq!(tables.len(), 10);
+        for table in tables {
+            let table: String = table.get(0);
+            let rows = |whose: &str| {
+                format!("SELECT count(*) FROM skinwatch.{table} WHERE account {whose} 'owner'")
+            };
+            assert_eq!(number(&client, &rows("<>")).await, 0, "{table}");
+            assert!(number(&client, &rows("=")).await > 0, "{table}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_save_that_ends_late_does_not_survive_a_deletion() {
+        const GUEST: &str = "0a1b2c3d-0000-4000-8000-00000000000f";
+        let Some((config, client)) = empty_database().await else {
+            return;
+        };
+        let (owner, guest) = (account_of(&config, OWNER), account_of(&config, GUEST));
+        guest.save(&account()).await.unwrap();
+        let mut late = admin(&config).await;
+        let late = late.transaction().await.unwrap();
+        let locked = late.execute(account_tables::ONE_AT_A_TIME, &[&GUEST]);
+        locked.await.unwrap();
+        let entry = "INSERT INTO skinwatch.entries VALUES
+            (9, 'buy', 'A', 1, 1000, true, false, true, to_timestamp(1), $1)";
+        late.execute(entry, &[&GUEST]).await.unwrap();
+
+        let deletion = tokio::spawn(async move {
+            guest.save(&AccountData::default()).await.unwrap();
+        });
+        owner.save(&account()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!deletion.is_finished());
+        late.commit().await.unwrap();
+        deletion.await.unwrap();
         let rows = "SELECT count(*) FROM skinwatch.entries WHERE account <> 'owner'";
         assert_eq!(number(&client, rows).await, 0);
     }

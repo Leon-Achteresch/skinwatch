@@ -89,6 +89,10 @@ pub fn open_item(app: &AppHandle, name: String) {
     show(app, ("open-item", name));
 }
 
+pub fn open_view(app: &AppHandle, path: String) {
+    show(app, ("open-view", path));
+}
+
 fn show(app: &AppHandle, message: Message) {
     if let Some((event, text)) = app.state::<Links>().deliverable(message) {
         let _ = app.emit_to(windows::MAIN, event, text);

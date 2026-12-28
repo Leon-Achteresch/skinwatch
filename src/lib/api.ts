@@ -155,7 +155,8 @@ export interface Commands {
   earn_badges: { args: { ids: string[] }; result: Profile }
   get_legal: { args: undefined; result: Legal }
   save_legal: { args: { legal: Legal }; result: Legal }
-  open_page: { args: { page: LegalPage }; result: null }
+  open_page: { args: { page: LegalPage; server?: string }; result: null }
+  set_theme: { args: { theme: 'dark' | 'light' | 'system' }; result: null }
   push_key: { args: undefined; result: { key: string } }
   push_subscribe: { args: { target: PushTarget }; result: Account }
   push_unsubscribe: { args: undefined; result: Account }

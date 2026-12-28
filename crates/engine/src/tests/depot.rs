@@ -1,4 +1,4 @@
-use skinwatch_core::types::{DepotDay, NewPurchase, Notice, NoticeKind, Purchase};
+use skinwatch_core::types::{AlertKind, DepotDay, NewPurchase, Notice, NoticeKind, Purchase};
 use skinwatch_steam::inventory::{OwnedItem, OwnedItems};
 
 use super::insight::{STEAM_ID, owned, sold, with_bid};
@@ -356,6 +356,31 @@ async fn opened_locks_are_told_once_when_the_last_one_of_the_day_is_free() {
     assert_eq!(all[0].title, "1 Skin ist frei");
     assert_eq!(all[0].item.as_ref().unwrap().name, REDLINE);
     assert!(!all[0].seen && all[1].seen);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_muted_notice_only_shows_up_in_the_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let market = Arc::new(fake("a", &[(REDLINE, 2_001), (ASIIMOV, 9_001)]));
+    let mut app = running(dir.path(), &[&market]);
+    app.settle().await;
+    app.owns(vec![
+        locked("1", REDLINE, 30),
+        locked("2", ASIIMOV, 3 * 24 * 60),
+    ]);
+    let mut settings = app.engine.get_state().await.unwrap().settings;
+    settings.muted = vec![AlertKind::LocksOpen, AlertKind::LocksOpen];
+    let mut settings = app.engine.update_settings(settings).await.unwrap();
+    assert_eq!(settings.muted, [AlertKind::LocksOpen]);
+    app.advance(60 * 60).await;
+    assert!(notices(app.drain()).is_empty());
+    assert_eq!(app.engine.list_notices().await.unwrap().len(), 1);
+    assert_eq!(app.unseen().await, 1);
+
+    settings.muted = vec![AlertKind::Goal, AlertKind::Bargain];
+    app.engine.update_settings(settings).await.unwrap();
+    app.advance(3 * 24 * HOUR).await;
+    assert_eq!(notices(app.drain()).len(), 1);
 }
 
 #[tokio::test(start_paused = true)]

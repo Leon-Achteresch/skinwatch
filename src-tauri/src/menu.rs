@@ -1,7 +1,12 @@
-use tauri::menu::{AboutMetadata, Menu, MenuBuilder, PredefinedMenuItem, SubmenuBuilder};
-use tauri::{App, Wry};
+use tauri::App;
+use tauri::menu::{AboutMetadata, MenuBuilder, MenuItem, PredefinedMenuItem, SubmenuBuilder};
 
-pub fn create(app: &App) -> tauri::Result<Menu<Wry>> {
+use crate::links;
+
+const SETTINGS: &str = "settings";
+const HELP: &str = "settings/help";
+
+pub fn create(app: &App) -> tauri::Result<()> {
     let about = AboutMetadata {
         version: Some(app.package_info().version.to_string()),
         ..AboutMetadata::default()
@@ -11,6 +16,14 @@ pub fn create(app: &App) -> tauri::Result<Menu<Wry>> {
             app,
             Some("Über Skinwatch"),
             Some(about),
+        )?)
+        .separator()
+        .item(&MenuItem::with_id(
+            app,
+            SETTINGS,
+            "Einstellungen…",
+            true,
+            Some("Cmd+,"),
         )?)
         .separator()
         .item(&PredefinedMenuItem::services(app, Some("Dienste"))?)
@@ -49,7 +62,17 @@ pub fn create(app: &App) -> tauri::Result<Menu<Wry>> {
             Some("Fenster schließen"),
         )?)
         .build()?;
-    MenuBuilder::new(app)
-        .items(&[&program, &edit, &window])
-        .build()
+    let help = SubmenuBuilder::new(app, "Hilfe")
+        .text(HELP, "Skinwatch-Hilfe")
+        .build()?;
+    let menu = MenuBuilder::new(app)
+        .items(&[&program, &edit, &window, &help])
+        .build()?;
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, event| {
+        if let path @ (SETTINGS | HELP) = event.id().as_ref() {
+            links::open_view(app, path.into());
+        }
+    });
+    Ok(())
 }

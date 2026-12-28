@@ -183,7 +183,11 @@ export function useLiveUpdates() {
     }
     const subscriptions = [
       connection,
-      on('state-changed', (state) => client.setQueryData(['state'], state)),
+      on('state-changed', (state) => {
+        const known = client.getQueryData<AppState>(['state'])
+        client.setQueryData(['state'], state)
+        if (known && state.unseenAlerts > known.unseenAlerts) invalidate('alerts', 'notices')
+      }),
       on('prices-updated', () => {
         invalidate('history', ...PRICED)
         void client.invalidateQueries({ queryKey: ['inventory'], predicate: ({ state }) => state.status !== 'error' })

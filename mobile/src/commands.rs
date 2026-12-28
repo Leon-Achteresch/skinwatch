@@ -1,6 +1,9 @@
+use std::fs;
+
+use chrono::Local;
 use serde_json::{Value, json};
 use skinwatch_client::ClientError;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
@@ -28,6 +31,18 @@ fn open_browser(app: &AppHandle, url: &str) -> Result<(), ClientError> {
         .map_err(|_| ClientError::new("browser", "Der Browser ließ sich nicht öffnen."))
 }
 
+fn share(app: &AppHandle, data: &Value) -> Result<(), ClientError> {
+    let failed = || ClientError::new("storage", "Die Datei ließ sich nicht erstellen.");
+    let name = format!("skinwatch-daten-{}.json", Local::now().date_naive());
+    let file = app.path().temp_dir().map_err(|_| failed())?.join(name);
+    fs::write(&file, format!("{data:#}")).map_err(|_| failed())?;
+    #[cfg(target_os = "ios")]
+    if let Some(window) = app.get_webview_window("main") {
+        crate::share::offer(&window, &file).map_err(|_| failed())?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn call(
     app: AppHandle,
@@ -44,16 +59,21 @@ pub async fn call(
             }
             Ok(shell.status())
         }
-        "connection_login" | "connection_register" => {
+        "connection_login" | "connection_register" | "connection_recover" => {
             let server = arg(&args, "server")?;
             let email = arg(&args, "email")?;
             let password = arg(&args, "password")?;
             let device_name = arg(&args, "deviceName")?;
             let entering = async {
-                if name == "connection_register" {
-                    skinwatch_client::register(server, email, password, device_name).await
-                } else {
-                    skinwatch_client::login(server, email, password, device_name).await
+                match &*name {
+                    "connection_register" => {
+                        skinwatch_client::register(server, email, password, device_name).await
+                    }
+                    "connection_recover" => {
+                        let code = arg(&args, "code")?;
+                        skinwatch_client::recover(server, email, password, code, device_name).await
+                    }
+                    _ => skinwatch_client::login(server, email, password, device_name).await,
                 }
             };
             session::open(&app, entering).await?;
@@ -62,6 +82,36 @@ pub async fn call(
         "connection_close" => {
             session::close(&app).await?;
             Ok(shell.status())
+        }
+        "delete_account" => {
+            shell.client()?.call(&name, args).await?;
+            session::close(&app).await?;
+            Ok(shell.status())
+        }
+        "export_account" => {
+            let data = shell.client()?.call(&name, args).await?;
+            share(&app, &data)?;
+            Ok(Value::Null)
+        }
+        "set_theme" => {
+            let _theme = arg(&args, "theme")?;
+            #[cfg(target_os = "ios")]
+            if let Some(window) = app.get_webview_window("main") {
+                crate::appearance::show(&window, _theme).map_err(|_| {
+                    ClientError::new("unsupported", "Das Aussehen ließ sich nicht umstellen.")
+                })?;
+            }
+            Ok(Value::Null)
+        }
+        "open_page" => {
+            let client = shell.client();
+            let server = match &client {
+                Ok(client) => client.server().as_str(),
+                Err(_) => args["server"].as_str().unwrap_or_default(),
+            };
+            let page = skinwatch_client::page(server, arg(&args, "page")?)?;
+            open_browser(&app, page.as_str())?;
+            Ok(Value::Null)
         }
         "open_url" => {
             let checked = shell.client()?.call("check_url", args).await?;

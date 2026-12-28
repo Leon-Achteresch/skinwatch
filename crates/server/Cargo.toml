@@ -22,7 +22,9 @@ tokio = { workspace = true, features = ["signal"] }
 thiserror.workspace = true
 futures.workspace = true
 url.workspace = true
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 axum = { version = "0.8", default-features = false, features = ["json", "tokio"] }
+base64 = "0.22"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", default-features = false, features = ["service", "tokio"] }
 getrandom = { version = "0.4", features = ["std"] }
@@ -35,6 +37,5 @@ skinwatch-engine.workspace = true
 [dev-dependencies]
 async-trait.workspace = true
 wiremock.workspace = true
-base64 = "0.22"
 reqwest.workspace = true
 tempfile = "3"

@@ -11,6 +11,7 @@ mod guest;
 mod insight;
 mod loadouts;
 mod login;
+mod profile;
 mod refresh;
 mod schedule;
 mod specimen;
@@ -34,6 +35,7 @@ pub use depot::{StoredNotice, StoredPurchase};
 use guest::{Guest, Visits};
 use insight::BargainCache;
 use login::Login;
+pub use profile::StoredProfile;
 use schedule::Schedule;
 use serde::Serialize;
 use skinwatch_core::http::Http;
@@ -106,6 +108,7 @@ pub enum EngineEvent {
     InventoryUpdated,
     EntriesUpdated,
     LoadoutsUpdated,
+    ProfileUpdated,
     Alert(AlertEvent),
     Notice(Notice),
     Widget(WidgetSnapshot),
@@ -164,6 +167,7 @@ pub struct Engine {
     archive_wanted: Notify,
     accounts: Option<Arc<dyn AccountArchive>>,
     account_wanted: Notify,
+    erased: AtomicBool,
     guest: Option<Guest>,
     visits: Visits,
     offered: watch::Sender<()>,
@@ -248,6 +252,7 @@ impl Engine {
             archive_wanted: Notify::new(),
             accounts: config.accounts,
             account_wanted: Notify::new(),
+            erased: AtomicBool::new(false),
             guest: config.main.map(|main| Guest::new(main, config.data_dir)),
             visits: Visits::default(),
             offered: watch::Sender::new(()),

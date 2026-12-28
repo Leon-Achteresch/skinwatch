@@ -16,7 +16,7 @@ use url::Url;
 
 use crate::collector::Collector;
 use crate::secrets::Keychain;
-use crate::{events, steam_window, tray};
+use crate::{events, steam_window, tray, windows};
 
 const FILE: &str = "connection.json";
 const TOKEN: &str = "server-token";
@@ -268,6 +268,7 @@ fn tell(app: &AppHandle) -> Value {
     let status = app.state::<Shell>().status();
     if status["mode"] == "none" {
         tray::show_net(app, None);
+        windows::show_unseen(app, &Value::Null);
         steam_window::forget_soon(app);
     }
     let _ = app.emit("session", &status);

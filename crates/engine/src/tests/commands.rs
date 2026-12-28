@@ -9,7 +9,7 @@ use crate::COMMANDS;
 
 const KEY: &str = "geheim-4711";
 
-fn code<T: std::fmt::Debug>(result: Result<T, EngineError>) -> &'static str {
+pub fn code<T: std::fmt::Debug>(result: Result<T, EngineError>) -> &'static str {
     result.unwrap_err().code
 }
 
@@ -387,6 +387,8 @@ async fn only_links_to_known_pages_pass() {
         "https://keys.example/",
         "https://docs.example/fees",
         "https://steamcommunity.com/id/x",
+        "https://github.com/Leon-Achteresch/skinwatch",
+        "https://github.com/Leon-Achteresch/skinwatch/issues/new?title=a%20b",
     ] {
         assert!(app.engine.check_url(good).is_ok(), "{good}");
     }
@@ -409,6 +411,14 @@ async fn only_links_to_known_pages_pass() {
         "https://skinpоrt.com/",
         "https://ſkinport.com.evil.example/",
         "https://skinport.com%2eevil.example/",
+        "https://github.com/",
+        "https://github.com/Leon-Achteresch/skinwatch-evil",
+        "https://github.com/Leon-Achteresch/skinwatch/../evil",
+        "https://github.com/Leon-Achteresch/skinwatch/%2e%2e/evil",
+        "https://user@github.com/Leon-Achteresch/skinwatch",
+        "https://github.com:8443/Leon-Achteresch/skinwatch",
+        "https://github.com.evil.example/Leon-Achteresch/skinwatch",
+        "http://github.com/Leon-Achteresch/skinwatch",
         "",
         "skinport.com",
     ] {
@@ -688,6 +698,14 @@ async fn dispatch_knows_every_command_of_the_interface() {
         ("skin_insights", json!({ "names": [REDLINE] }), None),
         ("list_bargains", Value::Null, None),
         ("list_notices", Value::Null, None),
+        ("get_profile", Value::Null, None),
+        (
+            "save_profile",
+            json!({ "profile": { "name": " Mia ", "picture": "initials", "photo": null, "favorite": null } }),
+            None,
+        ),
+        ("earn_badges", json!({ "ids": ["goal"] }), None),
+        ("export_account", Value::Null, None),
         ("get_depot", Value::Null, None),
         (
             "set_purchase",
@@ -730,6 +748,7 @@ async fn dispatch_knows_every_command_of_the_interface() {
         "open_inventory_page",
         "load_own_inventory",
         "show_main_window",
+        "set_theme",
     ];
     for name in desktop.into_iter().chain(["quatsch"]) {
         assert_eq!(
@@ -757,6 +776,18 @@ async fn dispatch_knows_every_command_of_the_interface() {
     let answered_outside = [
         "get_account",
         "remove_device",
+        "sign_out_others",
+        "change_password",
+        "change_email",
+        "create_recovery_code",
+        "delete_account",
+        "get_legal",
+        "save_legal",
+        "open_page",
+        "push_key",
+        "push_subscribe",
+        "push_unsubscribe",
+        "push_test",
         "viewer_link",
         "update_status",
         "update_check",
@@ -787,6 +818,7 @@ async fn dispatch_knows_every_command_of_the_interface() {
         EngineEvent::InventoryUpdated,
         EngineEvent::EntriesUpdated,
         EngineEvent::LoadoutsUpdated,
+        EngineEvent::ProfileUpdated,
     ] {
         assert!(interface.contains(&format!("'{}': null", event.name().unwrap())));
         assert_eq!(event.payload(), Value::Null);
