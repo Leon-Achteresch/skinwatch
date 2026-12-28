@@ -286,7 +286,7 @@ export function createMockBackend(): Backend {
     email: 'ich@example.org',
     url: `https://${SERVER}`,
     devices: [signedIn('b1', 'Mac', 0, connection.device !== 'ios'), signedIn('b2', 'iPhone', 12, connection.device === 'ios')],
-    recoverable: true,
+    selfService: true,
     recoveryAt: null,
   }
   const here = () => account.devices.find(({ current }) => current)!

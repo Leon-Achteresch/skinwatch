@@ -3,12 +3,13 @@ import { AnimatePresence } from 'motion/react'
 import { useState } from 'react'
 import { Button, IconButton } from '@/components/ui/Button'
 import { ListRow } from '@/components/ui/Motion'
-import { Dialog, DialogHeader, useToast } from '@/components/ui/Overlay'
+import { useToast } from '@/components/ui/Overlay'
 import { type Device, errorMessage } from '@/lib/api'
 import { formatAgo, formatSince } from '@/lib/format'
-import { setConnection, usePlatform } from '@/lib/platform'
-import { belongsToOwner, useAccount, useAppState, useCommand } from '@/lib/queries'
+import { usePlatform } from '@/lib/platform'
+import { useAccount, useCommand } from '@/lib/queries'
 import { Row } from './Row'
+import { SignOutDialog } from './SignOutDialog'
 
 export function Account() {
   const { desktop, offlineSince } = usePlatform()
@@ -38,36 +39,11 @@ export function Account() {
 }
 
 function SignOut() {
-  const { device, desktop } = usePlatform()
-  const isOwner = belongsToOwner(useAppState().data)
   const [confirming, setConfirming] = useState(false)
-  const close = useCommand('connection_close')
-  const toast = useToast()
-  const signOut = () =>
-    close.mutate(undefined, {
-      onSuccess: setConnection,
-      onError: (error) => toast({ tone: 'error', text: `Nicht abgemeldet: ${errorMessage(error)}` }),
-    })
   return (
     <>
       <Button onClick={() => setConfirming(true)}>Abmelden</Button>
-      <Dialog open={confirming} onClose={() => setConfirming(false)} label="Abmelden" className="w-[400px]">
-        <DialogHeader title="Abmelden?" onClose={() => setConfirming(false)} />
-        <div className="space-y-5 p-4">
-          <p className="text-soft">
-            Deine Listen bleiben in deinem Konto.
-            {desktop && isOwner && ` Dieser ${device === 'mac' ? 'Mac' : 'Computer'} liefert dann keine Preise mehr.`}
-          </p>
-          <div className="flex justify-end gap-2 max-md:flex-col-reverse">
-            <Button disabled={close.isPending} onClick={() => setConfirming(false)}>
-              Abbrechen
-            </Button>
-            <Button variant="danger" busy={close.isPending} onClick={signOut}>
-              Abmelden
-            </Button>
-          </div>
-        </div>
-      </Dialog>
+      <SignOutDialog open={confirming} onClose={() => setConfirming(false)} />
     </>
   )
 }

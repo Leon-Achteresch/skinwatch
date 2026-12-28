@@ -26,6 +26,11 @@ async function request(path: string, body?: unknown): Promise<unknown> {
   return data
 }
 
+interface Opened {
+  item: string
+  view: string
+}
+
 const session = (mode: ConnectionStatus['mode']): ConnectionStatus => ({ device: 'browser', mode, online: true })
 
 async function enter(path: string, { email, password, deviceName, ...rest }: Login | Recover) {
@@ -97,6 +102,10 @@ export function createHttpBackend(): Backend {
     void send('/api/session').catch(() => undefined)
   }
 
+  navigator.serviceWorker?.addEventListener('message', ({ data }: MessageEvent<Partial<Opened> | null>) => {
+    if (typeof data?.item === 'string') emit('open-item', data.item)
+    else if (typeof data?.view === 'string') emit('open-view', data.view)
+  })
   document.addEventListener('visibilitychange', () => {
     if (!source) return
     if (document.visibilityState === 'visible') return connect()

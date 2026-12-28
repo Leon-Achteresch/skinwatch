@@ -65,7 +65,7 @@ export interface Account {
   email: string | null
   url: string
   devices: Device[]
-  recoverable: boolean
+  selfService: boolean
   recoveryAt: number | null
 }
 
