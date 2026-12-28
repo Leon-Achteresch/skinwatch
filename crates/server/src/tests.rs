@@ -16,7 +16,7 @@ use skinwatch_engine::EngineError;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::broadcast;
+use tokio::sync::{Semaphore, broadcast};
 use tokio::time::timeout;
 use url::Url;
 use wiremock::matchers::{body_json, header, method, path, query_param};
@@ -43,6 +43,7 @@ struct Fake {
     events: broadcast::Sender<ServerEvent>,
     events_of_guests: broadcast::Sender<ServerEvent>,
     is_full: Arc<AtomicBool>,
+    released: Arc<Semaphore>,
 }
 
 impl Default for Fake {
@@ -55,6 +56,7 @@ impl Default for Fake {
             events: broadcast::Sender::new(4),
             events_of_guests: broadcast::Sender::new(4),
             is_full: Arc::default(),
+            released: Arc::new(Semaphore::new(0)),
         }
     }
 }
@@ -75,11 +77,13 @@ impl Backend for Fake {
 
     fn dispatch(&self, guest: Option<String>, command: String, args: Value) -> Answer<Value> {
         let finished = Arc::clone(&self.finished);
+        let released = Arc::clone(&self.released);
         self.asked_by.lock().unwrap().push(guest);
         async move {
             match command.as_str() {
                 "fail" => return Err(EngineError::new("invalid_input", "Das passt nicht.")),
                 "crash" => panic!("kaputt"),
+                "held" => drop(released.acquire().await),
                 "slow" => tokio::time::sleep(Duration::from_millis(200)).await,
                 _ => {}
             }

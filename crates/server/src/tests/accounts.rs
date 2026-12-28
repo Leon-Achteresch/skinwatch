@@ -1,6 +1,7 @@
 use std::net::{Ipv4Addr, SocketAddr};
 
 use async_trait::async_trait;
+use futures::future::join_all;
 use skinwatch_engine::{AccountArchive, AccountData, Engine, EngineConfig, EngineEvent, Secrets};
 use tokio::sync::mpsc::unbounded_channel;
 
@@ -269,16 +270,18 @@ async fn a_busy_guest_waits_and_the_owner_does_not() {
     let setup = start(dir.path(), None).await;
     let owner = setup.sign_in().await;
     let guest = setup.enter("gast@example.org").await;
-    for _ in 0..2 * REQUESTS_PER_GUEST {
-        let request = setup.post("/api/slow").header("cookie", &guest);
-        let request = request.timeout(Duration::from_millis(10));
-        assert!(request.send().await.unwrap_err().is_timeout());
+    let requests = (0..2 * REQUESTS_PER_GUEST).map(|_| {
+        let request = setup.post("/api/held").header("cookie", &guest);
+        request.timeout(Duration::from_secs(1)).send()
+    });
+    for answer in join_all(requests).await {
+        assert!(answer.unwrap_err().is_timeout());
     }
     let started = || setup.backend.asked_by.lock().unwrap().len();
     assert_eq!(started(), REQUESTS_PER_GUEST);
     setup.answer(&owner, "echo", json!({})).await;
     assert_eq!(started(), REQUESTS_PER_GUEST + 1);
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    setup.backend.released.add_permits(REQUESTS_PER_GUEST);
     setup.answer(&guest, "echo", json!({})).await;
 }
 
