@@ -121,6 +121,7 @@ export function App() {
   useEffect(() => {
     const linked = takeLinkedItem()
     if (linked) openItem(linked)
+    window.addEventListener('popstate', takeLinkedItem)
     const subscriptions = [
       on('open-item', (name) => {
         if (name) openItem(name)
@@ -131,6 +132,7 @@ export function App() {
       }),
     ]
     return () => {
+      window.removeEventListener('popstate', takeLinkedItem)
       for (const subscription of subscriptions) void subscription.then((stop) => stop())
     }
   }, [openItem, goTo])

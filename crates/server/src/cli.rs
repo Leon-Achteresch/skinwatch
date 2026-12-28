@@ -51,6 +51,7 @@ Am einfachsten trägst du sie in den Einstellungen von Skinwatch ein.";
 const LOCK: &str = "server.lock";
 const INSTANCE: &str = "instance";
 const KEYS: &str = "keys.json";
+const PREVIEW: &str = "/og.png";
 const ENGINE_GRACE: Duration = Duration::from_secs(5);
 
 type Failure = Box<dyn Error + Send + Sync>;
@@ -168,7 +169,7 @@ impl Options {
 }
 
 async fn run(options: Options) -> Result<(), Failure> {
-    let assets = load_assets(&options.assets)?;
+    let assets = load_assets(&options.assets, options.public_url.as_ref())?;
     create_private_dir(&options.data_dir)?;
     let _lock = lock(&options.data_dir)?;
     let keys = Keys::load(&options.data_dir)?;
@@ -271,12 +272,16 @@ fn instance(data_dir: &Path) -> io::Result<String> {
     }
 }
 
-fn load_assets(root: &Path) -> Result<Assets, Failure> {
+fn load_assets(root: &Path, public_url: Option<&Url>) -> Result<Assets, Failure> {
     let mut files = HashMap::new();
     collect(root, "", &mut files)
         .map_err(|error| format!("Die Oberfläche in {} fehlt: {error}", root.display()))?;
-    if !files.contains_key("index.html") {
+    let Some(page) = files.get_mut("index.html") else {
         return Err(format!("In {} fehlt index.html.", root.display()).into());
+    };
+    if let Some(picture) = public_url.and_then(|url| url.join(PREVIEW).ok()) {
+        let [short, full] = [PREVIEW, picture.as_str()].map(|link| format!("\"{link}\""));
+        *page = String::from_utf8_lossy(page).replace(&short, &full).into();
     }
     Ok(Arc::new(move |path| {
         let bytes = files.get(path)?.clone();
@@ -529,12 +534,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("dist");
         fs::create_dir_all(root.join("assets")).unwrap();
-        assert!(load_assets(&root).is_err());
+        assert!(load_assets(&root, None).is_err());
         fs::write(dir.path().join("geheim.txt"), "x").unwrap();
         fs::write(root.join("index.html"), "seite").unwrap();
         fs::write(root.join("assets/a.js"), "skript").unwrap();
         std::os::unix::fs::symlink(dir.path().join("geheim.txt"), root.join("link.txt")).unwrap();
-        let assets = load_assets(&root).unwrap();
+        let assets = load_assets(&root, None).unwrap();
         let script = assets("assets/a.js").unwrap();
         assert_eq!(
             (&*script.bytes, script.mime.as_str()),
@@ -556,6 +561,23 @@ mod tests {
         ] {
             assert_eq!(mime(path), expected);
         }
+    }
+
+    #[test]
+    fn the_preview_of_a_link_names_its_picture_with_the_full_address() {
+        let root = tempfile::tempdir().unwrap();
+        let page = r#"<meta property="og:image" content="/og.png" /><p>ä</p>"#;
+        fs::write(root.path().join("index.html"), page).unwrap();
+        let shown = |url: Option<&str>| {
+            let url = url.map(|url| Url::parse(url).unwrap());
+            let assets = load_assets(root.path(), url.as_ref()).unwrap();
+            String::from_utf8(assets("index.html").unwrap().bytes.to_vec()).unwrap()
+        };
+        assert_eq!(shown(None), page);
+        assert_eq!(
+            shown(Some("https://skins.example.org")),
+            r#"<meta property="og:image" content="https://skins.example.org/og.png" /><p>ä</p>"#
+        );
     }
 
     #[tokio::test]
