@@ -4,6 +4,10 @@
 
 Vergleicht CS2-Skin-Preise auf vielen Marktplätzen nach allen Gebühren und rechnet aus: „Ich verkaufe X und kaufe Z. Wo mache ich was, damit ich am wenigsten zahle?“ Skinwatch handelt nie selbst.
 
+![Die Startseite mit Beispieldaten: Depotwert, Tipps und was zuletzt passiert ist](public/landing/start.webp)
+
+Ausprobieren: [skinwatch.leon-achteresch.de](https://skinwatch.leon-achteresch.de)
+
 | Ansicht | Was sie zeigt |
 |---|---|
 | Start | was dein Depot heute macht, was sich lohnt und was du als Nächstes einrichten kannst |
