@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use skinwatch_core::http::{Http, HttpError, parse_json};
 use skinwatch_core::names::{PHASES, market_hash_name, with_phase};
 use skinwatch_core::now_ms;
@@ -98,7 +98,20 @@ impl Market for CsgoTrader {
 }
 
 pub(crate) async fn load(http: &Http, rates: &Rates, url: &str) -> Result<Fetched, MarketError> {
-    let response = http.get(url, &[]).await?;
+    Ok(load_changed(http, rates, url, None).await?.0)
+}
+
+pub(crate) async fn load_changed(
+    http: &Http,
+    rates: &Rates,
+    url: &str,
+    known: Option<&str>,
+) -> Result<(Fetched, Option<String>), MarketError> {
+    let known: Vec<_> = known
+        .map(|etag| ("If-None-Match", etag))
+        .into_iter()
+        .collect();
+    let response = http.get(url, &known).await?;
     let modified = response
         .last_modified
         .ok_or_else(|| HttpError::Decode("Datum der Preisdatei fehlt".into()))?;
@@ -106,10 +119,11 @@ pub(crate) async fn load(http: &Http, rates: &Rates, url: &str) -> Result<Fetche
     if u128::try_from(age).is_ok_and(|age| age > MAX_AGE.as_millis()) {
         return Err(MarketError::Outdated(24));
     }
-    Ok(Fetched {
+    let fetched = Fetched {
         priced_at: Some(modified.timestamp_millis()),
         ..parse(&response.body, rates)?.into()
-    })
+    };
+    Ok((fetched, response.etag))
 }
 
 #[derive(Default, Deserialize)]
@@ -139,6 +153,11 @@ pub(crate) fn parse(body: &[u8], rates: &Rates) -> Result<Vec<MarketQuote>, Mark
     let rows: HashMap<String, Value> = parse_json(body)?;
     let mut quotes = Vec::with_capacity(rows.len());
     for (name, row) in rows {
+        let row = if row.is_number() {
+            json!({ "price": row })
+        } else {
+            row
+        };
         let Ok(row) = Row::deserialize(row) else {
             continue;
         };

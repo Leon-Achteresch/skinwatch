@@ -1,4 +1,4 @@
-import { ArrowLeft, Bell, Boxes, Crosshair, RefreshCw, Scale, Search, Settings2, Store } from 'lucide-react'
+import { ArrowLeft, Bell, Boxes, Crosshair, RefreshCw, Scale, Search, Settings2, Shirt, Store } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { type ComponentType, type ReactNode, useCallback, useEffect, useState } from 'react'
 import { IconButton } from './components/ui/Button'
@@ -7,6 +7,7 @@ import { ActivePill, Rise, Spin } from './components/ui/Motion'
 import { AlertsView } from './features/alerts/AlertsView'
 import { InventoryView } from './features/inventory/InventoryView'
 import { LoadoutView } from './features/loadout/LoadoutView'
+import { useCopiedLists } from './features/login/useCopiedLists'
 import { MarketsView } from './features/markets/MarketsView'
 import { OfflineBar, OfflineState } from './features/offline/Offline'
 import { Onboarding } from './features/onboarding/Onboarding'
@@ -14,28 +15,31 @@ import { PlanView } from './features/plan/PlanView'
 import { SearchPalette } from './features/search/SearchPalette'
 import { SettingsView } from './features/settings/SettingsView'
 import { SkinPage } from './features/skin/SkinPage'
+import { TryOnView } from './features/tryon/TryOnView'
 import { errorCode, on } from './lib/api'
 import { cx } from './lib/cx'
 import { formatAgo, splitName } from './lib/format'
 import { useViewInHistory } from './lib/navigation'
 import { shortcut, usePlatform } from './lib/platform'
-import { useAppState, useLiveUpdates } from './lib/queries'
+import { useAppState, useFreshInventory, useLiveUpdates } from './lib/queries'
 import { useRefreshPrices } from './lib/refresh'
 
-export type View = 'plan' | 'loadout' | 'inventory' | 'alerts' | 'markets' | 'settings'
+export type View = 'plan' | 'loadout' | 'tryon' | 'inventory' | 'alerts' | 'markets' | 'settings'
 
 export interface ViewProps {
   openItem: (name: string) => void
   openSearch: () => void
   goTo: (view: View) => void
+  covered?: boolean
 }
 
-const VIEWS: { id: View; label: string; icon: ComponentType; component: ComponentType<ViewProps> }[] = [
-  { id: 'plan', label: 'Tauschplan', icon: Scale, component: PlanView },
+const VIEWS: { id: View; label: string; short?: string; icon: ComponentType; component: ComponentType<ViewProps> }[] = [
+  { id: 'plan', label: 'Tauschplan', short: 'Plan', icon: Scale, component: PlanView },
   { id: 'loadout', label: 'Loadout', icon: Crosshair, component: LoadoutView },
+  { id: 'tryon', label: 'Anprobe', icon: Shirt, component: TryOnView },
   { id: 'inventory', label: 'Inventar', icon: Boxes, component: InventoryView },
   { id: 'alerts', label: 'Alarme', icon: Bell, component: AlertsView },
-  { id: 'markets', label: 'Marktplätze', icon: Store, component: MarketsView },
+  { id: 'markets', label: 'Marktplätze', short: 'Märkte', icon: Store, component: MarketsView },
   { id: 'settings', label: 'Einstellungen', icon: Settings2, component: SettingsView },
 ]
 
@@ -48,8 +52,10 @@ export function App() {
   const [searching, setSearching] = useState(false)
   const state = useAppState()
   const { refresh: refreshPrices } = useRefreshPrices()
-  const { online, native } = usePlatform()
+  const { online } = usePlatform()
   useLiveUpdates()
+  useCopiedLists()
+  useFreshInventory(online && !!state.data?.account)
 
   const openItem = useCallback((name: string) => setSkin((current) => ({ name, id: (current?.id ?? 0) + 1 })), [])
   const closeItem = () => setSkin(null)
@@ -114,6 +120,7 @@ export function App() {
               type="button"
               aria-current={id === viewId ? 'page' : undefined}
               onClick={() => setViewId(id)}
+              whileHover="hover"
               whileTap="press"
               className={cx(
                 'relative flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 font-medium touch:h-11 [&_svg]:size-4',
@@ -194,12 +201,12 @@ export function App() {
             inert={skin !== null}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            className="min-h-0 flex-1 overflow-y-auto"
+            className="isolate min-h-0 flex-1 overflow-y-auto"
           >
             {unreachable && viewId !== 'settings' ? (
-              <OfflineState onChangeServer={native ? () => setViewId('settings') : undefined} />
+              <OfflineState />
             ) : (
-              <Current openItem={openItem} openSearch={() => setSearching(true)} goTo={setViewId} />
+              <Current openItem={openItem} openSearch={() => setSearching(true)} goTo={setViewId} covered={skin !== null} />
             )}
           </motion.main>
           <AnimatePresence>{skin && <SkinPage key={skin.id} name={skin.name} onClose={closeItem} />}</AnimatePresence>
@@ -209,11 +216,12 @@ export function App() {
         aria-label="Hauptnavigation"
         className="touch:typing:hidden shrink-0 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] max-[359px]:px-1.5 md:hidden"
       >
-        <div className="border-line bg-surface grid grid-cols-5 rounded-full border p-1 max-[359px]:px-0.5">
-          {TABS.map(({ id, label: text, icon: Icon }) => (
+        <div className="border-line bg-surface grid grid-cols-6 rounded-full border p-1 max-[359px]:px-0.5">
+          {TABS.map(({ id, label: text, short = text, icon: Icon }) => (
             <motion.button
               key={id}
               type="button"
+              aria-label={short === text ? undefined : text}
               aria-current={id === viewId ? 'page' : undefined}
               onClick={() => setViewId(id)}
               whileTap="press"
@@ -224,7 +232,7 @@ export function App() {
             >
               {id === viewId && <ActivePill id="tabs" value={viewId} />}
               <ViewIcon icon={Icon} />
-              <span className="relative">{text}</span>
+              <span className="relative">{short}</span>
               <AnimatePresence>
                 {id === 'alerts' && !!data?.unseenAlerts && (
                   <Unseen className="absolute top-0.5 left-1/2 ml-1.5 text-[10px]">
@@ -242,8 +250,10 @@ export function App() {
   )
 }
 
+const WIGGLE = { type: 'spring', visualDuration: 0.25, bounce: 0.5 } as const
+
 const ViewIcon = ({ icon: Icon }: { icon: ComponentType }) => (
-  <motion.span variants={{ press: { scale: 0.82 } }} className="relative inline-flex">
+  <motion.span variants={{ hover: { rotate: -10, scale: 1.15 }, press: { rotate: 0, scale: 0.82 } }} transition={WIGGLE} className="relative inline-flex">
     <Icon />
   </motion.span>
 )

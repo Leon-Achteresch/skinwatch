@@ -10,6 +10,7 @@ import { SPRING } from './Motion'
 
 const SETTLED = { x: 0, y: 0, scale: 1, opacity: 1 }
 const SLIDE = { ...SPRING, bounce: 0 }
+const LEAVE = { duration: 0.2, ease: [0.4, 0, 1, 1] } as const
 const BACKDROP = { opacity: 0 }
 
 export function Dialog({ open, onClose, label, side = 'center', className, children }: {
@@ -60,14 +61,14 @@ export function Dialog({ open, onClose, label, side = 'center', className, child
             onClose()
           }}
           {...swipe}
-          className="text-ink fixed inset-0 z-50 m-0 h-full max-h-none w-full max-w-none overflow-hidden bg-transparent p-0 backdrop:bg-transparent"
+          className="text-ink fixed inset-0 z-50 m-0 h-full max-h-none w-full max-w-none overflow-clip bg-transparent p-0 backdrop:bg-transparent"
         >
           <motion.div
             aria-hidden
             className="absolute inset-0 bg-black/50"
             initial={BACKDROP}
             animate={{ opacity: 1 }}
-            exit={BACKDROP}
+            exit={{ ...BACKDROP, transition: LEAVE }}
             onMouseDown={onClose}
           />
           <motion.div
@@ -75,7 +76,7 @@ export function Dialog({ open, onClose, label, side = 'center', className, child
             style={{ y }}
             initial={hidden}
             animate={SETTLED}
-            exit={hidden}
+            exit={{ ...hidden, transition: LEAVE }}
             transition={SLIDE}
             className={cx(
               'border-line bg-surface absolute border shadow-2xl shadow-black/40',

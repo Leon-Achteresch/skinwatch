@@ -12,10 +12,14 @@ const owned = (assetId: string, name: string, patch: Partial<InventoryItem> = {}
   tradableAfter: null,
   floatValue: null,
   paintSeed: null,
+  stickers: [],
+  charm: null,
   inspectUrl: null,
   lowestSellCents: null,
   bestSellCents: null,
   bestSellMarket: null,
+  instantSellCents: null,
+  purchase: null,
   ...patch,
 })
 const listed = (name: string, quantity: number, patch: Partial<WatchEntry> = {}): WatchEntry => ({

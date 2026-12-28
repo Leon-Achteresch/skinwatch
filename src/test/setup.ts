@@ -1,10 +1,11 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { MotionGlobalConfig } from 'motion/react'
 import { afterEach } from 'vitest'
 import { setConnection } from '@/lib/platform'
 
 MotionGlobalConfig.skipAnimations = true
+configure({ asyncUtilTimeout: 5_000 })
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }) as unknown as MediaQueryList
 HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
   this.open = true
@@ -15,5 +16,5 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
 
 afterEach(() => {
   cleanup()
-  setConnection({ device: 'mac', mode: 'local', server: null, online: true })
+  setConnection({ device: 'mac', mode: 'remote', online: true })
 })

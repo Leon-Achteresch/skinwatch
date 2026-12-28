@@ -17,7 +17,7 @@ const MAX_TIERS: usize = 10;
 const MAX_KEY_LENGTH: usize = 512;
 const MAX_QUERY_LENGTH: usize = 200;
 
-fn valid_quantity(quantity: u32) -> Result<(), EngineError> {
+pub fn valid_quantity(quantity: u32) -> Result<(), EngineError> {
     if (1..=1_000).contains(&quantity) {
         Ok(())
     } else {
@@ -27,7 +27,7 @@ fn valid_quantity(quantity: u32) -> Result<(), EngineError> {
     }
 }
 
-fn valid_target(target: Option<Cents>) -> Result<(), EngineError> {
+pub fn valid_target(target: Option<Cents>) -> Result<(), EngineError> {
     if target.is_none_or(|cents| (1..=MAX_TARGET).contains(&cents)) {
         Ok(())
     } else {
@@ -35,6 +35,15 @@ fn valid_target(target: Option<Cents>) -> Result<(), EngineError> {
             "Der Zielpreis muss zwischen 0,01 € und 1.000.000 € liegen.",
         ))
     }
+}
+
+pub fn valid_settings(settings: &Settings) -> Result<(), EngineError> {
+    if !(5..=60).contains(&settings.refresh_minutes) {
+        return Err(EngineError::invalid(
+            "Der Abstand muss zwischen 5 und 60 Minuten liegen.",
+        ));
+    }
+    valid_options(&settings.plan_options)
 }
 
 fn valid_options(options: &PlanOptions) -> Result<(), EngineError> {
@@ -47,7 +56,7 @@ fn valid_options(options: &PlanOptions) -> Result<(), EngineError> {
     }
 }
 
-fn valid_fees(mut fees: FeeProfile, built_in: &FeeProfile) -> Result<FeeProfile, EngineError> {
+pub fn valid_fees(mut fees: FeeProfile, built_in: &FeeProfile) -> Result<FeeProfile, EngineError> {
     fees.sell_tiers.sort_by_key(|tier| tier.from_cents);
     let rates = fees.sell_tiers.iter().map(|tier| tier.bps).chain([
         fees.sell_bps,
@@ -442,12 +451,7 @@ impl Engine {
     }
 
     pub async fn update_settings(&self, settings: Settings) -> Result<Settings, EngineError> {
-        if !(5..=60).contains(&settings.refresh_minutes) {
-            return Err(EngineError::invalid(
-                "Der Abstand muss zwischen 5 und 60 Minuten liegen.",
-            ));
-        }
-        valid_options(&settings.plan_options)?;
+        valid_settings(&settings)?;
         {
             let _write = self.write.lock().await;
             let stored = json(&settings);
@@ -476,11 +480,7 @@ impl Engine {
     pub async fn mark_alerts_seen(&self) -> Result<(), EngineError> {
         {
             let _write = self.write.lock().await;
-            self.db
-                .call(|connection| {
-                    connection.execute("UPDATE alerts SET seen = 1 WHERE seen = 0", [])
-                })
-                .await?;
+            self.db.call(|connection| db::mark_seen(connection)).await?;
             let mut state = self.state();
             state.unseen_alerts = 0;
             state.dirty.state = true;

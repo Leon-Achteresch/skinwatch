@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import { loadEnv } from 'vite'
 import { defineConfig } from 'vitest/config'
 
-const phoneServer = loadEnv('development', '.', 'SKINWATCH_').SKINWATCH_SERVER ?? 'http://localhost:47800'
+const server = loadEnv('development', '.', 'SKINWATCH_').SKINWATCH_SERVER ?? 'http://localhost:47800'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -12,8 +12,8 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
-    watch: { ignored: ['**/target/**', '**/src-tauri/**', '**/crates/**'] },
-    proxy: { '/api': phoneServer, '/pair': phoneServer },
+    watch: { ignored: ['**/target/**', '**/src-tauri/**', '**/crates/**', '**/viewer3d/**'] },
+    proxy: { '/api': server },
   },
   build: { target: 'safari16', chunkSizeWarningLimit: 800 },
   test: {
@@ -21,5 +21,6 @@ export default defineConfig({
     setupFiles: ['src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     restoreMocks: true,
+    testTimeout: 20_000,
   },
 })

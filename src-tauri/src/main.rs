@@ -1,16 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod autostart;
+mod collector;
 mod commands;
-mod connection;
 mod events;
 mod links;
 #[cfg(target_os = "macos")]
 mod menu;
-mod phone;
 mod popover;
 mod secrets;
-mod service;
+mod session;
 mod text;
 mod tray;
 mod widget;
@@ -18,32 +17,26 @@ mod windows;
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use std::time::Duration;
 use std::{env, fs, io};
 
 use rfd::MessageLevel;
+use skinwatch_engine::EngineConfig;
 use tauri::async_runtime;
-use tauri::{App, AppHandle, Manager, RunEvent};
+use tauri::{App, AppHandle, Emitter, Manager, RunEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_window_state::StateFlags;
 
+use collector::Collector;
 use links::Links;
 use popover::Popover;
 use secrets::Keychain;
-use service::Service;
+use session::Shell;
 
 const STARTED_AT_LOGIN: &str = "--autostart";
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(8);
-
-struct Shell {
-    data_dir: PathBuf,
-    keychain: Keychain,
-    service: Service,
-    changing: tokio::sync::Mutex<()>,
-    leaving: AtomicBool,
-}
 
 fn main() {
     tauri::Builder::default()
@@ -96,17 +89,16 @@ fn start(app: &mut App) -> Result<(), Box<dyn Error>> {
             "dev.skinwatch.app"
         },
     };
-    let (service, events) = match connection::restore(&data_dir, keychain)? {
-        Some(client) => Service::remote(client),
-        None => Service::local(app.handle(), &data_dir, keychain)?,
-    };
-    if let Service::Local { engine, .. } = &service
-        && let Some(notice) = engine.startup_notice()
-    {
-        message(MessageLevel::Warning, "Skinwatch beginnt neu", notice);
-    }
-
     let app_handle = app.handle().clone();
+    let page = app_handle.clone();
+    let collector = Collector::start(
+        EngineConfig::new(data_dir.join("prices")),
+        data_dir.join("service.json"),
+        Arc::new(keychain),
+        Box::new(move || {
+            let _ = page.emit("service-changed", ());
+        }),
+    );
     app_handle.plugin(
         tauri_plugin_window_state::Builder::new()
             .with_state_flags(
@@ -121,27 +113,16 @@ fn start(app: &mut App) -> Result<(), Box<dyn Error>> {
     )?;
     app.manage(Links::default());
     app.manage(Popover::default());
-    let restarted = connection::was_restarted(&data_dir);
-    app.manage(Shell {
-        data_dir,
-        keychain,
-        service,
-        changing: tokio::sync::Mutex::default(),
-        leaving: AtomicBool::new(false),
-    });
+    app.manage(Shell::new(data_dir, keychain, collector));
 
     #[cfg(target_os = "macos")]
     app.set_menu(menu::create(app)?)?;
     windows::create(app)?;
     tray::create(app)?;
     events::open_items_from_notifications(&app_handle)?;
-    async_runtime::spawn(events::forward(app_handle.clone(), events));
-    async_runtime::spawn({
-        let app = app_handle.clone();
-        async move { app.state::<Shell>().service.resume_phone().await }
-    });
+    session::restore(&app_handle)?;
 
-    if restarted || !env::args().any(|arg| arg == STARTED_AT_LOGIN) {
+    if !env::args().any(|arg| arg == STARTED_AT_LOGIN) {
         windows::show_main(&app_handle);
     }
     for url in app.deep_link().get_current()?.unwrap_or_default() {
@@ -160,7 +141,7 @@ fn stop(app: &AppHandle) {
         return;
     };
     let stopped = async_runtime::block_on(async {
-        tokio::time::timeout(SHUTDOWN_LIMIT, shell.service.stop()).await
+        tokio::time::timeout(SHUTDOWN_LIMIT, shell.collector.stop()).await
     });
     if stopped.is_err() {
         eprintln!("shutdown took too long");

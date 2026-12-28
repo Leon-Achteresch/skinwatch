@@ -165,6 +165,7 @@ pub enum PriceWarning {
     AnyPhase,
     TradeValue,
     BelowMinimum,
+    DayOldBid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -388,6 +389,35 @@ pub struct SteamAccount {
     pub verified: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AppliedSticker {
+    pub name: String,
+    pub scraped: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Purchase {
+    #[ts(type = "number")]
+    pub price_cents: Cents,
+    pub quantity: u32,
+    #[ts(type = "number | null")]
+    pub bought_at: Option<UnixMs>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NewPurchase {
+    #[ts(type = "number")]
+    pub price_cents: Cents,
+    #[ts(type = "number | null")]
+    pub bought_at: Option<UnixMs>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -401,12 +431,17 @@ pub struct InventoryItem {
     pub tradable_after: Option<UnixMs>,
     pub float_value: Option<f64>,
     pub paint_seed: Option<u32>,
+    pub stickers: Vec<AppliedSticker>,
+    pub charm: Option<String>,
     pub inspect_url: Option<String>,
     #[ts(type = "number | null")]
     pub lowest_sell_cents: Option<Cents>,
     #[ts(type = "number | null")]
     pub best_sell_cents: Option<Cents>,
     pub best_sell_market: Option<String>,
+    #[ts(type = "number | null")]
+    pub instant_sell_cents: Option<Cents>,
+    pub purchase: Option<Purchase>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -419,6 +454,52 @@ pub struct Inventory {
     pub hidden_count: u32,
     #[ts(type = "number | null")]
     pub fetched_at: Option<UnixMs>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DepotDay {
+    pub day: String,
+    #[ts(type = "number")]
+    pub wait_cents: Cents,
+    #[ts(type = "number")]
+    pub instant_cents: Cents,
+    #[ts(type = "number | null")]
+    pub moved_cents: Option<Cents>,
+    pub pieces: u32,
+    pub unpriced: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DepotEstimate {
+    pub days_ago: u32,
+    #[ts(type = "number")]
+    pub cents: Cents,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GonePurchase {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub item: CatalogItem,
+    pub float_value: Option<f64>,
+    pub purchase: Purchase,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Depot {
+    pub days: Vec<DepotDay>,
+    pub earlier: Vec<DepotEstimate>,
+    pub gone: Vec<GonePurchase>,
+    #[ts(type = "number | null")]
+    pub settled_cents: Option<Cents>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -539,6 +620,28 @@ pub struct AlertEvent {
     pub seen: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum NoticeKind {
+    LocksOpen,
+    Bargain,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Notice {
+    pub key: String,
+    pub kind: NoticeKind,
+    pub title: String,
+    pub text: String,
+    pub item: Option<CatalogItem>,
+    #[ts(type = "number")]
+    pub at: UnixMs,
+    pub seen: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -651,6 +754,241 @@ pub struct LoadoutOption {
     #[serde(flatten)]
     pub skin: SkinHit,
     pub collections: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SaleAdvice {
+    TooFewSales,
+    SellNow,
+    PriceHigh,
+    PriceLow,
+    Normal,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SaleSignal {
+    pub advice: SaleAdvice,
+    pub trend_bps: Option<i32>,
+    pub market_trend_bps: Option<i32>,
+    #[ts(type = "number | null")]
+    pub week_median_cents: Option<Cents>,
+    #[ts(type = "number | null")]
+    pub month_median_cents: Option<Cents>,
+    pub month_sales: u32,
+    #[ts(type = "number | null")]
+    pub list_cents: Option<Cents>,
+    #[ts(type = "number | null")]
+    pub instant_cents: Option<Cents>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BidTip {
+    pub market_id: String,
+    pub market_name: String,
+    pub url: String,
+    #[ts(type = "number")]
+    pub bid_cents: Cents,
+    #[ts(type = "number | null")]
+    pub bid_usd_cents: Option<Cents>,
+    #[ts(type = "number")]
+    pub cost_cents: Cents,
+    #[ts(type = "number")]
+    pub buy_now_cents: Cents,
+    pub step_known: bool,
+    #[ts(type = "number")]
+    pub fetched_at: UnixMs,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum AlternativeKind {
+    BetterWear,
+    OtherEdition,
+    WorseWear,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Alternative {
+    pub kind: AlternativeKind,
+    pub variant: SkinVariant,
+    #[ts(type = "number")]
+    pub difference_cents: Cents,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SkinInsight {
+    pub item: CatalogItem,
+    pub signal: SaleSignal,
+    pub bid: Option<BidTip>,
+    pub bid_with_balance: Option<BidTip>,
+    pub alternatives: Vec<Alternative>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SpecimenQuery {
+    pub name: String,
+    pub float_value: Option<f64>,
+    pub paint_seed: Option<u32>,
+    pub stickers: Vec<AppliedSticker>,
+    pub ask_sales: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Specimen {
+    #[ts(type = "number | null")]
+    pub base_cents: Option<Cents>,
+    pub sales_known: bool,
+    pub sales: u32,
+    pub float_factor: Option<f64>,
+    #[ts(type = "number | null")]
+    pub float_premium_cents: Option<Cents>,
+    pub better_float_than: Option<f64>,
+    pub fade_percent: Option<f64>,
+    pub fade_rarity: Option<f64>,
+    #[ts(type = "number")]
+    pub stickers_cents: Cents,
+    pub stickers_unpriced: u32,
+    pub sticker_share: Option<f64>,
+    #[ts(type = "number")]
+    pub sticker_premium_low_cents: Cents,
+    #[ts(type = "number")]
+    pub sticker_premium_high_cents: Cents,
+    #[ts(type = "number | null")]
+    pub value_cents: Option<Cents>,
+    pub worth_more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Bargain {
+    pub item: CatalogItem,
+    pub offer: Offer,
+    #[ts(type = "number")]
+    pub reference_cents: Cents,
+    pub week_sales: u32,
+    #[ts(type = "number | null")]
+    pub resale_cents: Option<Cents>,
+    pub check_first: bool,
+    pub wanted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SwapSkin {
+    pub item: CatalogItem,
+    pub quantity: u32,
+    #[ts(type = "number")]
+    pub credit_cents: Cents,
+    #[ts(type = "number")]
+    pub loss_cents: Cents,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Swap {
+    pub market_id: String,
+    pub market_name: String,
+    pub url: String,
+    pub wanted: CatalogItem,
+    pub given: Vec<SwapSkin>,
+    #[ts(type = "number")]
+    pub need_cents: Cents,
+    #[ts(type = "number")]
+    pub credit_cents: Cents,
+    #[ts(type = "number")]
+    pub loss_cents: Cents,
+    #[ts(type = "number")]
+    pub buy_cents: Cents,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ContractPick {
+    pub name: String,
+    pub float_value: Option<f64>,
+    pub owned: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ContractSkin {
+    pub item: CatalogItem,
+    pub float_value: f64,
+    pub float_known: bool,
+    #[ts(type = "number | null")]
+    pub cost_cents: Option<Cents>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ContractOutcome {
+    pub item: CatalogItem,
+    pub float_value: f64,
+    pub chance: f64,
+    #[ts(type = "number | null")]
+    pub net_cents: Option<Cents>,
+    pub near_border: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Contract {
+    pub size: u32,
+    pub inputs: Vec<ContractSkin>,
+    pub outcomes: Vec<ContractOutcome>,
+    #[ts(type = "number | null")]
+    pub cost_cents: Option<Cents>,
+    #[ts(type = "number | null")]
+    pub expected_cents: Option<Cents>,
+    pub win_chance: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BuildPlan {
+    pub contract: Contract,
+    pub chance: f64,
+    #[ts(type = "number")]
+    pub cost_per_hit_cents: Cents,
+    #[ts(type = "number")]
+    pub buy_cents: Cents,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CaseValue {
+    pub item: CatalogItem,
+    pub quantity: u32,
+    #[ts(type = "number")]
+    pub sell_cents: Cents,
+    #[ts(type = "number")]
+    pub key_cents: Cents,
+    #[ts(type = "number")]
+    pub contents_cents: Cents,
 }
 
 pub type FeeTable = BTreeMap<String, FeeProfile>;

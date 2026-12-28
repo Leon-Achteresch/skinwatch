@@ -7,7 +7,7 @@ use serde_json::Value;
 use skinwatch_core::http::parse_json;
 use skinwatch_core::names::market_hash_name;
 use skinwatch_core::rates::Rates;
-use skinwatch_core::types::{FeeProfile, MarketAccess, MarketInfo, MarketKind};
+use skinwatch_core::types::{Confidence, FeeProfile, MarketAccess, MarketInfo, MarketKind};
 
 use crate::{
     FetchContext, Fetched, Market, MarketError, MarketQuote, market_info, merge_cheapest,
@@ -52,27 +52,102 @@ impl Market for CsTrade {
     }
 }
 
+pub struct CsTradeSwap;
+
+#[async_trait]
+impl Market for CsTradeSwap {
+    fn info(&self) -> MarketInfo {
+        MarketInfo {
+            can_sell: false,
+            usable_in_germany: None,
+            trade_value: true,
+            note: Some("Tauschwerte, keine Geldpreise. Keine Auszahlung.".into()),
+            ..market_info(
+                "cstradeswap",
+                "CS.Trade Tausch",
+                HOMEPAGE,
+                MarketKind::TradeBot,
+                MarketAccess::Public,
+            )
+        }
+    }
+
+    fn fees(&self) -> FeeProfile {
+        FeeProfile {
+            sell_bps: 800,
+            balance_reusable: true,
+            payout_possible: false,
+            confidence: Confidence::ThirdParty,
+            source_url: Some("https://csdb.gg/trading-site/cs-trade/".into()),
+            note: Some(
+                "Deine Skins zählen 8 % weniger, mit Trader PRO 5 %. Skins ohne Handelssperre kosten bis 3 % mehr."
+                    .into(),
+            ),
+            ..unknown_fees()
+        }
+    }
+
+    fn item_url(&self, _name: &str) -> String {
+        HOMEPAGE.into()
+    }
+
+    fn min_interval(&self) -> Duration {
+        Duration::from_secs(60 * 60)
+    }
+
+    async fn fetch(&self, context: &FetchContext<'_>) -> Result<Fetched, MarketError> {
+        let response = context.http.get(PRICES, &[]).await?;
+        parse_swap(&response.body, context.rates).map(Fetched::from)
+    }
+}
+
 #[derive(Deserialize)]
 struct Row {
+    price: Option<f64>,
+    can_take: Option<u32>,
+    available_lowest_price: Option<f64>,
     available_lowest_store_price: Option<f64>,
     available_stock: u32,
 }
 
 fn parse(body: &[u8], rates: &Rates) -> Result<Vec<MarketQuote>, MarketError> {
+    quotes(body, rates, |name, row| {
+        let cents = rates.to_eur_cents(row.available_lowest_store_price?, "USD")?;
+        (row.available_stock > 0).then(|| MarketQuote::ask(name, cents, Some(row.available_stock)))
+    })
+}
+
+fn parse_swap(body: &[u8], rates: &Rates) -> Result<Vec<MarketQuote>, MarketError> {
+    quotes(body, rates, |name, row| {
+        let cents = |usd: Option<f64>| rates.to_eur_cents(usd?, "USD");
+        let ask_cents = cents(row.available_lowest_price).filter(|_| row.available_stock > 0);
+        let bid_count = row.can_take.filter(|count| *count > 0);
+        let bid_cents = cents(row.price).filter(|_| bid_count.is_some());
+        (ask_cents.is_some() || bid_cents.is_some()).then(|| MarketQuote {
+            name,
+            ask_cents,
+            ask_count: ask_cents.map(|_| row.available_stock),
+            bid_cents,
+            bid_count: bid_cents.and(bid_count),
+        })
+    })
+}
+
+fn quotes(
+    body: &[u8],
+    rates: &Rates,
+    read: impl Fn(String, Row) -> Option<MarketQuote>,
+) -> Result<Vec<MarketQuote>, MarketError> {
     rates.rate("USD").ok_or(MarketError::MissingRate("USD"))?;
     let rows: HashMap<String, Value> = parse_json(body)?;
     let quotes = merge_cheapest(rows.into_iter().flat_map(|(name, row)| {
-        let quote = Row::deserialize(row)
-            .ok()
-            .filter(|row| row.available_stock > 0)
-            .and_then(|row| {
-                let cents = rates.to_eur_cents(row.available_lowest_store_price?, "USD")?;
-                Some(MarketQuote::ask(name, cents, Some(row.available_stock)))
-            });
+        let quote = Row::deserialize(row).ok().and_then(|row| read(name, row));
         let plain = quote.as_ref().and_then(|quote| {
             let name = market_hash_name(&quote.name);
-            (name != quote.name).then(|| MarketQuote {
+            (name != quote.name && quote.ask_cents.is_some()).then(|| MarketQuote {
                 name,
+                bid_cents: None,
+                bid_count: None,
                 ..quote.clone()
             })
         });
@@ -145,6 +220,35 @@ mod tests {
             ),
             Some((9350, 2))
         );
+    }
+
+    #[test]
+    fn a_swap_knows_what_the_site_takes_and_asks() {
+        let rows = r#"{"AK-47 | Redline (Field-Tested)":{"price":37.72,"store_price":26.95,"can_take":15,"available_lowest_price":null,"available_lowest_store_price":null,"available_stock":0},
+            "Fracture Case":{"price":0.5,"store_price":0.36,"can_take":0,"available_lowest_price":0.51,"available_lowest_store_price":0.37,"available_stock":71},
+            "★ Bayonet | Doppler Ruby (Factory New)":{"price":300,"can_take":1,"available_lowest_price":310,"available_lowest_store_price":290,"available_stock":1},
+            "Name Tag":{"price":9,"can_take":0,"available_lowest_price":null,"available_lowest_store_price":null,"available_stock":0}}"#;
+        let quotes = parse_swap(rows.as_bytes(), &rates()).unwrap();
+        let taken = |name: &str| {
+            let quote = quotes.iter().find(|quote| quote.name == name)?;
+            quote.bid_cents.zip(quote.bid_count)
+        };
+        assert_eq!(quotes.len(), 4);
+        assert_eq!(taken("AK-47 | Redline (Field-Tested)"), Some((3_527, 15)));
+        assert_eq!(ask(&quotes, "AK-47 | Redline (Field-Tested)"), None);
+        assert_eq!(taken("Fracture Case"), None);
+        assert_eq!(ask(&quotes, "Fracture Case"), Some((48, 71)));
+        assert_eq!(
+            taken("★ Bayonet | Doppler Ruby (Factory New)"),
+            Some((28_050, 1))
+        );
+        assert_eq!(taken("★ Bayonet | Doppler (Factory New)"), None);
+        assert_eq!(
+            ask(&quotes, "★ Bayonet | Doppler (Factory New)"),
+            Some((28_986, 1))
+        );
+        let info = CsTradeSwap.info();
+        assert!(info.trade_value && !info.can_sell && !CsTradeSwap.fees().payout_possible);
     }
 
     #[test]

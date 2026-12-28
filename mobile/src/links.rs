@@ -6,57 +6,31 @@ use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
 
 const MAX_LINK_BYTES: usize = 4_000;
-const MAX_PAIRING_BYTES: usize = 1_000;
+const OPEN_ITEM: &str = "open-item";
 const MAX_NAME_CHARS: usize = 200;
 const PAGE_STARTS_LISTENING: Duration = Duration::from_millis(500);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Link {
-    Item(String),
-    Pairing(String),
-}
-
-impl Link {
-    fn deliver(self, app: &AppHandle) {
-        let _ = match self {
-            Self::Item(name) => app.emit("open-item", name),
-            Self::Pairing(link) => app.emit("open-pairing", link),
-        };
-    }
-}
-
-fn parse(url: &Url) -> Option<Link> {
+fn parse(url: &Url) -> Option<String> {
     let plain = url.scheme() == "skinwatch"
         && url.as_str().len() <= MAX_LINK_BYTES
         && url.username().is_empty()
         && url.password().is_none()
         && url.port().is_none()
         && url.fragment().is_none();
-    if !plain {
+    if !plain || url.host_str() != Some("item") || url.query().is_some() {
         return None;
     }
-    match (url.host_str()?, url.path(), url.query()) {
-        ("pair", "" | "/", Some(_)) => {
-            let link = url.query_pairs().find(|(name, _)| name == "link")?.1;
-            let web =
-                Url::parse(&link).is_ok_and(|inner| matches!(inner.scheme(), "https" | "http"));
-            (web && link.len() <= MAX_PAIRING_BYTES).then(|| Link::Pairing(link.into_owned()))
-        }
-        ("item", path, None) => {
-            let encoded = path.strip_prefix('/')?;
-            let name = percent_decode_str(encoded).decode_utf8().ok()?;
-            let valid = !encoded.contains('/')
-                && !name.trim().is_empty()
-                && name.chars().count() <= MAX_NAME_CHARS
-                && !name.chars().any(char::is_control);
-            valid.then(|| Link::Item(name.into_owned()))
-        }
-        _ => None,
-    }
+    let encoded = url.path().strip_prefix('/')?;
+    let name = percent_decode_str(encoded).decode_utf8().ok()?;
+    let valid = !encoded.contains('/')
+        && !name.trim().is_empty()
+        && name.chars().count() <= MAX_NAME_CHARS
+        && !name.chars().any(char::is_control);
+    valid.then(|| name.into_owned())
 }
 
 enum Page {
-    Loading(Option<Link>),
+    Loading(Option<String>),
     Ready,
 }
 
@@ -69,17 +43,17 @@ impl Default for Links {
 }
 
 impl Links {
-    fn deliverable(&self, link: Link) -> Option<Link> {
+    fn deliverable(&self, name: String) -> Option<String> {
         match &mut *self.0.lock().unwrap_or_else(PoisonError::into_inner) {
-            Page::Ready => Some(link),
+            Page::Ready => Some(name),
             Page::Loading(waiting) => {
-                *waiting = Some(link);
+                *waiting = Some(name);
                 None
             }
         }
     }
 
-    fn take_waiting(&self) -> Option<Link> {
+    fn take_waiting(&self) -> Option<String> {
         let mut page = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         match std::mem::replace(&mut *page, Page::Ready) {
             Page::Loading(waiting) => waiting,
@@ -88,11 +62,11 @@ impl Links {
     }
 
     pub fn page_loaded(&self, app: &AppHandle) {
-        if let Some(link) = self.take_waiting() {
+        if let Some(name) = self.take_waiting() {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(PAGE_STARTS_LISTENING).await;
-                link.deliver(&app);
+                let _ = app.emit(OPEN_ITEM, name);
             });
         }
     }
@@ -106,8 +80,8 @@ impl Links {
 }
 
 pub fn open(app: &AppHandle, url: &Url) {
-    if let Some(link) = parse(url).and_then(|link| app.state::<Links>().deliverable(link)) {
-        link.deliver(app);
+    if let Some(name) = parse(url).and_then(|name| app.state::<Links>().deliverable(name)) {
+        let _ = app.emit(OPEN_ITEM, name);
     }
 }
 
@@ -115,23 +89,19 @@ pub fn open(app: &AppHandle, url: &Url) {
 mod tests {
     use super::*;
 
-    fn parsed(link: &str) -> Option<Link> {
+    fn parsed(link: &str) -> Option<String> {
         parse(&Url::parse(link).unwrap())
     }
 
-    fn item(name: &str) -> Link {
-        Link::Item(name.into())
+    fn item(name: &str) -> String {
+        name.into()
     }
 
     #[test]
-    fn item_and_pairing_links_are_understood() {
+    fn links_to_a_skin_are_understood() {
         assert_eq!(
             parsed("skinwatch://item/AK-47%20%7C%20Redline%20%28Field-Tested%29"),
             Some(item("AK-47 | Redline (Field-Tested)"))
-        );
-        assert_eq!(
-            parsed("skinwatch://pair?link=https%3A%2F%2Fskins.example%2F%23pair%3DABCD"),
-            Some(Link::Pairing("https://skins.example/#pair=ABCD".into()))
         );
     }
 
@@ -149,19 +119,10 @@ mod tests {
             "skinwatch://item/a?b=c",
             "skinwatch://user@item/a",
             "skinwatch://item:80/a",
-            "skinwatch://pair",
-            "skinwatch://pair?other=1",
-            "skinwatch://pair?link=ABCD",
-            "skinwatch://pair?link=javascript%3Aalert(1)",
-            "skinwatch://pair/x?link=https%3A%2F%2Fskins.example%2F",
+            "skinwatch://pair?link=https%3A%2F%2Fskins.example%2F",
         ] {
             assert_eq!(parsed(link), None, "{link}");
         }
-        let long = "a".repeat(MAX_PAIRING_BYTES);
-        assert_eq!(
-            parsed(&format!("skinwatch://pair?link=https%3A%2F%2F{long}")),
-            None
-        );
         let long = "a".repeat(MAX_NAME_CHARS + 1);
         assert_eq!(parsed(&format!("skinwatch://item/{long}")), None);
     }

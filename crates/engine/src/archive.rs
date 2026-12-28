@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -11,11 +12,14 @@ use crate::{Engine, EngineError, Prices, refresh};
 pub const ARCHIVE_REFUSED: &str = "archive_refused";
 const HISTORY_LIMIT: Duration = Duration::from_secs(3);
 
+#[derive(Default)]
 pub struct ArchivedPrices {
     pub market_id: String,
     pub updated_at: UnixMs,
     pub fetched_at: UnixMs,
     pub prices: Arc<Prices>,
+    pub answered: HashMap<String, UnixMs>,
+    pub source: Option<String>,
 }
 
 #[async_trait]
@@ -61,6 +65,7 @@ impl Engine {
                 let prices = latest.prices.iter();
                 let prices = prices.map(|(name, price)| (name.clone(), *price));
                 refresh::fill_market(&mut state, index, latest.updated_at, prices);
+                state.markets[index].source = latest.source;
                 state.prices_changed();
             }
             self.publish().await;
@@ -79,6 +84,8 @@ impl Engine {
                         updated_at: market.updated_at?,
                         fetched_at: market.fetched_at,
                         prices: market.prices.clone(),
+                        answered: market.answered.clone(),
+                        source: market.source.clone(),
                     };
                     Some((index, prices))
                 })

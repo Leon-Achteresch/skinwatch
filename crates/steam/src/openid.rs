@@ -1,14 +1,9 @@
 use std::collections::HashMap;
-use std::net::Ipv4Addr;
-use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, NaiveDateTime, TimeDelta, Utc};
 use skinwatch_core::http::{Http, HttpError};
 use subtle::ConstantTimeEq;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::task::JoinSet;
 use tokio::time::timeout;
 use url::{Url, form_urlencoded};
 
@@ -28,33 +23,12 @@ const SIGNED_FIELDS: [&str; 7] = [
     "response_nonce",
     "assoc_handle",
 ];
-const CALLBACK_PATH: &str = "/steam/callback";
 
 pub const LOGIN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const VERIFY_TIMEOUT: Duration = Duration::from_secs(10);
-const CONNECTION_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_NONCE_AGE: TimeDelta = TimeDelta::minutes(5);
-const MAX_REQUEST_BYTES: u64 = 16 * 1024;
-const MAX_CONNECTIONS: usize = 64;
-
-const BAD_REQUEST: &str = "400 Bad Request";
-const NOT_FOUND: &str = "404 Not Found";
-const METHOD_NOT_ALLOWED: &str = "405 Method Not Allowed";
-const TOO_LARGE: &str = "431 Request Header Fields Too Large";
 
 pub type Params = Vec<(String, String)>;
-
-pub struct LoginAttempt {
-    listener: TcpListener,
-    verify_url: String,
-    callback: Callback,
-}
-
-#[derive(Clone)]
-struct Callback {
-    host: String,
-    request: LoginRequest,
-}
 
 #[derive(Clone)]
 pub struct LoginRequest {
@@ -119,163 +93,6 @@ impl LoginRequest {
         answer: &Params,
     ) -> Result<String, SteamError> {
         verify(http, verify_url, answer, &self.return_to).await
-    }
-}
-
-impl LoginAttempt {
-    pub async fn start() -> Result<Self, SteamError> {
-        Self::with_verifier(PROVIDER)
-            .await
-            .ok_or(SteamError::Listener)
-    }
-
-    async fn with_verifier(verify_url: &str) -> Option<Self> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.ok()?;
-        let host = listener.local_addr().ok()?.to_string();
-        let request = LoginRequest::new(&format!("http://{host}{CALLBACK_PATH}"))?;
-        Some(Self {
-            listener,
-            verify_url: verify_url.to_owned(),
-            callback: Callback { host, request },
-        })
-    }
-
-    pub fn login_url(&self) -> &str {
-        self.callback.request.url()
-    }
-
-    pub async fn finish(self, http: &Http) -> Result<String, SteamError> {
-        timeout(LOGIN_TIMEOUT, self.receive(http))
-            .await
-            .unwrap_or(Err(SteamError::LoginTimeout))
-    }
-
-    async fn receive(self, http: &Http) -> Result<String, SteamError> {
-        let Self {
-            listener,
-            verify_url,
-            callback,
-        } = self;
-        let callback = Arc::new(callback);
-        let mut connections = JoinSet::new();
-        let (mut stream, params) = loop {
-            tokio::select! {
-                accepted = listener.accept(), if connections.len() < MAX_CONNECTIONS => match accepted {
-                    Ok((stream, _)) => {
-                        connections.spawn(timeout(CONNECTION_TIMEOUT, serve(stream, callback.clone())));
-                    }
-                    Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
-                },
-                Some(served) = connections.join_next() => {
-                    if let Ok(Ok(Some(valid))) = served {
-                        break valid;
-                    }
-                }
-            }
-        };
-        drop((listener, connections));
-        let result = callback.request.verify(http, &verify_url, &params).await;
-        let page = match &result {
-            Ok(_) => page(
-                "Fertig",
-                "Du bist angemeldet. Du kannst dieses Fenster schließen.",
-            ),
-            Err(SteamError::LoginCancelled) => page(
-                "Anmeldung abgebrochen",
-                "Du kannst dieses Fenster schließen und es in der App neu versuchen.",
-            ),
-            Err(_) => page(
-                "Anmeldung nicht bestätigt",
-                "Du kannst dieses Fenster schließen und es in der App neu versuchen.",
-            ),
-        };
-        let _ = timeout(CONNECTION_TIMEOUT, respond(&mut stream, "200 OK", &page)).await;
-        result
-    }
-}
-
-async fn serve(mut stream: TcpStream, callback: Arc<Callback>) -> Option<(TcpStream, Params)> {
-    match read_head(&mut stream)
-        .await
-        .and_then(|head| callback.accept(&head))
-    {
-        Ok(params) => Some((stream, params)),
-        Err(status) => {
-            let _ = respond(&mut stream, status, "").await;
-            None
-        }
-    }
-}
-
-async fn read_head(stream: &mut TcpStream) -> Result<String, &'static str> {
-    let mut reader = BufReader::new(stream.take(MAX_REQUEST_BYTES));
-    let mut head = String::new();
-    while !head.ends_with("\r\n\r\n") {
-        if !matches!(reader.read_line(&mut head).await, Ok(1..)) {
-            return Err(if reader.get_ref().limit() == 0 {
-                TOO_LARGE
-            } else {
-                BAD_REQUEST
-            });
-        }
-    }
-    Ok(head)
-}
-
-async fn respond(stream: &mut TcpStream, status: &str, body: &str) -> std::io::Result<()> {
-    let head = format!(
-        "HTTP/1.1 {status}\r\n\
-         Content-Type: text/html; charset=utf-8\r\n\
-         Content-Length: {}\r\n\
-         Cache-Control: no-store\r\n\
-         Referrer-Policy: no-referrer\r\n\
-         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\n\
-         X-Content-Type-Options: nosniff\r\n\
-         Connection: close\r\n\r\n",
-        body.len()
-    );
-    stream.write_all(head.as_bytes()).await?;
-    stream.write_all(body.as_bytes()).await?;
-    stream.shutdown().await
-}
-
-fn page(title: &str, text: &str) -> String {
-    format!(
-        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
-         <meta name=\"viewport\" content=\"width=device-width\"><title>{title} · Skinwatch</title><style>\
-         :root{{color-scheme:dark}}\
-         body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#101012;color:#f5f5f5;\
-         font:15px/1.5 Inter,ui-sans-serif,system-ui,sans-serif}}\
-         main{{margin:24px;max-width:360px;padding:28px 32px;border:1px solid #2a2a2a;\
-         border-radius:14px;background:#1a1a1c}}\
-         h1{{margin:0 0 8px;font-size:20px;font-weight:600}}p{{margin:0;color:#b4b4b8}}\
-         </style></head><body><main><h1>{title}</h1><p>{text}</p></main></body></html>"
-    )
-}
-
-impl Callback {
-    fn accept(&self, head: &str) -> Result<Params, &'static str> {
-        let mut lines = head.split("\r\n");
-        let request: Vec<&str> = lines.next().unwrap_or_default().split(' ').collect();
-        let [method, target, "HTTP/1.1" | "HTTP/1.0"] = request[..] else {
-            return Err(BAD_REQUEST);
-        };
-        let hosts: Vec<&str> = lines
-            .filter_map(|line| line.split_once(':'))
-            .filter(|(name, _)| name.eq_ignore_ascii_case("host"))
-            .map(|(_, value)| value.trim())
-            .collect();
-        if hosts != [self.host.as_str()] {
-            return Err(BAD_REQUEST);
-        }
-        if method != "GET" {
-            return Err(METHOD_NOT_ALLOWED);
-        }
-        let (path, query) = target.split_once('?').unwrap_or((target, ""));
-        if path != CALLBACK_PATH {
-            return Err(NOT_FOUND);
-        }
-        self.request.answer(query).ok_or(BAD_REQUEST)
     }
 }
 
@@ -363,7 +180,6 @@ fn is_confirmed(body: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
-    use tokio::task::JoinHandle;
     use wiremock::matchers::{body_string_contains, method};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -372,7 +188,8 @@ mod tests {
     const STEAM_ID: &str = "76561197960287930";
     const VALID: &str = "ns:http://specs.openid.net/auth/2.0\nis_valid:true\n";
     const INVALID: &str = include_str!("../fixtures/openid_check_authentication_invalid.txt");
-    const RETURN_TO: &str = "http://127.0.0.1:5000/steam/callback?state=ab";
+    const RETURN_URL: &str = "https://skins.example.org/steam/return";
+    const RETURN_TO: &str = "https://skins.example.org/steam/return?state=ab";
 
     fn assertion(return_to: &str) -> Params {
         let claimed_id = format!("{CLAIMED_ID_PREFIX}{STEAM_ID}");
@@ -571,90 +388,23 @@ mod tests {
         server
     }
 
-    struct Browser {
-        host: String,
-        return_to: String,
-        login: JoinHandle<Result<String, SteamError>>,
-    }
-
-    impl Browser {
-        async fn open(verify_url: &str) -> Self {
-            let attempt = LoginAttempt::with_verifier(verify_url).await.unwrap();
-            let Callback { host, request } = attempt.callback.clone();
-            let return_to = request.return_to;
-            let login = tokio::spawn(async move { attempt.finish(&Http::default()).await });
-            Self {
-                host,
-                return_to,
-                login,
-            }
-        }
-
-        async fn send(&self, request: &str) -> String {
-            let mut stream = TcpStream::connect(&self.host).await.unwrap();
-            stream.write_all(request.as_bytes()).await.unwrap();
-            let mut answer = String::new();
-            stream.read_to_string(&mut answer).await.unwrap();
-            answer
-        }
-
-        async fn get(&self, target: &str) -> String {
-            self.send(&format!(
-                "GET {target} HTTP/1.1\r\nHost: {}\r\n\r\n",
-                self.host
-            ))
-            .await
-        }
-
-        async fn call_back(&self, params: &Params) -> String {
-            let query = form_urlencoded::Serializer::new(String::new())
-                .extend_pairs(params)
-                .finish();
-            self.get(&format!("{CALLBACK_PATH}?{query}")).await
-        }
-
-        async fn sign_in(self) -> Result<String, SteamError> {
-            let answer = self.call_back(&assertion(&self.return_to)).await;
-            assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"));
-            self.login.await.unwrap()
-        }
-    }
-
-    #[tokio::test]
-    async fn sends_the_user_to_steam_with_a_matching_realm() {
-        let attempt = LoginAttempt::start().await.unwrap();
-        let url = Url::parse(attempt.login_url()).unwrap();
+    #[test]
+    fn a_public_return_address_is_its_own_realm_and_accepts_only_its_state() {
+        let request = LoginRequest::new(RETURN_URL).unwrap();
+        let url = Url::parse(request.url()).unwrap();
         assert_eq!(url.as_str().split('?').next(), Some(PROVIDER));
         let params: HashMap<_, _> = url.query_pairs().collect();
         assert_eq!(params["openid.mode"], "checkid_setup");
         assert_eq!(params["openid.ns"], NAMESPACE);
         assert_eq!(params["openid.identity"], IDENTIFIER_SELECT);
         assert_eq!(params["openid.claimed_id"], IDENTIFIER_SELECT);
-        assert!(params["openid.realm"].starts_with("http://127.0.0.1:"));
-        assert_eq!(
-            params["openid.return_to"],
-            attempt.callback.request.return_to
-        );
-        assert!(params["openid.return_to"].starts_with(&*params["openid.realm"]));
-        assert_eq!(attempt.callback.request.state.len(), 64);
-        assert_eq!(attempt.verify_url, PROVIDER);
-        let other = LoginAttempt::start().await.unwrap();
-        assert_ne!(attempt.callback.request.state, other.callback.request.state);
-    }
-
-    #[test]
-    fn a_public_return_address_is_its_own_realm_and_accepts_only_its_state() {
-        let request = LoginRequest::new("https://skins.example.org/steam/return").unwrap();
-        let url = Url::parse(request.url()).unwrap();
-        let params: HashMap<_, _> = url.query_pairs().collect();
         assert_eq!(params["openid.realm"], "https://skins.example.org/");
         assert_eq!(
             params["openid.return_to"],
-            format!(
-                "https://skins.example.org/steam/return?state={}",
-                request.state
-            )
+            format!("{RETURN_URL}?state={}", request.state)
         );
+        assert_eq!(request.state.len(), 64);
+        assert_ne!(request.state, LoginRequest::new(RETURN_URL).unwrap().state);
         let good = format!("state={}", request.state);
         assert!(request.answer(&good).is_some());
         for bad in [
@@ -669,28 +419,23 @@ mod tests {
         assert!(LoginRequest::new("kein link").is_none());
     }
 
+    async fn sign_in(request: &LoginRequest, steam: &MockServer) -> Result<String, SteamError> {
+        let answer = assertion(&request.return_to);
+        request
+            .verify(&Http::default(), &steam.uri(), &answer)
+            .await
+    }
+
     #[tokio::test]
     async fn signs_in_and_forwards_all_fields_unchanged() {
         let server = steam(ResponseTemplate::new(200).set_body_string(VALID), 1).await;
-        let browser = Browser::open(&server.uri()).await;
-        let sent = assertion(&browser.return_to);
-        let answer = browser.call_back(&sent).await;
-        assert_eq!(browser.login.await.unwrap().unwrap(), STEAM_ID);
-
-        for expected in [
-            "HTTP/1.1 200 OK\r\n",
-            "Cache-Control: no-store\r\n",
-            "Referrer-Policy: no-referrer\r\n",
-            "Content-Security-Policy: default-src 'none'",
-            "Du kannst dieses Fenster schließen",
-        ] {
-            assert!(answer.contains(expected), "{expected}");
-        }
-        assert!(!answer.contains(STEAM_ID));
+        let request = LoginRequest::new(RETURN_URL).unwrap();
+        assert_eq!(sign_in(&request, &server).await.unwrap(), STEAM_ID);
 
         let body = &server.received_requests().await.unwrap()[0].body;
         let received: Params = form_urlencoded::parse(body).into_owned().collect();
-        let mut expected: Params = sent.into_iter().filter(|(key, _)| key != "state").collect();
+        let sent = assertion(&request.return_to).into_iter();
+        let mut expected: Params = sent.filter(|(key, _)| key != "state").collect();
         expected
             .iter_mut()
             .find(|(key, _)| key == "openid.mode")
@@ -701,18 +446,19 @@ mod tests {
 
     #[tokio::test]
     async fn accepts_only_a_confirmation_from_steam() {
+        let request = LoginRequest::new(RETURN_URL).unwrap();
         let forged = steam(ResponseTemplate::new(200).set_body_string(INVALID), 1).await;
-        let result = Browser::open(&forged.uri()).await.sign_in().await;
+        let result = sign_in(&request, &forged).await;
         assert!(matches!(result, Err(SteamError::LoginRejected)));
 
         for status in [403, 429] {
             let limited = steam(ResponseTemplate::new(status), 1).await;
-            let result = Browser::open(&limited.uri()).await.sign_in().await;
+            let result = sign_in(&request, &limited).await;
             assert!(matches!(result, Err(SteamError::RateLimited)));
         }
 
         let broken = steam(ResponseTemplate::new(500).set_body_string(VALID), 1).await;
-        let result = Browser::open(&broken.uri()).await.sign_in().await;
+        let result = sign_in(&request, &broken).await;
         assert!(matches!(
             result,
             Err(SteamError::Http(HttpError::Status(500)))
@@ -720,207 +466,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancel_and_forged_callbacks_never_reach_the_verification() {
+    async fn cancelled_forged_and_replayed_answers_never_reach_the_verification() {
         let server = steam(ResponseTemplate::new(200).set_body_string(VALID), 0).await;
-        let browser = Browser::open(&server.uri()).await;
-        let mut params = assertion(&browser.return_to);
-        params[2].1 = "cancel".into();
-        assert!(browser.call_back(&params).await.contains("abgebrochen"));
-        assert!(matches!(
-            browser.login.await.unwrap(),
-            Err(SteamError::LoginCancelled)
-        ));
-
-        let browser = Browser::open(&server.uri()).await;
-        let mut params = assertion(&browser.return_to);
-        params[3].1 = "https://example.com/openid".into();
-        assert!(browser.call_back(&params).await.contains("nicht bestätigt"));
-        assert!(matches!(
-            browser.login.await.unwrap(),
-            Err(SteamError::LoginRejected)
-        ));
-    }
-
-    #[tokio::test]
-    async fn an_assertion_cannot_be_replayed_in_a_new_attempt() {
-        let server = steam(ResponseTemplate::new(200).set_body_string(VALID), 1).await;
-        let first = Browser::open(&server.uri()).await;
-        let used = assertion(&first.return_to);
-        first.call_back(&used).await;
-        assert!(first.login.await.unwrap().is_ok());
-
-        let second = Browser::open(&server.uri()).await;
-        assert!(second.call_back(&used).await.starts_with("HTTP/1.1 400"));
-        let mut params = used;
-        params[0].1 = second.return_to.rsplit_once('=').unwrap().1.to_owned();
-        second.call_back(&params).await;
-        assert!(matches!(
-            second.login.await.unwrap(),
-            Err(SteamError::LoginRejected)
-        ));
-    }
-
-    #[tokio::test]
-    async fn junk_requests_get_an_error_and_do_not_end_the_attempt() {
-        let server = steam(ResponseTemplate::new(200).set_body_string(VALID), 1).await;
-        let browser = Browser::open(&server.uri()).await;
-        let host = browser.host.clone();
-        let good = format!(
-            "{CALLBACK_PATH}?{}",
-            browser.return_to.split_once('?').unwrap().1
-        );
-
-        assert!(
-            browser
-                .get("/favicon.ico")
-                .await
-                .starts_with("HTTP/1.1 404")
-        );
-        assert!(browser.get("/").await.starts_with("HTTP/1.1 404"));
-        assert!(
-            browser
-                .get(&good.replace("callback", "callback/"))
-                .await
-                .starts_with("HTTP/1.1 404")
-        );
-        assert!(
-            browser
-                .get(&format!("{CALLBACK_PATH}?state=00"))
-                .await
-                .starts_with("HTTP/1.1 400")
-        );
-        assert!(browser.get(CALLBACK_PATH).await.starts_with("HTTP/1.1 400"));
-        assert!(
-            browser
-                .get(&format!("{good}&state=00"))
-                .await
-                .starts_with("HTTP/1.1 400")
-        );
-        for (request, status) in [
-            (
-                format!("POST {good} HTTP/1.1\r\nHost: {host}\r\n\r\n"),
-                "405",
-            ),
-            (
-                format!("GET {good} HTTP/1.1\r\nHost: example.com\r\n\r\n"),
-                "400",
-            ),
-            (
-                format!(
-                    "GET {good} HTTP/1.1\r\nHost: {}\r\n\r\n",
-                    host.replace("127.0.0.1", "localhost")
-                ),
-                "400",
-            ),
-            (
-                format!("GET {good} HTTP/1.1\r\nHost: {host}\r\nHost: example.com\r\n\r\n"),
-                "400",
-            ),
-            (format!("GET {good} HTTP/1.1\r\n\r\n"), "400"),
-            (format!("GET {good}\r\nHost: {host}\r\n\r\n"), "400"),
-            ("\r\n\r\n".into(), "400"),
-        ] {
-            assert!(
-                browser
-                    .send(&request)
-                    .await
-                    .starts_with(&format!("HTTP/1.1 {status}")),
-                "{request}"
-            );
-        }
-        assert_eq!(browser.sign_in().await.unwrap(), STEAM_ID);
-    }
-
-    #[tokio::test]
-    async fn oversized_and_binary_requests_do_not_end_the_attempt() {
-        let server = steam(ResponseTemplate::new(200).set_body_string(VALID), 1).await;
-        let browser = Browser::open(&server.uri()).await;
-        for junk in [
-            vec![b'a'; 200_000],
-            vec![0xff; 100],
-            b"GET / HTTP/1.1\r\n".repeat(5_000),
-        ] {
-            let mut stream = TcpStream::connect(&browser.host).await.unwrap();
-            let _ = stream.write_all(&junk).await;
-        }
-        assert_eq!(browser.sign_in().await.unwrap(), STEAM_ID);
-    }
-
-    #[tokio::test]
-    async fn a_hanging_connection_does_not_block_the_callback() {
-        let server = steam(ResponseTemplate::new(200).set_body_string(VALID), 1).await;
-        let browser = Browser::open(&server.uri()).await;
-        let mut silent = Vec::new();
-        for _ in 0..10 {
-            let mut stream = TcpStream::connect(&browser.host).await.unwrap();
-            stream
-                .write_all(b"GET /steam/callback?state=")
-                .await
-                .unwrap();
-            silent.push(stream);
-        }
-        let signed_in = timeout(Duration::from_secs(3), browser.sign_in())
-            .await
-            .unwrap();
-        assert_eq!(signed_in.unwrap(), STEAM_ID);
-    }
-
-    #[tokio::test]
-    async fn two_simultaneous_callbacks_are_verified_once() {
-        let slow = ResponseTemplate::new(200)
-            .set_body_string(VALID)
-            .set_delay(Duration::from_millis(200));
-        let server = steam(slow, 1).await;
-        let browser = Browser::open(&server.uri()).await;
-        let query = form_urlencoded::Serializer::new(String::new())
-            .extend_pairs(assertion(&browser.return_to))
-            .finish();
-        let request = format!(
-            "GET {CALLBACK_PATH}?{query} HTTP/1.1\r\nHost: {}\r\n\r\n",
-            browser.host
-        );
-        let mut first = TcpStream::connect(&browser.host).await.unwrap();
-        let mut second = TcpStream::connect(&browser.host).await.unwrap();
-        let (sent_first, sent_second) = tokio::join!(
-            first.write_all(request.as_bytes()),
-            second.write_all(request.as_bytes())
-        );
-        sent_first.unwrap();
-        sent_second.unwrap();
-        assert_eq!(browser.login.await.unwrap().unwrap(), STEAM_ID);
-    }
-
-    #[tokio::test]
-    async fn dropping_the_attempt_closes_the_port() {
-        let browser = Browser::open(PROVIDER).await;
-        let waiting = TcpStream::connect(&browser.host).await.unwrap();
-        browser.login.abort();
-        assert!(browser.login.await.unwrap_err().is_cancelled());
-        assert!(TcpStream::connect(&browser.host).await.is_err());
-        drop(waiting);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn gives_up_after_five_minutes() {
-        let attempt = LoginAttempt::start().await.unwrap();
         let http = Http::default();
-        let started = tokio::time::Instant::now();
-        assert!(matches!(
-            attempt.finish(&http).await,
-            Err(SteamError::LoginTimeout)
-        ));
-        assert_eq!(started.elapsed().as_secs(), 300);
+        let request = LoginRequest::new(RETURN_URL).unwrap();
+        let mut cancelled = assertion(&request.return_to);
+        cancelled[2].1 = "cancel".into();
+        let result = request.verify(&http, &server.uri(), &cancelled).await;
+        assert!(matches!(result, Err(SteamError::LoginCancelled)));
+
+        let mut forged = assertion(&request.return_to);
+        forged[3].1 = "https://example.com/openid".into();
+        let result = request.verify(&http, &server.uri(), &forged).await;
+        assert!(matches!(result, Err(SteamError::LoginRejected)));
+
+        let older = LoginRequest::new(RETURN_URL).unwrap();
+        let replayed = assertion(&older.return_to);
+        let result = request.verify(&http, &server.uri(), &replayed).await;
+        assert!(matches!(result, Err(SteamError::LoginRejected)));
     }
 
     proptest! {
         #[test]
-        fn random_requests_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..300), text in ".*", nonce in ".{0,40}") {
+        fn random_answers_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..300), text in ".*", nonce in ".{0,40}") {
             let request = LoginRequest { state: "ab".into(), return_to: RETURN_TO.into(), url: String::new() };
-            let callback = Callback { host: "127.0.0.1:1".into(), request };
-            prop_assert!(callback.accept(&String::from_utf8_lossy(&bytes)).is_err());
-            prop_assert!(callback.accept(&text).is_err());
-            let request = format!("GET {CALLBACK_PATH}?state=ab&{text} HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n");
-            if let Ok(params) = callback.accept(&request) {
+            prop_assert!(request.answer(&text).is_none());
+            if let Some(params) = request.answer(&format!("state=ab&{text}")) {
                 prop_assert!(check(&params).is_err());
             }
             let _ = check(&with("openid.response_nonce", &nonce));

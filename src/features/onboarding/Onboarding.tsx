@@ -1,16 +1,16 @@
+import { Timer } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ReactNode, useState } from 'react'
 import type { AppState } from '@/bindings/AppState'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Display'
 import { ErrorText } from '@/components/ui/Motion'
-import { ConnectScreen } from '@/features/pairing/ConnectScreen'
+import { LogoParade } from '@/features/login/LogoParade'
 import { NotificationsRow } from '@/features/settings/NotificationsRow'
 import { RefreshInterval } from '@/features/settings/RefreshInterval'
 import { Row } from '@/features/settings/Row'
 import { SteamAccountRow, SteamConnect } from '@/features/settings/SteamConnect'
 import { errorMessage } from '@/lib/api'
-import { usePlatform } from '@/lib/platform'
 import { useCommand } from '@/lib/queries'
 import { ListSearch } from './ListSearch'
 
@@ -22,10 +22,8 @@ const STEPS = [
 const LAST = STEPS.length - 1
 
 export function Onboarding({ state }: { state: AppState }) {
-  const { local, device } = usePlatform()
   const [step, setStep] = useState(0)
   const [direction, setDirection] = useState(0)
-  const [entering, setEntering] = useState(local)
   const [draft, setDraft] = useState({
     refreshMinutes: state.settings.refreshMinutes,
     notifications: state.settings.notifications,
@@ -38,18 +36,6 @@ export function Onboarding({ state }: { state: AppState }) {
   }
   const skipsSteam = step === 0 && !state.account
 
-  if (entering) {
-    return (
-      <ConnectScreen>
-        <div className="border-line mt-5 border-t pt-5">
-          <Button className="h-10 w-full" onClick={() => setEntering(false)}>
-            {device === 'mac' ? 'Nur auf diesem Mac nutzen' : 'Nur auf diesem Computer nutzen'}
-          </Button>
-        </div>
-      </ConnectScreen>
-    )
-  }
-
   return (
     <div className="flex h-full flex-col">
       <div data-tauri-drag-region className="h-11 shrink-0 max-md:h-[env(safe-area-inset-top)]" />
@@ -60,18 +46,22 @@ export function Onboarding({ state }: { state: AppState }) {
             <h1 className="mt-6 text-[28px] leading-tight font-semibold tracking-tight">{title}</h1>
             <p className="text-soft mt-2">{text}</p>
             <div className="mt-7 min-h-77 max-md:min-h-0">
-              {step === 0 &&
-                (state.account ? (
-                  <Panel>
-                    <SteamAccountRow account={state.account} />
-                  </Panel>
-                ) : (
-                  <SteamConnect />
-                ))}
+              {step === 0 && (
+                <>
+                  {state.account ? (
+                    <Panel>
+                      <SteamAccountRow account={state.account} />
+                    </Panel>
+                  ) : (
+                    <SteamConnect />
+                  )}
+                  <LogoParade className="mt-10" />
+                </>
+              )}
               {step === 1 && <ListSearch />}
               {step === LAST && (
                 <Panel>
-                  <Row label="Preise laden" hint="Abstand in Minuten">
+                  <Row icon={Timer} label="Preise laden" hint="Abstand in Minuten">
                     <RefreshInterval minutes={draft.refreshMinutes} onChange={(refreshMinutes) => setDraft({ ...draft, refreshMinutes })} />
                   </Row>
                   <NotificationsRow checked={draft.notifications} onChange={(notifications) => setDraft({ ...draft, notifications })} />
@@ -85,10 +75,6 @@ export function Onboarding({ state }: { state: AppState }) {
           <footer className="mt-7 flex items-center justify-between">
             {step > 0 ? (
               <Button variant="ghost" className="-ml-4" onClick={() => go(-1)}>
-                Zurück
-              </Button>
-            ) : local ? (
-              <Button variant="ghost" className="-ml-4" onClick={() => setEntering(true)}>
                 Zurück
               </Button>
             ) : (

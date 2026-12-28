@@ -5,7 +5,7 @@ use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, TimeDelta, Utc, Weekd
 use serde_json::{Map, Value};
 use skinwatch_core::http::{Http, HttpError};
 use skinwatch_core::names::with_phase;
-use skinwatch_core::types::UnixMs;
+use skinwatch_core::types::{AppliedSticker, UnixMs};
 
 use crate::SteamError;
 use crate::catalog::Catalog;
@@ -19,6 +19,8 @@ const MAX_PAGES: usize = 100;
 const MAX_EXPORT_BYTES: usize = 32 * 1024 * 1024;
 const MAX_COUNT: u64 = 1_000_000;
 const MAX_PAINT_SEED: u32 = 1_000;
+const MAX_STICKERS: usize = 10;
+const MAX_TITLE: usize = 200;
 const INSPECT_URL: &str = "steam://run/730//+csgo_econ_action_preview%20";
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -32,6 +34,10 @@ pub struct OwnedItem {
     pub tradable_after: Option<UnixMs>,
     pub float_value: Option<f64>,
     pub paint_seed: Option<u32>,
+    #[serde(default)]
+    pub stickers: Vec<AppliedSticker>,
+    #[serde(default)]
+    pub charm: Option<String>,
     pub inspect_url: Option<String>,
 }
 
@@ -213,6 +219,8 @@ impl<'a> Collector<'a> {
             tradable_after,
             float_value,
             paint_seed,
+            stickers: stickers(description, certificate.as_ref()),
+            charm: applied(description, "keychain_info").next(),
             inspect_url: certificate
                 .map(|(hex, _)| format!("{INSPECT_URL}{}", hex.to_ascii_uppercase())),
         };
@@ -252,6 +260,52 @@ impl<'a> Collector<'a> {
             hidden_count: u32::try_from(hidden).unwrap_or(u32::MAX),
         }
     }
+}
+
+fn applied<'v>(description: &'v Value, kind: &'v str) -> impl Iterator<Item = String> + 'v {
+    rows(description.get("descriptions"))
+        .iter()
+        .filter(move |line| text(line, "name") == Some(kind))
+        .filter_map(|line| text(line, "value"))
+        .flat_map(|html| html.split("title=\"").skip(1))
+        .filter_map(|rest| {
+            let title = plain_text(rest.split_once('"')?.0);
+            let (kind, name) = title.split_once(": ")?;
+            let is_known = matches!(
+                kind,
+                "Sticker" | "Charm" | "Sticker Slab" | "Souvenir Charm"
+            );
+            (is_known && title.len() <= MAX_TITLE).then(|| format!("{kind} | {name}"))
+        })
+}
+
+fn plain_text(html: &str) -> String {
+    html.replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#039;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+fn stickers(description: &Value, certificate: Option<&(&str, Certificate)>) -> Vec<AppliedSticker> {
+    let names: Vec<_> = applied(description, "sticker_info")
+        .take(MAX_STICKERS)
+        .collect();
+    let wear = certificate.map_or(&[][..], |(_, certificate)| &certificate.sticker_wear);
+    let is_scraped = |index: usize| {
+        if wear.len() == names.len() {
+            wear[index] > 0.0
+        } else {
+            wear.iter().any(|wear| *wear > 0.0)
+        }
+    };
+    let scraped: Vec<_> = (0..names.len()).map(is_scraped).collect();
+    names
+        .into_iter()
+        .zip(scraped)
+        .map(|(name, scraped)| AppliedSticker { name, scraped })
+        .collect()
 }
 
 fn genuine_certificate<'v>(
@@ -430,6 +484,69 @@ mod tests {
             {"propertyid": 6, "string_value": certificate},
         ]}]});
         export(&page(&[(9, "3")], properties).to_string()).unwrap()
+    }
+
+    fn decorated(titles: &[&str], charm: Option<&str>, certificate: &str) -> OwnedItem {
+        let html = |id: &str, titles: &[&str]| {
+            let images = titles.iter().map(|title| {
+                format!("<img width=64 height=48 src=\"https://cdn.steamstatic.com/a.png\" title=\"{title}\">")
+            });
+            let images: String = images.collect();
+            format!(
+                "<br><div id=\"{id}\"><center>{images}<br>{}</center></div>",
+                titles.join(", ")
+            )
+        };
+        let mut lines = vec![json!({"type": "html", "value": " ", "name": "blank"})];
+        lines.push(json!({"value": html("sticker_info", titles), "name": "sticker_info"}));
+        if let Some(charm) = charm {
+            lines.push(json!({"value": html("keychain_info", &[charm]), "name": "keychain_info"}));
+        }
+        let mut page = page(
+            &[(54_402_809_301, "1")],
+            json!({"asset_properties": [
+                {"assetid": "54402809301", "asset_properties": [{"propertyid": 6, "string_value": certificate}]}
+            ]}),
+        );
+        page["descriptions"][0] = json!({
+            "classid": "1", "instanceid": "0", "market_hash_name": "AK-47 | Redline (Field-Tested)",
+            "tradable": 1, "marketable": 1, "commodity": 0, "descriptions": lines,
+        });
+        export(&page.to_string()).unwrap().items.remove(0)
+    }
+
+    #[test]
+    fn stickers_keep_their_names_and_scratches() {
+        const SCRAPED: &str = "0010D5FBA3D5CA011807209A0228053004389CFDEFF10340BC02620A08001098081D00000000620A08011086151D28D63A3F620A080210A4101D00000000620A0803108D011D00000000728CF640";
+        let titles = [
+            "Sticker: G2 Esports (Holo) | MLG Columbus 2016",
+            "Sticker: shox (Foil) | Boston 2018",
+            "Sticker: Don&#39;t Worry, I&#39;m Pro",
+            "Sticker: Epsilon eSports (Holo) | Cologne 2014",
+        ];
+        let item = decorated(&titles, Some("Charm: Lil&#39; Ava"), SCRAPED);
+        let found: Vec<_> = item
+            .stickers
+            .iter()
+            .map(|sticker| (sticker.name.as_str(), sticker.scraped))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("Sticker | G2 Esports (Holo) | MLG Columbus 2016", false),
+                ("Sticker | shox (Foil) | Boston 2018", true),
+                ("Sticker | Don't Worry, I'm Pro", false),
+                ("Sticker | Epsilon eSports (Holo) | Cologne 2014", false),
+            ]
+        );
+        assert_eq!(item.charm.as_deref(), Some("Charm | Lil' Ava"));
+        let unsure = decorated(&titles[..2], None, SCRAPED);
+        assert!(unsure.stickers.iter().all(|sticker| sticker.scraped));
+        assert_eq!(unsure.charm, None);
+        let clean = decorated(&titles, None, "");
+        assert!(clean.stickers.iter().all(|sticker| !sticker.scraped));
+        let foreign = decorated(&["Patch: X", "ohne", "Sticker: "], None, "");
+        assert_eq!(foreign.stickers.len(), 1);
     }
 
     #[test]

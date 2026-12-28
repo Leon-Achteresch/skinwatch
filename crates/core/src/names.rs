@@ -34,6 +34,18 @@ fn split_wear(name: &str) -> (&str, Option<&'static str>) {
         .unwrap_or((name, None))
 }
 
+pub fn wear_rank(wear: &str) -> Option<usize> {
+    WEARS
+        .iter()
+        .position(|known| known.trim_matches([' ', '(', ')']) == wear)
+}
+
+pub fn wear_name(rank: usize) -> Option<&'static str> {
+    WEARS
+        .get(rank)
+        .map(|wear| wear.trim_matches([' ', '(', ')']))
+}
+
 fn split_star(name: &str) -> (&str, &str) {
     name.split_at(if name.starts_with("★ ") {
         "★ ".len()

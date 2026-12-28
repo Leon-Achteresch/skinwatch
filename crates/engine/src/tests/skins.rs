@@ -17,9 +17,17 @@ fn write_catalog(dir: &Path, names: &[&str], skins: Value) {
         "items": items,
         "phases": [],
         "skins": skins,
+        "bare": { "★ Bayonet": { "collections": [], "crates": [0] } },
         "sources": [{ "name": "Phoenix", "imageUrl": null }],
     });
     std::fs::write(dir.join("catalog.json"), catalog.to_string()).unwrap();
+}
+
+fn forget_contents(dir: &Path) {
+    let file = dir.join("catalog.json");
+    let mut catalog: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    catalog.as_object_mut().unwrap().remove("bare");
+    std::fs::write(file, catalog.to_string()).unwrap();
 }
 
 fn paint(paint_index: u32) -> Value {
@@ -191,9 +199,17 @@ async fn the_search_shows_one_priced_hit_per_skin() {
 
 #[test]
 fn a_catalog_without_details_is_loaded_again_soon() {
-    for (skins, due) in [(json!({}), true), (json!({ "x": paint(1) }), false)] {
+    let known = json!({ "x": paint(1) });
+    for (skins, is_old, due) in [
+        (json!({}), false, true),
+        (known.clone(), true, true),
+        (known, false, false),
+    ] {
         let dir = tempfile::tempdir().unwrap();
         write_catalog(dir.path(), &[REDLINE], skins);
+        if is_old {
+            forget_contents(dir.path());
+        }
         let planned = Schedule::success(START, DAY);
         let (stored, _) = Db::open(dir.path(), START).unwrap();
         stored

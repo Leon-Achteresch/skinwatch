@@ -1,15 +1,14 @@
-use std::sync::atomic::Ordering;
-
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use skinwatch_client::ClientError;
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
-use crate::{Shell, autostart, connection, links, popover, windows};
+use crate::session::{self, Shell};
+use crate::{autostart, links, popover, windows};
 
-const POPOVER_COMMANDS: [&str; 16] = [
+const POPOVER_COMMANDS: [&str; 17] = [
     "get_state",
     "search_items",
     "search_skins",
@@ -20,6 +19,7 @@ const POPOVER_COMMANDS: [&str; 16] = [
     "compute_plan",
     "get_inventory",
     "list_alerts",
+    "list_notices",
     "refresh_prices",
     "mark_alerts_seen",
     "open_url",
@@ -64,49 +64,40 @@ pub async fn call(
     if window.label() == windows::MAIN && ["get_state", "connection_status"].contains(&&*name) {
         links::page_loaded(app);
     }
-    let leaving = app.state::<Shell>().leaving.load(Ordering::Relaxed);
-    if !leaving && result.as_ref().is_err_and(|error| error.code == "unpaired") {
-        let _ = app.emit("unpaired", ());
-    }
     result
 }
 
 async fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, ClientError> {
-    let service = &app.state::<Shell>().service;
+    let shell = app.state::<Shell>();
     match name {
-        "connection_status" => Ok(service.status()),
-        "connection_open" => {
-            let link: String = arg(&args, "link")?;
-            let device_name: String = arg(&args, "deviceName")?;
-            connection::open(app, skinwatch_client::pair(&link, &device_name)).await
-        }
+        "connection_status" => Ok(shell.status()),
         "connection_login" => {
             let server: String = arg(&args, "server")?;
             let email: String = arg(&args, "email")?;
             let password: String = arg(&args, "password")?;
             let device_name: String = arg(&args, "deviceName")?;
             let login = skinwatch_client::login(&server, &email, &password, &device_name);
-            connection::open(app, login).await
+            session::open(app, login).await
         }
-        "connection_copied" => {
-            let copied = connection::take_copied(&app.state::<Shell>()).await?;
-            Ok(json!(copied))
-        }
-        "connection_close" => connection::close(app).await,
+        "connection_copied" => Ok(json!(shell.take_copied().await?)),
+        "connection_close" => session::close(app).await,
+        "service_status" => Ok(shell.collector.status()),
+        "service_set_active" => shell.collector.set_active(arg(&args, "active")?),
         "get_state" => {
-            let mut state = service.call(name, args).await?;
+            let mut state = shell.call(name, args).await?;
             autostart::fill_in(app, state.get_mut("settings"));
             Ok(state)
         }
-        "update_settings" => autostart::update_settings(app, service, args).await,
+        "update_settings" => autostart::update_settings(app, &shell, args).await,
         "steam_login" => {
-            let account = service.steam_login(|url| open_browser(app, url)).await?;
+            let client = shell.client()?;
+            let account = client.steam_login(|url| open_browser(app, url)).await?;
             windows::show_main(app);
             Ok(account)
         }
-        "open_url" => open_page(app, &service.call("check_url", args).await?),
+        "open_url" => open_page(app, &shell.call("check_url", args).await?),
         "open_inventory_page" => {
-            open_page(app, &service.call("inventory_page_url", Value::Null).await?)
+            open_page(app, &shell.call("inventory_page_url", Value::Null).await?)
         }
         "show_main_window" => {
             windows::show_main(app);
@@ -116,7 +107,7 @@ async fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, ClientEr
             popover::hide(app);
             Ok(Value::Null)
         }
-        _ => service.call(name, args).await,
+        _ => shell.call(name, args).await,
     }
 }
 
@@ -167,11 +158,10 @@ mod tests {
             "set_market_fees",
             "update_settings",
             "open_inventory_page",
-            "phone_status",
-            "phone_set_enabled",
-            "phone_create_pairing",
-            "phone_revoke",
-            "connection_open",
+            "get_account",
+            "remove_device",
+            "service_status",
+            "service_set_active",
             "connection_login",
             "connection_copied",
             "connection_close",
@@ -180,6 +170,18 @@ mod tests {
             "check_url",
             "inventory_page_url",
             "get_widget",
+            "price_demand",
+            "import_account",
+            "skin_insights",
+            "list_bargains",
+            "swap_options",
+            "check_contract",
+            "build_plan",
+            "case_values",
+            "specimen",
+            "get_depot",
+            "set_purchase",
+            "settle_purchase",
         ];
         for command in writing {
             assert!(!permitted(windows::POPOVER, command), "{command}");

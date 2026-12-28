@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use skinwatch_core::types::SteamAccount;
-use skinwatch_steam::openid::{LOGIN_TIMEOUT, LoginAttempt, LoginRequest, Params, random_id};
+use skinwatch_steam::openid::{LOGIN_TIMEOUT, LoginRequest, Params, random_id};
 use skinwatch_steam::{SteamError, profile};
 use tokio::sync::watch;
 use tokio::time::{Instant, timeout};
@@ -69,30 +69,6 @@ async fn replaced(login: &mut watch::Receiver<Login>, mine: u64) {
 }
 
 impl Engine {
-    pub async fn steam_login(
-        &self,
-        open_browser: impl Fn(&str) -> Result<(), EngineError> + Send,
-    ) -> Result<SteamAccount, EngineError> {
-        let mut login = self.login.subscribe();
-        let mut mine = 0;
-        self.login.send_modify(|login| {
-            login.restart(None);
-            mine = login.attempt;
-        });
-        let account = async {
-            let attempt = LoginAttempt::start().await?;
-            open_browser(attempt.login_url())?;
-            let steam_id = attempt.finish(&self.http).await?;
-            Ok::<_, EngineError>(self.verified_account(steam_id).await)
-        };
-        let account = tokio::select! {
-            biased;
-            () = replaced(&mut login, mine) => return Err(SteamError::LoginCancelled.into()),
-            account = account => account?,
-        };
-        self.set_account(account).await
-    }
-
     pub async fn steam_cancel_login(&self) -> Result<(), EngineError> {
         self.login.send_modify(|login| login.restart(None));
         Ok(())

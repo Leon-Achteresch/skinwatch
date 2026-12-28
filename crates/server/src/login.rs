@@ -70,6 +70,10 @@ impl Login {
         }
     }
 
+    pub fn owner(&self) -> &str {
+        &self.owner
+    }
+
     pub async fn check(
         &self,
         from: IpAddr,

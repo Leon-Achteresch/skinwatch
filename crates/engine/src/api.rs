@@ -41,6 +41,19 @@ pub const COMMANDS: &[&str] = &[
     "check_url",
     "inventory_page_url",
     "get_widget",
+    "price_demand",
+    "import_account",
+    "skin_insights",
+    "list_bargains",
+    "swap_options",
+    "check_contract",
+    "build_plan",
+    "case_values",
+    "specimen",
+    "get_depot",
+    "set_purchase",
+    "settle_purchase",
+    "list_notices",
 ];
 
 fn arg<T: DeserializeOwned>(args: &mut Value, name: &str) -> Result<T, EngineError> {
@@ -143,12 +156,31 @@ impl Engine {
             "update_settings" => reply(self.update_settings(arg(args, "settings")?).await?),
             "list_alerts" => reply(self.list_alerts().await?),
             "mark_alerts_seen" => reply(self.mark_alerts_seen().await?),
+            "list_notices" => reply(self.list_notices().await?),
+            "get_depot" => reply(self.get_depot().await?),
+            "set_purchase" => {
+                let asset_id: String = arg(args, "assetId")?;
+                reply(self.set_purchase(asset_id, arg(args, "purchase")?).await?)
+            }
+            "settle_purchase" => {
+                let id: i64 = arg(args, "id")?;
+                reply(self.settle_purchase(id, arg(args, "soldCents")?).await?)
+            }
             "check_url" => {
                 let url: String = arg(args, "url")?;
                 reply(self.check_url(&url)?.as_str())
             }
             "inventory_page_url" => reply(self.inventory_page_url()?.as_str()),
             "get_widget" => reply(self.widget_snapshot().await?),
+            "price_demand" => reply(self.price_demand()),
+            "import_account" => reply(self.import_account(arg(args, "data")?).await?),
+            "skin_insights" => reply(self.skin_insights(arg(args, "names")?).await?),
+            "list_bargains" => reply(self.list_bargains().await?),
+            "swap_options" => reply(self.swap_options().await?),
+            "check_contract" => reply(self.check_contract(arg(args, "picks")?).await?),
+            "build_plan" => reply(self.build_plan(arg(args, "name")?).await?),
+            "case_values" => reply(self.case_values().await?),
+            "specimen" => reply(self.specimen(arg(args, "query")?).await?),
             _ => Err(EngineError::new(
                 "unsupported",
                 "Das geht nur in der Desktop-App.",
@@ -166,6 +198,7 @@ impl EngineEvent {
             Self::EntriesUpdated => Some("entries-updated"),
             Self::LoadoutsUpdated => Some("loadouts-updated"),
             Self::Alert(_) => Some("alert"),
+            Self::Notice(_) => Some("notice"),
             Self::Widget(_) => Some("widget"),
         }
     }
@@ -174,6 +207,7 @@ impl EngineEvent {
         match self {
             Self::StateChanged(state) => reply(state),
             Self::Alert(alert) => reply(alert),
+            Self::Notice(notice) => reply(notice),
             Self::Widget(snapshot) => reply(snapshot),
             Self::PricesUpdated
             | Self::InventoryUpdated

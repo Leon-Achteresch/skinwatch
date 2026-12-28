@@ -8,7 +8,8 @@ use std::time::Duration;
 
 pub use link::Connection;
 use reqwest::header::{
-    ACCEPT, ACCEPT_ENCODING, COOKIE, HeaderMap, HeaderValue, ORIGIN, SET_COOKIE,
+    ACCEPT, ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue,
+    ORIGIN, SET_COOKIE,
 };
 use reqwest::redirect::Policy;
 use reqwest::{RequestBuilder, Response, StatusCode, Url};
@@ -65,7 +66,7 @@ impl ClientError {
     fn unpaired() -> Self {
         Self::new(
             "unpaired",
-            "Dieses Gerät ist nicht mehr mit dem Server verbunden.",
+            "Du bist auf diesem Gerät nicht mehr angemeldet.",
         )
     }
 
@@ -84,12 +85,6 @@ pub enum ClientEvent {
     Unpaired,
 }
 
-pub async fn pair(link: &str, device_name: &str) -> Result<Connection, ClientError> {
-    let (server, code) = link::parse(link)?;
-    let body = json!({ "code": code, "deviceName": device_name });
-    enter(server, "/pair", body).await
-}
-
 pub async fn login(
     server: &str,
     email: &str,
@@ -98,11 +93,7 @@ pub async fn login(
 ) -> Result<Connection, ClientError> {
     let server = link::parse_server(server)?;
     let body = json!({ "email": email, "password": password, "deviceName": device_name });
-    enter(server, "/api/login", body).await
-}
-
-async fn enter(server: Url, path: &str, body: Value) -> Result<Connection, ClientError> {
-    let response = send(post(&http()?, &server, path).json(&body)).await?;
+    let response = send(post(&http()?, &server, "/api/login").json(&body)).await?;
     let token = session_token(response.headers());
     answer(response).await.map_err(|error| match &*error.code {
         "unpaired" => ClientError::unexpected(),
@@ -215,10 +206,30 @@ impl Client {
         {
             return Err(ClientError::new("unsupported", "Das gibt es hier nicht."));
         }
+        let args = if args.is_null() { json!({}) } else { args };
+        self.ask(command, |request| request.json(&args)).await
+    }
+
+    pub async fn contribute(&self, packed: Vec<u8>) -> Result<bool, ClientError> {
+        let answer = self
+            .ask("contribute", |request| {
+                request
+                    .header(CONTENT_TYPE, "application/json")
+                    .header(CONTENT_ENCODING, "gzip")
+                    .body(packed)
+            })
+            .await?;
+        Ok(answer["taken"] == true)
+    }
+
+    async fn ask(
+        &self,
+        command: &str,
+        fill: impl FnOnce(RequestBuilder) -> RequestBuilder,
+    ) -> Result<Value, ClientError> {
         let request = post(&self.http(), &self.server, &format!("/api/{command}"))
-            .header(COOKIE, self.cookie.clone())
-            .json(&if args.is_null() { json!({}) } else { args });
-        let result = answer(send(request).await?).await;
+            .header(COOKIE, self.cookie.clone());
+        let result = answer(send(fill(request)).await?).await;
         if result.as_ref().is_err_and(|error| error.code == "unpaired") {
             self.wake.notify_one();
         }

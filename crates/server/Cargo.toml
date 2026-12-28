@@ -26,8 +26,7 @@ axum = { version = "0.8", default-features = false, features = ["json", "tokio"]
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", default-features = false, features = ["service", "tokio"] }
 getrandom = { version = "0.4", features = ["std"] }
-if-addrs = "0.16"
-qrcode = { version = "0.15", default-features = false, features = ["std", "svg"] }
+hmac = "0.13"
 sha2 = "0.11"
 subtle = "2"
 skinwatch-core.workspace = true

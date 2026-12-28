@@ -6,6 +6,7 @@ import { cx } from '@/lib/cx'
 import { formatMoney, splitName } from '@/lib/format'
 import { type ImageSize, imageSources, isPadded } from '@/lib/images'
 import { marketLogo } from '@/lib/logos'
+import { Dots } from './Effects'
 import { Independent } from './Motion'
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
@@ -71,8 +72,9 @@ export function Skeleton({ className }: { className?: string }) {
   )
 }
 
-export function EmptyState({ icon, title, text, children }: {
-  icon: ReactNode
+export function EmptyState({ icon, picture, title, text, children }: {
+  icon?: ReactNode
+  picture?: ReactNode
   title: string
   text: string
   children?: ReactNode
@@ -83,14 +85,21 @@ export function EmptyState({ icon, title, text, children }: {
       animate={{ opacity: 1, y: 0 }}
       className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center"
     >
-      <motion.div
-        initial={{ scale: 0.6 }}
-        animate={{ scale: 1 }}
-        transition={{ type: 'spring', visualDuration: 0.4, bounce: 0.4 }}
-        className="border-line bg-raised text-soft flex size-10 items-center justify-center rounded-full border [&_svg]:size-5"
-      >
-        {icon}
-      </motion.div>
+      <div className="relative mb-2">
+        <span className={cx('absolute -inset-y-9', picture ? '-inset-x-4' : '-inset-x-24')}>
+          <Dots className="opacity-40 [mask-image:radial-gradient(closest-side,#000,transparent)]" />
+        </span>
+        {picture ?? (
+          <motion.div
+            initial={{ scale: 0.4, rotate: -20 }}
+            animate={{ scale: 1, rotate: 0 }}
+            transition={{ type: 'spring', visualDuration: 0.45, bounce: 0.5 }}
+            className="border-line bg-raised relative flex size-14 items-center justify-center rounded-2xl border [&_svg]:size-6"
+          >
+            {icon}
+          </motion.div>
+        )}
+      </div>
       <div className="max-w-sm">
         <h2 className="text-sm font-semibold">{title}</h2>
         <p className="text-soft mt-1">{text}</p>
@@ -100,7 +109,12 @@ export function EmptyState({ icon, title, text, children }: {
   )
 }
 
-export function ItemImage({ src, size = 'small', className }: { src: string | null; size?: ImageSize; className?: string }) {
+export function ItemImage({ src, size = 'small', glow, className }: {
+  src: string | null
+  size?: ImageSize
+  glow?: string | null
+  className?: string
+}) {
   const [failed, setFailed] = useState<string[]>([])
   const [loaded, setLoaded] = useState<string | null>(null)
   const source = src ? imageSources(src, size).find((candidate) => !failed.includes(candidate)) : undefined
@@ -112,7 +126,14 @@ export function ItemImage({ src, size = 'small', className }: { src: string | nu
     )
   }
   return (
-    <span className={cx('bg-raised flex shrink-0 items-center justify-center rounded-lg', className)}>
+    <span className={cx('bg-raised flex shrink-0 items-center justify-center rounded-lg', glow && 'relative isolate overflow-hidden', className)}>
+      {glow && (
+        <span
+          aria-hidden
+          style={{ color: glow }}
+          className="absolute inset-0 -z-10 border-b-2 border-current opacity-40 [background:radial-gradient(90%_70%_at_50%_100%,currentColor,transparent)]"
+        />
+      )}
       <Independent>
         <motion.img
           src={source}

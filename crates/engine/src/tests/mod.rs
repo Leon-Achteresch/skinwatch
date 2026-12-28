@@ -1,6 +1,10 @@
+mod account;
 mod archive;
 mod commands;
+mod contribute;
+mod depot;
 mod faults;
+mod insight;
 mod loadouts;
 mod login;
 mod prices;
@@ -204,11 +208,13 @@ fn config(dir: &Path, markets: &[&Arc<Fake>]) -> EngineConfig {
         data_dir: dir.to_owned(),
         rates_url: "http://127.0.0.1:9/".into(),
         steam_url: "http://127.0.0.1:9".into(),
+        history_url: "http://127.0.0.1:9".into(),
         markets: markets
             .iter()
             .map(|market| (*market).clone() as SharedMarket)
             .collect(),
         archive: None,
+        accounts: None,
     }
 }
 

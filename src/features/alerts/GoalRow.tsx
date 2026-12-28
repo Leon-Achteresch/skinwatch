@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, RotateCw } from 'lucide-react'
+import { Flag, PartyPopper, RotateCw, ShoppingCart, Tag } from 'lucide-react'
 import { motion } from 'motion/react'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { IconButton } from '@/components/ui/Button'
 import { MoneyInput, Toggle } from '@/components/ui/Controls'
 import { Badge, ItemImage, ItemName, MarketName, PriceRange, Skeleton } from '@/components/ui/Display'
+import { Burst } from '@/components/ui/Effects'
 import { AnimatedMoney, Independent, ListRow } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
@@ -14,6 +15,8 @@ import { formatMoney } from '@/lib/format'
 import { isSerious, WARNING_TEXT } from '@/lib/labels'
 import { useCommand, useComparison } from '@/lib/queries'
 import { goalProgress, hasGoal, ROW_BUTTON } from './logic'
+
+const SPARKS = ['#b8f03c', '#ffffff', '#f5a524']
 
 export function GoalRow({ entry, onOpen }: { entry: WatchEntry; onOpen: () => void }) {
   const update = useCommand('update_entry')
@@ -47,10 +50,24 @@ export function GoalRow({ entry, onOpen }: { entry: WatchEntry; onOpen: () => vo
     <ListRow className="hover:bg-raised/60 first:rounded-t-2xl last:rounded-b-2xl">
       <div className="relative grid min-h-16 grid-cols-[minmax(0,1fr)_150px_140px_104px_36px] items-center gap-x-4 min-[1100px]:grid-cols-[minmax(0,1fr)_160px_220px_112px_36px] px-4 py-2.5 max-desk:grid-cols-[minmax(0,1fr)_minmax(0,8rem)_36px] max-desk:gap-y-2 max-desk:py-3">
         <div className="flex min-w-0 items-center gap-3 max-desk:col-span-2">
-          <ItemImage src={item.imageUrl} className="h-12 w-16" />
-          <button type="button" onClick={onOpen} className={ROW_BUTTON}>
-            <ItemName item={item} />
-          </button>
+          <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-14 w-18" />
+          <div className="min-w-0">
+            <button type="button" onClick={onOpen} className={ROW_BUTTON}>
+              <ItemName item={item} />
+            </button>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              <Badge>
+                {side === 'sell' ? <Tag className="size-3" aria-hidden /> : <ShoppingCart className="size-3" aria-hidden />}
+                {side === 'sell' ? 'Verkaufen' : 'Kaufen'}
+                {entry.quantity > 1 && `, ${entry.quantity} Stück`}
+              </Badge>
+              {best?.warnings.filter(isSerious).map((warning) => (
+                <Badge key={warning} tone="warn">
+                  {WARNING_TEXT[warning]}
+                </Badge>
+              ))}
+            </div>
+          </div>
         </div>
 
         {comparison.isPending ? (
@@ -109,18 +126,6 @@ export function GoalRow({ entry, onOpen }: { entry: WatchEntry; onOpen: () => vo
         <div className="relative z-10 flex max-desk:col-start-3 max-desk:row-start-1">
           <Toggle checked={entry.alertEnabled} onChange={(alertEnabled) => void save({ alertEnabled })} label={`Alarm für ${item.name}`} />
         </div>
-
-        <div className="col-span-full mt-1 flex flex-wrap gap-1.5 pl-19 max-desk:mt-0 max-desk:pl-0">
-          <Badge>
-            {side === 'sell' ? 'Verkaufen' : 'Kaufen'}
-            {entry.quantity > 1 && `, ${entry.quantity} Stück`}
-          </Badge>
-          {best?.warnings.filter(isSerious).map((warning) => (
-            <Badge key={warning} tone="warn">
-              {WARNING_TEXT[warning]}
-            </Badge>
-          ))}
-        </div>
       </div>
     </ListRow>
   )
@@ -137,27 +142,42 @@ function Goal({ entry, bestCents, loading }: { entry: WatchEntry; bestCents: num
   const words = alertEnabled ? state : `${state}, Alarm aus`
   return (
     <div className="max-desk:col-span-full">
-      <div
-        role="progressbar"
-        aria-label={`Fortschritt zum Ziel für ${item.name}`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.floor(share * 100)}
-        aria-valuetext={words}
-        className="h-1.5 overflow-hidden rounded-[3px] bg-neutral-700"
-      >
-        <Independent>
-          <motion.div
-            className={cx('h-full rounded-[3px]', reached ? 'bg-accent' : 'bg-neutral-400')}
-            initial={{ width: 0 }}
-            animate={{ width: `${share * 100}%` }}
-          />
-        </Independent>
+      <div className="flex items-center gap-1.5">
+        <div
+          role="progressbar"
+          aria-label={`Fortschritt zum Ziel für ${item.name}`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.floor(share * 100)}
+          aria-valuetext={words}
+          className="bg-active h-2 flex-1 overflow-hidden rounded-full"
+        >
+          <Independent>
+            <motion.div
+              className={cx('h-full rounded-full', reached ? 'bg-accent' : 'bg-neutral-400')}
+              initial={{ width: 0 }}
+              animate={{ width: `${share * 100}%` }}
+            />
+          </Independent>
+        </div>
+        {!reached && <Flag className="text-dim size-3.5" aria-hidden />}
+        {reached && (
+          <span className="text-accent relative flex">
+            <Burst colors={SPARKS} reach={24} />
+            <Independent>
+              <motion.span
+                className="flex"
+                initial={{ scale: 0, rotate: -50 }}
+                animate={{ scale: 1, rotate: 0 }}
+                transition={{ type: 'spring', visualDuration: 0.4, bounce: 0.6 }}
+              >
+                <PartyPopper className="size-3.5" aria-hidden />
+              </motion.span>
+            </Independent>
+          </span>
+        )}
       </div>
-      <p className={cx('money mt-1 flex items-center gap-1 text-xs', reached ? 'text-accent' : 'text-soft')}>
-        {reached && <Check className="size-3.5" aria-hidden />}
-        {words}
-      </p>
+      <p className={cx('money mt-1 text-xs', reached ? 'text-accent font-medium' : 'text-soft')}>{words}</p>
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { Hammer, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -9,12 +9,13 @@ import type { summarize } from './model'
 
 const SHOWN_IMAGES = 4
 
-export function SelectionBar({ summary, selected, busy, error, onSell, onClear }: {
+export function SelectionBar({ summary, selected, busy, error, onSell, onContract, onClear }: {
   summary: ReturnType<typeof summarize>
   selected: InventoryItem[]
   busy: boolean
   error: string | null
   onSell: () => void
+  onContract: (() => void) | null
   onClear: () => void
 }) {
   const { pieces, valueCents, unpriced } = summary
@@ -68,6 +69,11 @@ export function SelectionBar({ summary, selected, busy, error, onSell, onClear }
         <Button variant="primary" busy={busy} className="max-md:order-1 max-md:-ml-2 max-md:basis-full" onClick={onSell}>
           In den Verkauf übernehmen
         </Button>
+        {onContract && (
+          <Button className="bg-active! max-md:order-1 max-md:basis-full" onClick={onContract}>
+            <Hammer className="size-3.5" aria-hidden /> Trade-Up prüfen
+          </Button>
+        )}
         <IconButton label="Auswahl aufheben" onClick={onClear}>
           <X />
         </IconButton>

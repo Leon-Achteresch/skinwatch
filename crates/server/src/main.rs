@@ -1,4 +1,6 @@
 #[cfg(unix)]
+mod account_tables;
+#[cfg(unix)]
 mod cli;
 #[cfg(unix)]
 mod database;

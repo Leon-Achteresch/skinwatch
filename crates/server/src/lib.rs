@@ -1,11 +1,10 @@
-mod addresses;
 mod devices;
 mod files;
 mod login;
-mod pairing;
 mod routes;
 #[cfg(test)]
 mod tests;
+mod viewer;
 
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -16,8 +15,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use axum::{Extension, Router};
-pub use devices::Device;
 use devices::Devices;
+pub use devices::{Device, random_hex};
 pub use files::{create_private_dir, write_private};
 use futures::future::{BoxFuture, FutureExt};
 use hyper::server::conn::http1;
@@ -25,13 +24,8 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use login::Login;
 pub use login::LoginConfig;
-use pairing::Pairings;
-use qrcode::QrCode;
-use qrcode::render::svg;
-use serde::Serialize;
 use serde_json::Value;
 use skinwatch_core::now_ms;
-use skinwatch_core::types::UnixMs;
 use skinwatch_engine::{Engine, EngineError};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, oneshot, watch};
@@ -49,6 +43,12 @@ pub trait Backend: Send + Sync + 'static {
         command: String,
         args: Value,
     ) -> BoxFuture<'static, Result<Value, EngineError>>;
+
+    fn contribute(
+        &self,
+        from: String,
+        packed: Vec<u8>,
+    ) -> BoxFuture<'static, Result<bool, EngineError>>;
 }
 
 impl Backend for Arc<Engine> {
@@ -59,6 +59,15 @@ impl Backend for Arc<Engine> {
     ) -> BoxFuture<'static, Result<Value, EngineError>> {
         let engine = Arc::clone(self);
         async move { Engine::dispatch(&engine, &command, args).await }.boxed()
+    }
+
+    fn contribute(
+        &self,
+        from: String,
+        packed: Vec<u8>,
+    ) -> BoxFuture<'static, Result<bool, EngineError>> {
+        let engine = Arc::clone(self);
+        async move { Engine::contribute(&engine, &from, packed).await }.boxed()
     }
 }
 
@@ -74,7 +83,8 @@ pub struct ServerConfig {
     pub data_dir: PathBuf,
     pub public_url: Option<Url>,
     pub assets: Assets,
-    pub login: Option<LoginConfig>,
+    pub viewer_dir: Option<PathBuf>,
+    pub login: LoginConfig,
 }
 
 #[derive(Debug, Clone)]
@@ -83,42 +93,31 @@ pub struct ServerEvent {
     pub payload: Value,
 }
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Pairing {
-    pub url: String,
-    pub code: String,
-    pub qr_svg: String,
-    pub expires_at: UnixMs,
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum ServerError {
     #[error(
         "Die Adresse {0} ist nicht verfügbar. Vielleicht nutzt sie schon ein anderes Programm."
     )]
     Bind(SocketAddr, #[source] io::Error),
-    #[error("Die Liste der gekoppelten Geräte konnte nicht gelesen oder gespeichert werden.")]
+    #[error("Die Liste der angemeldeten Geräte konnte nicht gelesen oder gespeichert werden.")]
     Storage(#[from] io::Error),
     #[error("Die öffentliche Adresse braucht http:// oder https:// und darf keinen Pfad haben.")]
     PublicUrl,
-    #[error("Der Kopplungscode konnte nicht erstellt werden.")]
-    Pairing,
 }
 
 #[derive(Clone)]
 struct Peer {
     ip: IpAddr,
-    paired: Arc<AtomicBool>,
+    signed_in: Arc<AtomicBool>,
 }
 
 impl Peer {
-    fn set_paired(&self, paired: bool) {
-        self.paired.store(paired, Ordering::Relaxed);
+    fn set_signed_in(&self, signed_in: bool) {
+        self.signed_in.store(signed_in, Ordering::Relaxed);
     }
 
-    fn is_paired(&self) -> bool {
-        self.paired.load(Ordering::Relaxed)
+    fn is_signed_in(&self) -> bool {
+        self.signed_in.load(Ordering::Relaxed)
     }
 }
 
@@ -132,11 +131,11 @@ struct Shared {
     address: SocketAddr,
     public_url: Option<Url>,
     assets: Assets,
+    viewer_dir: Option<PathBuf>,
     backend: Box<dyn Backend>,
     events: broadcast::Sender<ServerEvent>,
     devices: Mutex<Devices>,
-    pairings: Mutex<Pairings>,
-    login: Option<Login>,
+    login: Login,
     streams: Mutex<Vec<Stream>>,
     stopping: watch::Sender<bool>,
 }
@@ -144,10 +143,6 @@ struct Shared {
 impl Shared {
     fn devices(&self) -> MutexGuard<'_, Devices> {
         self.devices.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn pairings(&self) -> MutexGuard<'_, Pairings> {
-        self.pairings.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn revoke(&self, id: &str) -> io::Result<bool> {
@@ -164,7 +159,7 @@ impl Shared {
             .filter(|index| streams[*index].device == device)
             .collect();
         if same.len() >= MAX_STREAMS_PER_DEVICE {
-            streams.remove(same[0]).peer.set_paired(false);
+            streams.remove(same[0]).peer.set_signed_in(false);
         }
         streams.push(Stream {
             device: device.into(),
@@ -180,37 +175,11 @@ impl Shared {
             .is_some_and(|url| url.scheme() == "https")
     }
 
-    fn url(&self) -> Option<String> {
-        if let Some(url) = &self.public_url {
-            return Some(url.origin().ascii_serialization());
+    fn url(&self) -> String {
+        match &self.public_url {
+            Some(url) => url.origin().ascii_serialization(),
+            None => format!("http://localhost:{}", self.address.port()),
         }
-        let ip = addresses::reachable(self.address.ip())?;
-        Some(format!(
-            "http://{}",
-            SocketAddr::new(ip, self.address.port())
-        ))
-    }
-
-    fn create_pairing(&self) -> Result<Pairing, ServerError> {
-        let (code, expires_at) = self
-            .pairings()
-            .create(now_ms())
-            .map_err(|_| ServerError::Pairing)?;
-        let base = self
-            .url()
-            .unwrap_or_else(|| format!("http://localhost:{}", self.address.port()));
-        let url = format!("{base}/#pair={code}");
-        let qr_svg = QrCode::new(&url)
-            .map_err(|_| ServerError::Pairing)?
-            .render::<svg::Color>()
-            .min_dimensions(240, 240)
-            .build();
-        Ok(Pairing {
-            url,
-            code,
-            qr_svg,
-            expires_at,
-        })
     }
 }
 
@@ -239,11 +208,11 @@ impl Server {
             address: listener.local_addr().map_err(unavailable)?,
             public_url: config.public_url,
             assets: config.assets,
+            viewer_dir: config.viewer_dir,
             backend: Box::new(backend),
             events,
             devices: Mutex::new(devices),
-            pairings: Mutex::default(),
-            login: config.login.map(Login::new),
+            login: Login::new(config.login),
             streams: Mutex::default(),
             stopping: watch::Sender::new(false),
         });
@@ -259,20 +228,8 @@ impl Server {
         self.shared.address
     }
 
-    pub fn create_pairing(&self) -> Result<Pairing, ServerError> {
-        self.shared.create_pairing()
-    }
-
-    pub fn url(&self) -> Option<String> {
-        self.shared.url()
-    }
-
     pub fn devices(&self) -> Vec<Device> {
         self.shared.devices().list(now_ms())
-    }
-
-    pub fn revoke(&self, id: &str) -> Result<bool, ServerError> {
-        Ok(self.shared.revoke(id)?)
     }
 
     pub async fn stop(mut self) {
@@ -312,14 +269,14 @@ async fn accept(listener: TcpListener, app: Router, stopping: watch::Receiver<bo
                 Ok((stream, address)) => {
                     open.retain(|(task, _)| !task.is_finished());
                     if open.len() >= MAX_CONNECTIONS {
-                        let Some(oldest) = open.iter().position(|(_, peer)| !peer.is_paired()) else {
+                        let Some(oldest) = open.iter().position(|(_, peer)| !peer.is_signed_in()) else {
                             continue;
                         };
                         open.remove(oldest).0.abort();
                     }
                     let peer = Peer {
                         ip: address.ip().to_canonical(),
-                        paired: Arc::default(),
+                        signed_in: Arc::default(),
                     };
                     let app = app.clone().layer(Extension(peer.clone()));
                     open.push((connections.spawn(serve(stream, app, stopping.clone())), peer));

@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use skinwatch_client::{Client, ClientError, ClientEvent, Connection};
 use tauri::async_runtime::{self, JoinHandle};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, Url};
 use tokio::sync::Notify;
 use tokio::sync::mpsc::unbounded_channel;
 use tokio::time::timeout;
@@ -42,12 +42,12 @@ impl Shell {
         self.session()
             .as_ref()
             .map(|session| Arc::clone(&session.client))
-            .ok_or_else(|| {
-                ClientError::new(
-                    "unpaired",
-                    "Dieses iPhone ist noch mit keinem Server verbunden.",
-                )
-            })
+            .ok_or_else(|| ClientError::new("unpaired", "Du bist nicht angemeldet."))
+    }
+
+    pub fn may_show(&self, url: &Url) -> bool {
+        self.client()
+            .is_ok_and(|client| is_viewer(client.server(), url))
     }
 
     pub fn status(&self) -> Value {
@@ -56,7 +56,6 @@ impl Shell {
         json!({
             "device": "ios",
             "mode": if session.is_some() { "remote" } else { "none" },
-            "server": session.and_then(|session| session.client.server().host_str()),
             "online": session.is_some_and(|session| session.online.load(Ordering::Relaxed)),
         })
     }
@@ -130,7 +129,7 @@ async fn forward(app: AppHandle, client: Arc<Client>, online: Arc<AtomicBool>) {
                 }
                 ClientEvent::Unpaired => {
                     forget(&app, &client);
-                    app.emit("unpaired", Value::Null)
+                    app.emit("session", app.state::<Shell>().status())
                 }
             };
         }
@@ -147,5 +146,30 @@ fn forget(app: &AppHandle, client: &Arc<Client>) {
     {
         *session = None;
         let _ = keychain::delete();
+    }
+}
+
+fn is_viewer(server: &Url, url: &Url) -> bool {
+    url.origin() == server.origin() && url.path().starts_with("/3d/")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_own_server_may_show_its_viewer() {
+        let server = Url::parse("https://skins.example.org/").unwrap();
+        let shows = |url| is_viewer(&server, &Url::parse(url).unwrap());
+        assert!(shows("https://skins.example.org/3d/token/index.html"));
+        for other in [
+            "https://skins.example.org/",
+            "https://skins.example.org/api/3d/",
+            "https://evil.example.org/3d/token/index.html",
+            "http://skins.example.org/3d/token/index.html",
+            "https://skins.example.org.evil.org/3d/token/index.html",
+        ] {
+            assert!(!shows(other), "{other}");
+        }
     }
 }

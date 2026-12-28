@@ -7,12 +7,20 @@ use skinwatch_core::types::{
 };
 
 use crate::commands::MAX_TARGET;
+use crate::contribute::is_name;
 use crate::state::{State, View};
 use crate::{Engine, EngineError, EngineEvent, db};
 
 const MAX_LOADOUTS: usize = 20;
 const MAX_NAME_LENGTH: usize = 40;
 const TEAMS: [Team; 2] = [Team::T, Team::Ct];
+const WEAPONS: [&str; 5] = [
+    "Gewehr",
+    "Pistole",
+    "Maschinenpistole",
+    "Schwere Waffe",
+    "Ausrüstung",
+];
 const PLACES: [(SlotGroup, usize); 9] = [
     (SlotGroup::Knife, 1),
     (SlotGroup::Gloves, 1),
@@ -53,7 +61,7 @@ fn fits(group: SlotGroup, weapon: Option<&str>, item: &CatalogItem) -> bool {
     }
 }
 
-fn valid_places(slots: &[LoadoutSlot]) -> bool {
+pub fn valid_places(slots: &[LoadoutSlot]) -> bool {
     let mut weapons = HashSet::new();
     let count = |team, group| {
         let places = slots.iter();
@@ -80,7 +88,7 @@ fn valid_places(slots: &[LoadoutSlot]) -> bool {
 
 fn valid(mut draft: LoadoutDraft, state: &State, view: &View) -> Result<LoadoutDraft, EngineError> {
     draft.name = draft.name.trim().to_owned();
-    if !(1..=MAX_NAME_LENGTH).contains(&draft.name.chars().count()) {
+    if !is_name(&draft.name) || draft.name.chars().count() > MAX_NAME_LENGTH {
         return Err(EngineError::invalid(
             "Der Name muss 1 bis 40 Zeichen lang sein.",
         ));
@@ -136,7 +144,11 @@ impl View {
     }
 
     fn options(&self, group: SlotGroup, weapon: Option<&str>, now: UnixMs) -> Vec<LoadoutOption> {
-        let families = self.catalog.families(|item| fits(group, weapon, item));
+        let every_weapon = category(group).is_none() && weapon.is_none();
+        let families = self.catalog.families(|item| match &item.category {
+            Some(category) if every_weapon => WEAPONS.contains(&category.as_str()),
+            _ => fits(group, weapon, item),
+        });
         families
             .into_iter()
             .map(|mut variants| {

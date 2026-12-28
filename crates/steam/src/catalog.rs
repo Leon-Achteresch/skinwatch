@@ -10,6 +10,10 @@ use skinwatch_core::names::{PHASES, family_names, split_name, unpriced_variant, 
 use skinwatch_core::types::{CatalogItem, Edition, SkinDetails, SkinSource, SkinVariant};
 use url::Url;
 
+mod families;
+
+pub use families::Family;
+
 const BASE_URL: &str = "https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en";
 const MIN_ENTRIES: usize = 20_000;
 
@@ -62,6 +66,7 @@ pub struct Catalog {
     entries: Vec<Entry>,
     phases: Vec<Phase>,
     skins: BTreeMap<String, Paint>,
+    bare: BTreeMap<String, Origin>,
     sources: Vec<SkinSource>,
 }
 
@@ -84,6 +89,8 @@ struct Slim {
     phases: Vec<Phase>,
     #[serde(default)]
     skins: BTreeMap<String, Paint>,
+    #[serde(default)]
+    bare: BTreeMap<String, Origin>,
     #[serde(default)]
     sources: Vec<SkinSource>,
 }
@@ -162,7 +169,8 @@ struct ApiWeapon {
 struct SlimRow {
     item: CatalogItem,
     phase: Option<Phase>,
-    paint: Option<(String, Paint)>,
+    skin_id: Option<String>,
+    paint: Option<Paint>,
 }
 
 impl Catalog {
@@ -221,6 +229,10 @@ impl Catalog {
 
     pub fn has_details(&self) -> bool {
         !self.skins.is_empty()
+    }
+
+    pub fn has_contents(&self) -> bool {
+        !self.bare.is_empty()
     }
 
     pub fn details(&self, name: &str) -> Option<SkinDetails> {
@@ -436,6 +448,7 @@ impl From<Slim> for Catalog {
             entries,
             phases: slim.phases,
             skins: slim.skins,
+            bare: slim.bare,
             sources: slim.sources,
         }
     }
@@ -569,8 +582,7 @@ fn slim_row(row: ApiRow, category: &str) -> Option<SlimRow> {
             paint_index,
             origin: Origin::default(),
         };
-        let skin_id = row.skin_id.as_ref().and_then(Value::as_str);
-        (paint.min_float < paint.max_float).then(|| (skin_id.unwrap_or_default().to_owned(), paint))
+        (paint.min_float < paint.max_float).then_some(paint)
     });
     let phase = row
         .phase
@@ -585,7 +597,16 @@ fn slim_row(row: ApiRow, category: &str) -> Option<SlimRow> {
             .and_then(|rarity| rarity.color)
             .filter(|color| is_color(color)),
     };
-    Some(SlimRow { item, phase, paint })
+    Some(SlimRow {
+        item,
+        phase,
+        skin_id: row
+            .skin_id
+            .as_ref()
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        paint,
+    })
 }
 
 fn is_color(text: &str) -> bool {
@@ -622,14 +643,19 @@ impl Slim {
         let mut items = Vec::with_capacity(rows.len() + 2_000);
         let mut phases = Vec::new();
         let mut skins = BTreeMap::new();
-        for SlimRow { item, phase, paint } in rows {
-            if let Some((skin_id, mut paint)) = paint {
-                paint.origin = origins.skins.get(&skin_id).cloned().unwrap_or_default();
-                let family = split_name(&item.name).family;
+        let mut bare = BTreeMap::new();
+        for row in rows {
+            let (item, phase) = (row.item, row.phase);
+            let origin = row.skin_id.and_then(|id| origins.skins.get(&id)).cloned();
+            let family = split_name(&item.name).family;
+            if let Some(mut paint) = row.paint {
+                paint.origin = origin.unwrap_or_default();
                 if let Some((_, _, phase)) = &phase {
                     add_paint(&mut skins, with_phase(&family, Some(phase)), paint.clone());
                 }
                 add_paint(&mut skins, family, paint);
+            } else if let Some(origin) = origin.filter(|_| !family.contains(" | ")) {
+                bare.insert(family, origin);
             }
             if let Some(phase) = phase {
                 items.push(CatalogItem {
@@ -648,6 +674,7 @@ impl Slim {
             items,
             phases,
             skins,
+            bare,
             sources: origins.sources,
         }
     }

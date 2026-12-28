@@ -3,6 +3,7 @@ import type { LoadoutSlot } from '@/bindings/LoadoutSlot'
 import type { SlotGroup } from '@/bindings/SlotGroup'
 import type { Team } from '@/bindings/Team'
 import { splitName } from '@/lib/format'
+import { withoutPhase } from '@/lib/skins'
 
 export const TEAMS: { value: Team; label: string }[] = [
   { value: 't', label: 'T-Seite' },
@@ -40,7 +41,6 @@ export const SECTIONS: { title: string; places: [SlotGroup, number][] }[] = [
       ['musicKit', 1],
     ],
   },
-  { title: 'Gewehre', places: [['rifle', 5]] },
   {
     title: 'Pistolen',
     places: [
@@ -49,6 +49,7 @@ export const SECTIONS: { title: string; places: [SlotGroup, number][] }[] = [
     ],
   },
   { title: 'Mid-Tier', places: [['midTier', 5]] },
+  { title: 'Gewehre', places: [['rifle', 5]] },
 ]
 
 const CATEGORIES: Partial<Record<SlotGroup, string>> = { knife: 'Messer', gloves: 'Handschuhe', agent: 'Agent', musicKit: 'Musik-Kit' }
@@ -84,6 +85,11 @@ export function skinParts(name: string) {
   const isAgent = Object.values(FACTIONS).flat().includes(parts.title)
   return isAgent ? { ...parts, title: parts.subtitle ?? parts.title, subtitle: parts.title } : parts
 }
+
+export const familyOf = (name: string) =>
+  withoutPhase(name)
+    .replace(/StatTrak™ |^Souvenir /, '')
+    .replace(/ \([^()]+\)$/, '')
 
 export function fitsSlot({ team, group, weapon }: Pick<LoadoutSlot, 'team' | 'group' | 'weapon'>, { name, category }: CatalogItem): boolean {
   if (group === 'agent') return category === 'Agent' && !FACTIONS[otherTeam(team)].includes(name.split(' | ').at(-1)!)

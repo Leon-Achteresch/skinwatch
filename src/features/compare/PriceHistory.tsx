@@ -1,5 +1,5 @@
 import { motion } from 'motion/react'
-import { type KeyboardEvent, type PointerEvent, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { SalesWindow } from '@/bindings/SalesWindow'
 import { Button } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Controls'
@@ -8,6 +8,7 @@ import { errorMessage } from '@/lib/api'
 import { formatCount, formatMoney } from '@/lib/format'
 import { useHistory } from '@/lib/queries'
 import { dailySeries, priceTicks, type Series, startOfDay } from './series'
+import { useDayPicker } from './useDayPicker'
 
 const DAY = 86_400_000
 const COLORS = ['#338ced', '#e76624', '#00a888', '#9887ef']
@@ -30,12 +31,8 @@ const dayLabel = (day: number) => (day === startOfDay(Date.now()) ? 'Heute' : sh
 const valueText = (cents: number | undefined) => (cents === undefined ? 'unbekannt' : formatMoney(cents))
 
 function Chart({ days, series, nameOf }: { days: number[]; series: Series[]; nameOf: (id: string) => string }) {
-  const [picked, setPicked] = useState<number | null>(null)
   const [width, setWidth] = useState(MAX_WIDTH)
   const right = width - 8
-  const pickedIndex = picked === null ? -1 : days.indexOf(picked)
-  const index = pickedIndex < 0 ? days.length - 1 : pickedIndex
-  const day = days[index]!
   const first = days[0]!
   const last = days.at(-1)!
   const prices = series.flatMap(({ byDay }) => [...byDay.values()])
@@ -45,21 +42,12 @@ function Chart({ days, series, nameOf }: { days: number[]; series: Series[]; nam
   const money = axisMoney(ticks.every((tick) => tick % 100 === 0))
   const x = (at: number) => PLOT.left + ((at - first) / (last - first)) * (right - PLOT.left)
   const y = (cents: number) => PLOT.bottom - ((cents - low) / (high - low)) * (PLOT.bottom - PLOT.top)
+  const { index, slider } = useDayPicker(days, x, width)
+  const day = days[index]!
 
   const fitWidth = useCallback((node: HTMLDivElement | null) => {
     if (node && node.clientWidth > 0 && node.clientWidth < MAX_WIDTH - 8) setWidth(node.clientWidth)
   }, [])
-  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    const box = event.currentTarget.getBoundingClientRect()
-    const at = ((event.clientX - box.left) / box.width) * width
-    setPicked(days.reduce((near, candidate) => (Math.abs(x(candidate) - at) < Math.abs(x(near) - at) ? candidate : near)))
-  }
-  const onKeyDown = (event: KeyboardEvent) => {
-    const target = { ArrowLeft: index - 1, ArrowDown: index - 1, ArrowRight: index + 1, ArrowUp: index + 1, Home: 0, End: days.length - 1 }[event.key]
-    if (target === undefined) return
-    event.preventDefault()
-    setPicked(days[Math.min(days.length - 1, Math.max(0, target))]!)
-  }
 
   return (
     <div>
@@ -78,17 +66,9 @@ function Chart({ days, series, nameOf }: { days: number[]; series: Series[]; nam
       </div>
       <div
         ref={fitWidth}
-        role="slider"
-        tabIndex={0}
+        {...slider}
         aria-label="Tag im Preisverlauf"
-        aria-valuemin={0}
-        aria-valuemax={days.length - 1}
-        aria-valuenow={index}
         aria-valuetext={`${dayLabel(day)}: ${series.map(({ marketId, byDay }) => `${nameOf(marketId)} ${valueText(byDay.get(day))}`).join(', ')}`}
-        onPointerMove={onPointerMove}
-        onPointerLeave={() => setPicked(null)}
-        onBlur={() => setPicked(null)}
-        onKeyDown={onKeyDown}
         className="touch-pan-y rounded-lg"
       >
         <svg viewBox={`0 0 ${width} ${HEIGHT}`} className="block w-full" aria-hidden>

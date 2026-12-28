@@ -1,0 +1,124 @@
+{
+ "items": {
+  "★ Karambit | Doppler (Factory New) - Black Pearl": {
+   "market_hash_name": "★ Karambit | Doppler (Factory New) - Black Pearl",
+   "name": "★ Karambit | Doppler",
+   "wear_rate": "Factory New",
+   "price": 811289,
+   "bot_price": 905280,
+   "buy_price": 905280,
+   "converted_price": 758555,
+   "count": 2,
+   "assets": [],
+   "external": true
+  },
+  "★ Karambit | Doppler (Factory New) - Ruby": {
+   "market_hash_name": "★ Karambit | Doppler (Factory New) - Ruby",
+   "name": "★ Karambit | Doppler",
+   "wear_rate": "Factory New",
+   "price": 702747,
+   "bot_price": 702747,
+   "buy_price": 702747,
+   "converted_price": 657068,
+   "count": 12,
+   "assets": [],
+   "external": false
+  },
+  "★ Karambit | Doppler (Factory New) - Sapphire": {
+   "market_hash_name": "★ Karambit | Doppler (Factory New) - Sapphire",
+   "name": "★ Karambit | Doppler",
+   "wear_rate": "Factory New",
+   "price": 426049,
+   "bot_price": 427856,
+   "buy_price": 427856,
+   "converted_price": 398355,
+   "count": 7,
+   "assets": [],
+   "external": false
+  },
+  "★ Karambit | Doppler (Factory New) - Phase 2": {
+   "market_hash_name": "★ Karambit | Doppler (Factory New) - Phase 2",
+   "name": "★ Karambit | Doppler",
+   "wear_rate": "Factory New",
+   "price": 165189,
+   "bot_price": 167080,
+   "buy_price": 167080,
+   "converted_price": 154451,
+   "count": 31,
+   "assets": [],
+   "external": false
+  },
+  "★ Karambit | Doppler (Factory New) - Phase 4": {
+   "market_hash_name": "★ Karambit | Doppler (Factory New) - Phase 4",
+   "name": "★ Karambit | Doppler",
+   "wear_rate": "Factory New",
+   "price": 116024,
+   "bot_price": 126755,
+   "buy_price": 126755,
+   "converted_price": 108482,
+   "count": 17,
+   "assets": [],
+   "external": false
+  },
+  "★ Karambit | Doppler (Factory New) - Phase 3": {
+   "market_hash_name": "★ Karambit | Doppler (Factory New) - Phase 3",
+   "name": "★ Karambit | Doppler",
+   "wear_rate": "Factory New",
+   "price": 111083,
+   "bot_price": 118798,
+   "buy_price": 118798,
+   "converted_price": 103862,
+   "count": 62,
+   "assets": [],
+   "external": false
+  },
+  "★ Karambit | Doppler (Factory New) - Phase 1": {
+   "market_hash_name": "★ Karambit | Doppler (Factory New) - Phase 1",
+   "name": "★ Karambit | Doppler",
+   "wear_rate": "Factory New",
+   "price": 110870,
+   "bot_price": 117101,
+   "buy_price": 117101,
+   "converted_price": 103663,
+   "count": 50,
+   "assets": [],
+   "external": false
+  },
+  "Souvenir AK-47 | Redline (Field-Tested)": {
+   "market_hash_name": "Souvenir AK-47 | Redline (Field-Tested)",
+   "name": "AK-47 | Redline",
+   "wear_rate": "Field-Tested",
+   "price": 9115,
+   "bot_price": 9115,
+   "buy_price": 9115,
+   "converted_price": 8522,
+   "count": 2,
+   "assets": [],
+   "external": true
+  },
+  "StatTrak™ AK-47 | Redline (Field-Tested)": {
+   "market_hash_name": "StatTrak™ AK-47 | Redline (Field-Tested)",
+   "name": "AK-47 | Redline",
+   "wear_rate": "Field-Tested",
+   "price": 5913,
+   "bot_price": 8741,
+   "buy_price": 8741,
+   "converted_price": 5528,
+   "count": 99,
+   "assets": [],
+   "external": false
+  },
+  "AK-47 | Redline (Field-Tested)": {
+   "market_hash_name": "AK-47 | Redline (Field-Tested)",
+   "name": "AK-47 | Redline",
+   "wear_rate": "Field-Tested",
+   "price": 2512,
+   "bot_price": 2666,
+   "buy_price": 2666,
+   "converted_price": 2348,
+   "count": 766,
+   "assets": [],
+   "external": false
+  }
+ }
+}

@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
 use skinwatch_core::types::{Inventory, InventoryItem, Side, SteamAccount};
+use skinwatch_planner::instant_sale;
 use skinwatch_steam::inventory::OwnedItems;
 use skinwatch_steam::{SteamError, inventory, profile};
 use url::Url;
 
 use crate::db::{self, json};
+use crate::depot::Receipts;
 use crate::schedule::{Failure, MINUTE, Schedule};
 use crate::state::{StoredInventory, best_offer, trustworthy_offers};
 use crate::{Engine, EngineError};
@@ -26,7 +28,7 @@ impl From<SteamError> for EngineError {
             SteamError::LoginCancelled => "login_cancelled",
             SteamError::LoginTimeout => "login_timeout",
             SteamError::LoginRejected => "login_rejected",
-            SteamError::Listener | SteamError::Http(_) => "steam_unavailable",
+            SteamError::Http(_) => "steam_unavailable",
         };
         Self::new(code, error.to_string())
     }
@@ -131,6 +133,8 @@ impl Engine {
                 fetched_at: None,
             });
         };
+        let purchases = self.db.call(|connection| db::purchases(connection)).await?;
+        let mut receipts = Receipts::new(purchases);
         crate::blocking(move || {
             let items = stored.owned.items.iter().map(|owned| {
                 let comparison = owned
@@ -145,6 +149,9 @@ impl Engine {
                         .map(|offer| offer.total_cents)
                         .min()
                 });
+                let instant = comparison
+                    .as_ref()
+                    .and_then(|comparison| instant_sale(comparison, owned.quantity));
                 let mut item = view.item(&owned.name);
                 item.image_url = item.image_url.or_else(|| owned.image_url.clone());
                 InventoryItem {
@@ -156,10 +163,14 @@ impl Engine {
                     tradable_after: owned.tradable_after,
                     float_value: owned.float_value,
                     paint_seed: owned.paint_seed,
+                    stickers: owned.stickers.clone(),
+                    charm: owned.charm.clone(),
                     inspect_url: owned.inspect_url.clone(),
                     lowest_sell_cents: lowest,
                     best_sell_cents: best.map(|offer| offer.total_cents),
                     best_sell_market: best.map(|offer| offer.market_name.clone()),
+                    instant_sell_cents: instant,
+                    purchase: receipts.take(owned),
                 }
             });
             let items: Vec<_> = items.collect();
@@ -239,6 +250,9 @@ impl Engine {
         steam_id: String,
         owned: OwnedItems,
     ) -> Result<(), EngineError> {
+        if let Err(error) = self.check_notices().await {
+            eprintln!("Mitteilungen nicht geprüft: {}", error.message);
+        }
         {
             let _write = self.write.lock().await;
             if self.owner()?.0 != steam_id {

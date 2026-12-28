@@ -668,6 +668,38 @@ fn the_comparison_names_the_offer_that_goals_and_alerts_use() {
 }
 
 #[test]
+fn bids_from_a_daily_file_say_so_and_never_lift_the_listing_price() {
+    let markets = [
+        MarketTerms {
+            day_old_bids: true,
+            ..market("daily", free_market())
+        },
+        market("live", free_market()),
+    ];
+    let quotes = vec![
+        quote("daily", 1_000, Some((1_000, 5))),
+        quote("live", 1_000, Some((1_000, 5))),
+    ];
+    let result = compare(&prices("Skin", quotes), Vec::new(), &markets, 1, NOW);
+    let bid_of = |offers: &[Offer], id: &str| -> (Cents, bool) {
+        let offer = offers.iter().find(|offer| offer.market_id == id).unwrap();
+        let is_old = offer.warnings.contains(&PriceWarning::DayOldBid);
+        (offer.price_cents, is_old)
+    };
+    assert_eq!(bid_of(&result.sell_now, "daily"), (1_000, true));
+    assert_eq!(bid_of(&result.sell_now, "live"), (1_000, false));
+    assert_eq!(bid_of(&result.sell, "daily"), (999, false));
+    assert_eq!(bid_of(&result.sell, "live"), (1_000, false));
+
+    let quotes = vec![quote("daily", 1_000, Some((1_000, 5)))];
+    let result = compare(&prices("Skin", quotes), Vec::new(), &markets, 1, NOW);
+    assert_eq!(bid_of(&result.sell_now, "daily"), (1_000, true));
+    let best = result.best_sell.as_ref().unwrap();
+    assert_eq!((best.total_cents, best.instant), (999, false));
+    assert_eq!(instant_sale(&result, 1), Some(999));
+}
+
+#[test]
 fn trustworthy_offers_start_with_the_best_and_leave_doubtful_ones_out() {
     let deposit = FeeProfile {
         purchase_min_cents: 100_000,

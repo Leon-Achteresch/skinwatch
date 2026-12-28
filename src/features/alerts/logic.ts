@@ -1,4 +1,5 @@
 import type { AlertEvent } from '@/bindings/AlertEvent'
+import type { Notice } from '@/bindings/Notice'
 import type { Side } from '@/bindings/Side'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 
@@ -24,11 +25,19 @@ export function dayLabel(at: number, now = Date.now()): string {
   return (day.getFullYear() === today.getFullYear() ? dayFormat : dayWithYearFormat).format(day)
 }
 
-export function groupByDay(alerts: AlertEvent[]): { day: string; alerts: AlertEvent[] }[] {
-  const days = new Map<string, AlertEvent[]>()
-  for (const alert of alerts) {
-    const day = new Date(alert.at).toDateString()
-    days.set(day, [...(days.get(day) ?? []), alert])
+export type Happening = { key: string; at: number; seen: boolean } & ({ alert: AlertEvent } | { notice: Notice })
+
+export const happeningsOf = (alerts: AlertEvent[], notices: Notice[]): Happening[] =>
+  [
+    ...alerts.map((alert) => ({ key: `alert-${alert.id}`, at: alert.at, seen: alert.seen, alert })),
+    ...notices.map((notice) => ({ key: notice.key, at: notice.at, seen: notice.seen, notice })),
+  ].sort((a, b) => b.at - a.at)
+
+export function groupByDay(happenings: Happening[]): { day: string; happenings: Happening[] }[] {
+  const days = new Map<string, Happening[]>()
+  for (const happening of happenings) {
+    const day = new Date(happening.at).toDateString()
+    days.set(day, [...(days.get(day) ?? []), happening])
   }
-  return [...days].map(([day, list]) => ({ day, alerts: list }))
+  return [...days].map(([day, list]) => ({ day, happenings: list }))
 }

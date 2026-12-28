@@ -1,23 +1,20 @@
 use std::collections::HashMap;
 use std::error::Error;
 use std::ffi::OsString;
-use std::fs;
-use std::io::{self, Read};
+use std::fs::{self, File};
+use std::io;
 use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use skinwatch_engine::{Engine, EngineConfig, EngineError, PriceArchive, Secrets};
+use skinwatch_engine::{Engine, EngineConfig, EngineError, Secrets};
 use skinwatch_server::{
-    Asset, Assets, LoginConfig, Server, ServerConfig, ServerEvent, create_private_dir,
+    Asset, Assets, LoginConfig, Server, ServerConfig, ServerEvent, create_private_dir, random_hex,
     write_private,
 };
-use tokio::io::AsyncWriteExt;
-use tokio::net::UnixListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
@@ -27,25 +24,28 @@ use url::Url;
 use crate::database::PriceDatabase;
 
 const USAGE: &str = "\
-skinwatch-server [OPTIONEN]        startet den Server
-skinwatch-server pair [OPTIONEN]   zeigt einen Link zum Koppeln eines Handys
+skinwatch-server [OPTIONEN]   startet den Server
 
   --data-dir ORDNER     SKINWATCH_DATA_DIR    Datenordner (Pflicht)
   --bind ADRESSE        SKINWATCH_BIND        Standard: 127.0.0.1:47800
   --public-url URL      SKINWATCH_PUBLIC_URL  Adresse hinter dem TLS-Proxy
   --assets ORDNER       SKINWATCH_ASSETS      gebaute Oberfläche, Standard: dist
 
-Anmelden mit E-Mail und Passwort (nur als Umgebungsvariablen, alle drei zusammen):
+Anmelden mit E-Mail und Passwort (Pflicht, nur als Umgebungsvariablen):
   SKINWATCH_SUPABASE_URL    Adresse von Supabase
   SKINWATCH_SUPABASE_KEY    der anon-Schlüssel von Supabase
   SKINWATCH_OWNER           E-Mail des einzigen Kontos, das hineindarf
 
-Preise aller Skins in Postgres speichern (nur als Umgebungsvariable):
+Skins drehbar in 3D zeigen (nur als Umgebungsvariable):
+  SKINWATCH_VIEWER_DIR      Ordner aus viewer3d/README.md, ohne ihn gibt es nur Bilder
+
+Konto und Preise in Postgres speichern (nur als Umgebungsvariable):
   DATABASE_URL              postgres://benutzer:passwort@db:5432/postgres
 
 API-Schlüssel stehen in ORDNER/keys.json: {\"markt\": \"schlüssel\"}, nur für dich lesbar (chmod 600).
 Am einfachsten trägst du sie in den Einstellungen von Skinwatch ein.";
-const SOCKET: &str = "server.sock";
+const LOCK: &str = "server.lock";
+const INSTANCE: &str = "instance";
 const KEYS: &str = "keys.json";
 const WAITING_EVENTS: usize = 256;
 const ENGINE_GRACE: Duration = Duration::from_secs(5);
@@ -54,18 +54,12 @@ type Failure = Box<dyn Error + Send + Sync>;
 
 pub fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1).peekable();
-    let pair = args.next_if(|arg| arg == "pair").is_some();
     if args.next_if(|arg| arg == "--help" || arg == "-h").is_some() {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
-    let done = Options::read(args, |name| std::env::var_os(name)).and_then(|options| {
-        if pair {
-            println!("{}", request_link(&options.data_dir)?);
-            return Ok(());
-        }
-        tokio::runtime::Runtime::new()?.block_on(run(options))
-    });
+    let done = Options::read(args, |name| std::env::var_os(name))
+        .and_then(|options| tokio::runtime::Runtime::new()?.block_on(run(options)));
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -81,28 +75,26 @@ struct Options {
     bind: SocketAddr,
     public_url: Option<Url>,
     assets: PathBuf,
-    login: Option<LoginConfig>,
+    viewer: Option<PathBuf>,
+    login: LoginConfig,
     database: Option<Database>,
 }
 
-fn read_login(
-    environment: impl Fn(&str) -> Option<String>,
-) -> Result<Option<LoginConfig>, Failure> {
+fn read_login(environment: impl Fn(&str) -> Option<String>) -> Result<LoginConfig, Failure> {
     let variables = [
         "SKINWATCH_SUPABASE_URL",
         "SKINWATCH_SUPABASE_KEY",
         "SKINWATCH_OWNER",
     ];
     match variables.map(environment) {
-        [None, None, None] => Ok(None),
-        [Some(url), Some(supabase_key), Some(owner)] => Ok(Some(LoginConfig {
+        [Some(url), Some(supabase_key), Some(owner)] => Ok(LoginConfig {
             supabase_url: Url::parse(&url)
                 .ok()
                 .filter(|url| matches!(url.scheme(), "http" | "https"))
                 .ok_or("SKINWATCH_SUPABASE_URL ist keine gültige Adresse.")?,
             supabase_key,
             owner,
-        })),
+        }),
         _ => Err(format!(
             "Für die Anmeldung braucht es alle drei: {}.",
             variables.join(", ")
@@ -161,6 +153,7 @@ impl Options {
                 .transpose()
                 .map_err(|_| "--public-url ist keine gültige Adresse.")?,
             assets: value("SKINWATCH_ASSETS").unwrap_or("dist".into()).into(),
+            viewer: text("SKINWATCH_VIEWER_DIR").map(PathBuf::from),
             login: read_login(text)?,
             database: text("DATABASE_URL")
                 .map(|url| read_database(&url))
@@ -172,20 +165,19 @@ impl Options {
 async fn run(options: Options) -> Result<(), Failure> {
     let assets = load_assets(&options.assets)?;
     create_private_dir(&options.data_dir)?;
+    let _lock = lock(&options.data_dir)?;
     let keys = Keys::load(&options.data_dir)?;
-    let socket = options.data_dir.join(SOCKET);
-    let links = open_socket(&socket)?;
     let mut interrupted = signal(SignalKind::interrupt())?;
     let mut terminated = signal(SignalKind::terminate())?;
 
     let (engine_events, mut received) = mpsc::unbounded_channel();
-    let archive = options
-        .database
-        .map(|config| Arc::new(PriceDatabase::new(config)) as Arc<dyn PriceArchive>);
-    let config = EngineConfig {
-        archive,
-        ..EngineConfig::new(options.data_dir.clone())
-    };
+    let mut config = EngineConfig::new(options.data_dir.clone());
+    if let Some(database) = options.database {
+        let database = PriceDatabase::new(database, instance(&options.data_dir)?);
+        let database = Arc::new(database);
+        config.archive = Some(database.clone());
+        config.accounts = Some(database);
+    }
     let engine = Engine::open(config, Arc::new(keys), engine_events)?;
     if let Some(notice) = engine.startup_notice() {
         eprintln!("{notice}");
@@ -211,16 +203,14 @@ async fn run(options: Options) -> Result<(), Failure> {
         data_dir: options.data_dir,
         public_url: options.public_url,
         assets,
+        viewer_dir: options.viewer,
         login: options.login,
     };
     let server = Server::start(config, Arc::clone(&engine), events).await?;
-    println!(
-        "Skinwatch läuft auf {}. Handy koppeln: skinwatch-server pair",
-        server.address()
-    );
+    println!("Skinwatch läuft auf {}.", server.address());
     if !encrypted && !server.address().ip().is_loopback() {
         eprintln!(
-            "Achtung: Ohne https in --public-url ist die Verbindung unverschlüsselt. Nur im Heimnetz nutzen."
+            "Achtung: Ohne https in --public-url klappt die Anmeldung nur auf diesem Computer."
         );
     }
     let mut running = {
@@ -231,7 +221,6 @@ async fn run(options: Options) -> Result<(), Failure> {
         tokio::select! {
             _ = interrupted.recv() => {}
             _ = terminated.recv() => {}
-            () = answer_link_requests(&links, &server) => {}
         }
     };
     let ended = until_stopped(&mut running, stop).await;
@@ -240,7 +229,6 @@ async fn run(options: Options) -> Result<(), Failure> {
     if ended.is_ok() {
         let _ = tokio::time::timeout(ENGINE_GRACE, running).await;
     }
-    let _ = fs::remove_file(socket);
     ended
 }
 
@@ -258,47 +246,23 @@ async fn until_stopped(
     }
 }
 
-fn open_socket(path: &Path) -> Result<UnixListener, Failure> {
-    if UnixStream::connect(path).is_ok() {
-        return Err("Für diesen Datenordner läuft Skinwatch schon.".into());
-    }
-    match fs::remove_file(path) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
-        _ => {}
-    }
-    let listener = UnixListener::bind(path).map_err(|error| match error.kind() {
-        io::ErrorKind::InvalidInput => format!(
-            "Der Pfad {} ist zu lang. Nimm mit --data-dir einen kürzeren Datenordner, zum Beispiel /srv/skinwatch.",
-            path.display()
-        ),
-        _ => format!("{} ist als Socket nicht nutzbar: {error}", path.display()),
-    })?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-    Ok(listener)
+fn lock(data_dir: &Path) -> Result<File, Failure> {
+    let file = File::create(data_dir.join(LOCK))?;
+    file.try_lock()
+        .map_err(|_| "Für diesen Datenordner läuft Skinwatch schon.")?;
+    Ok(file)
 }
 
-async fn answer_link_requests(links: &UnixListener, server: &Server) {
-    loop {
-        match links.accept().await {
-            Ok((mut stream, _)) => {
-                if let Ok(pairing) = server.create_pairing() {
-                    let _ = stream.write_all(pairing.url.as_bytes()).await;
-                }
-            }
-            Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+fn instance(data_dir: &Path) -> io::Result<String> {
+    let path = data_dir.join(INSTANCE);
+    match fs::read_to_string(&path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let id = random_hex::<8>()?;
+            write_private(&path, id.as_bytes())?;
+            Ok(id)
         }
+        known => known,
     }
-}
-
-fn request_link(data_dir: &Path) -> Result<String, Failure> {
-    let mut stream = UnixStream::connect(data_dir.join(SOCKET))
-        .map_err(|_| "Für diesen Datenordner läuft kein Skinwatch-Server.")?;
-    let mut link = String::new();
-    stream.read_to_string(&mut link)?;
-    if link.is_empty() {
-        return Err("Der Kopplungslink konnte nicht erstellt werden.".into());
-    }
-    Ok(link)
 }
 
 fn load_assets(root: &Path) -> Result<Assets, Failure> {
@@ -413,24 +377,13 @@ impl Secrets for Keys {
 
 #[cfg(test)]
 mod tests {
-    use futures::FutureExt;
-    use futures::future::BoxFuture;
-    use serde_json::Value;
-    use skinwatch_server::Backend;
-
     use super::*;
 
-    struct Idle;
-
-    impl Backend for Idle {
-        fn dispatch(
-            &self,
-            _: String,
-            args: Value,
-        ) -> BoxFuture<'static, Result<Value, EngineError>> {
-            async { Ok(args) }.boxed()
-        }
-    }
+    const LOGIN: [(&str, &str); 3] = [
+        ("SKINWATCH_SUPABASE_URL", "https://supabase.example"),
+        ("SKINWATCH_SUPABASE_KEY", " anon-geheim\n"),
+        ("SKINWATCH_OWNER", "ich@example.org"),
+    ];
 
     fn options(args: &[&str], environment: &[(&str, &str)]) -> Result<Options, String> {
         let environment: HashMap<_, _> = environment.iter().copied().collect();
@@ -442,22 +395,28 @@ mod tests {
 
     #[test]
     fn flags_win_over_the_environment_and_defaults_stay_local() {
+        let folder = ("SKINWATCH_DATA_DIR", "/b");
         let read = options(
             &["--data-dir", "/a"],
-            &[("SKINWATCH_DATA_DIR", "/b"), ("SKINWATCH_PUBLIC_URL", "")],
+            &[&LOGIN[..], &[folder, ("SKINWATCH_PUBLIC_URL", "")]].concat(),
         );
         let expected = Options {
             data_dir: "/a".into(),
             bind: "127.0.0.1:47800".parse().unwrap(),
             public_url: None,
             assets: "dist".into(),
-            login: None,
+            viewer: None,
+            login: LoginConfig {
+                supabase_url: Url::parse("https://supabase.example").unwrap(),
+                supabase_key: "anon-geheim".into(),
+                owner: "ich@example.org".into(),
+            },
             database: None,
         };
         assert_eq!(read, Ok(expected));
         let read = options(
             &["--public-url", "https://a.example"],
-            &[("SKINWATCH_DATA_DIR", "/b")],
+            &[&LOGIN[..], &[folder]].concat(),
         )
         .unwrap();
         assert_eq!(
@@ -480,23 +439,19 @@ mod tests {
 
     #[test]
     fn login_and_database_come_from_the_environment_and_stay_hidden() {
-        let login = [
-            ("SKINWATCH_SUPABASE_URL", "https://supabase.example"),
-            ("SKINWATCH_SUPABASE_KEY", " anon-geheim\n"),
-            ("SKINWATCH_OWNER", "ich@example.org"),
-        ];
         let database = ("DATABASE_URL", "postgres://sw:pg-geheim@db:5432/postgres");
         let args = ["--data-dir", "/a"];
-        let read = options(&args, &[&login[..], &[database]].concat()).unwrap();
-        assert_eq!(read.login.as_ref().unwrap().supabase_key, "anon-geheim");
+        let read = options(&args, &[&LOGIN[..], &[database]].concat()).unwrap();
+        assert_eq!(read.login.supabase_key, "anon-geheim");
         assert!(read.database.is_some());
         assert!(!format!("{read:?}").contains("geheim"));
 
-        let half = options(&args, &login[..2]).unwrap_err();
-        assert!(half.contains("SKINWATCH_OWNER") && !half.contains("geheim"));
-        let empty = login.map(|(name, _)| (name, ""));
-        assert_eq!(options(&args, &empty).unwrap().login, None);
-        let wrong = [("SKINWATCH_SUPABASE_URL", "supabase"), login[1], login[2]];
+        let empty = LOGIN.map(|(name, _)| (name, ""));
+        for missing in [&LOGIN[..2], &empty, &[]] {
+            let refused = options(&args, missing).unwrap_err();
+            assert!(refused.contains("SKINWATCH_OWNER") && !refused.contains("geheim"));
+        }
+        let wrong = [("SKINWATCH_SUPABASE_URL", "supabase"), LOGIN[1], LOGIN[2]];
         assert!(options(&args, &wrong).is_err());
     }
 
@@ -509,7 +464,8 @@ mod tests {
             ),
             ("postgres://sw:geheim@db:port/postgres", "nicht lesbar"),
         ] {
-            let refused = options(&["--data-dir", "/a"], &[("DATABASE_URL", url)]).unwrap_err();
+            let environment = [&LOGIN[..], &[("DATABASE_URL", url)]].concat();
+            let refused = options(&["--data-dir", "/a"], &environment).unwrap_err();
             assert!(refused.contains(hint), "{refused}");
             assert!(!refused.contains("geheim"));
         }
@@ -546,10 +502,15 @@ mod tests {
     }
 
     #[test]
-    fn a_data_folder_with_a_long_path_says_what_to_do() {
-        let path = Path::new("/tmp").join("lang".repeat(40)).join(SOCKET);
-        let refused = open_socket(&path).unwrap_err().to_string();
-        assert!(refused.contains("--data-dir"), "{refused}");
+    fn a_data_folder_belongs_to_one_server_and_keeps_its_instance() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = lock(dir.path()).unwrap();
+        assert!(lock(dir.path()).is_err());
+        drop(first);
+        assert!(lock(dir.path()).is_ok());
+        let id = instance(dir.path()).unwrap();
+        assert_eq!(id.len(), 16);
+        assert_eq!(instance(dir.path()).unwrap(), id);
     }
 
     #[test]
@@ -587,35 +548,5 @@ mod tests {
         assert!(error.unwrap_err().to_string().contains("beendet"));
         let mut running = tokio::spawn(std::future::pending());
         assert!(until_stopped(&mut running, async {}).await.is_ok());
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn pair_gets_a_link_from_the_running_server() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_dir = dir.path().to_path_buf();
-        assert!(request_link(&data_dir).is_err());
-        let socket = data_dir.join(SOCKET);
-        drop(UnixListener::bind(&socket).unwrap());
-        let links = open_socket(&socket).unwrap();
-        assert_eq!(
-            fs::metadata(&socket).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-        assert!(open_socket(&socket).is_err());
-        let config = ServerConfig {
-            bind: "127.0.0.1:0".parse().unwrap(),
-            data_dir: data_dir.clone(),
-            public_url: Some(Url::parse("https://a.example").unwrap()),
-            assets: Arc::new(|_| None),
-            login: None,
-        };
-        let server = Server::start(config, Idle, broadcast::channel(1).0)
-            .await
-            .unwrap();
-        let link = tokio::select! {
-            link = tokio::task::spawn_blocking(move || request_link(&data_dir)) => link.unwrap().unwrap(),
-            () = answer_link_requests(&links, &server) => unreachable!(),
-        };
-        assert!(link.starts_with("https://a.example/#pair="));
     }
 }

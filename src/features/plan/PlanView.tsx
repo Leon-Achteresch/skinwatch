@@ -1,4 +1,4 @@
-import { CircleAlert, Scale } from 'lucide-react'
+import { CircleAlert } from 'lucide-react'
 import { useRef } from 'react'
 import type { ViewProps } from '@/App'
 import type { AppState } from '@/bindings/AppState'
@@ -9,11 +9,14 @@ import { Card, EmptyState, Skeleton } from '@/components/ui/Display'
 import { Rise } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
 import { errorCode, errorMessage } from '@/lib/api'
+import { useInsights, useSwaps } from '@/lib/insights'
 import { useAppState, useCommand, usePlan } from '@/lib/queries'
+import { Scales } from './Balance'
 import { EntryColumn } from './EntryColumn'
 import { PlanOptionsBar } from './PlanOptionsBar'
 import { ResultCard, ResultSkeleton } from './ResultCard'
 import { StepList } from './StepList'
+import { SwapOffers } from './SwapOffers'
 import { type EntryChange, useWatchEntries } from './useWatchEntries'
 
 const PAGE = 'mx-auto max-w-[1200px] space-y-3 p-5 max-md:p-4'
@@ -60,6 +63,8 @@ function PlanContent({
   const settings = save.isPending ? save.variables.settings : state.settings
   const options = settings.planOptions
   const plan = usePlan(options)
+  const insights = useInsights(entries.map(({ item }) => item.name)).data ?? []
+  const swaps = useSwaps().data ?? []
   const stepsHeading = useRef<HTMLHeadingElement>(null)
 
   const setOptions = (planOptions: PlanOptions) =>
@@ -77,6 +82,7 @@ function PlanContent({
     plan: plan.data,
     planPending: plan.isFetching,
     options,
+    insights,
     onUpdate,
     onRemove,
     openItem,
@@ -114,9 +120,14 @@ function PlanContent({
           <EntryColumn side="buy" entries={entries.filter((entry) => entry.side === 'buy')} {...column} />
         </Rise>
       </div>
+      {swaps.length > 0 && (
+        <Rise index={7}>
+          <SwapOffers swaps={swaps} />
+        </Rise>
+      )}
       {!!plan.data?.steps.length && (
         <Rise index={8}>
-          <StepList plan={plan.data} headingRef={stepsHeading} />
+          <StepList plan={plan.data} insights={insights} headingRef={stepsHeading} />
         </Rise>
       )}
     </div>
@@ -134,7 +145,7 @@ export function PlanView(props: ViewProps) {
     return (
       <div className="flex h-full items-center justify-center">
         <EmptyState
-          icon={<Scale />}
+          picture={<Scales />}
           title="Was willst du tauschen?"
           text="Füge Skins zum Verkaufen und Kaufen hinzu. Dann siehst du, was du am Ende zahlst."
         >

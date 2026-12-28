@@ -1,7 +1,6 @@
 import { ArrowUpRight, Check, CircleAlert, RefreshCw } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
-import type { AlertEvent } from '@/bindings/AlertEvent'
 import type { AppState } from '@/bindings/AppState'
 import type { Plan } from '@/bindings/Plan'
 import type { PlanOptions } from '@/bindings/PlanOptions'
@@ -10,6 +9,8 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { ItemImage, ItemName, MarketMark, Skeleton, StatusDot } from '@/components/ui/Display'
 import { AnimatedMoney, ListRow, Reveal, Spin } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
+import { NoticePicture } from '@/features/alerts/AlertHistory'
+import { type Happening, happeningsOf } from '@/features/alerts/logic'
 import { planWarnings, REASON_TEXT, useEntryStatus, warningsOf } from '@/features/plan/model'
 import { OfferMarkets } from '@/features/plan/OfferMarkets'
 import { NetAmount } from '@/features/plan/ResultCard'
@@ -18,7 +19,7 @@ import { cx } from '@/lib/cx'
 import { formatAgo, formatMoney, formatSince, splitName } from '@/lib/format'
 import { isSerious, WARNING_TEXT } from '@/lib/labels'
 import { usePlatform } from '@/lib/platform'
-import { useAlerts, useAppState, useCommand, useEntries, useLiveUpdates, useMarketIds, usePlan } from '@/lib/queries'
+import { useAlerts, useAppState, useCommand, useEntries, useLiveUpdates, useMarketIds, useNotices, usePlan } from '@/lib/queries'
 import { useRefreshPrices } from '@/lib/refresh'
 
 const SIDES = [
@@ -62,7 +63,7 @@ function OfferRow({
   return (
     <ListRow className="px-3.5">
       <div className="flex items-center gap-2.5 py-1">
-        <ItemImage src={entry.item.imageUrl} className="h-9 w-12" />
+        <ItemImage src={entry.item.imageUrl} glow={entry.item.rarityColor} className="h-9 w-12" />
         <div className="min-w-0 flex-1">
           <ItemName item={entry.item} />
         </div>
@@ -87,15 +88,52 @@ function OfferRow({
   )
 }
 
-function UnseenAlerts({ alerts, now }: { alerts: AlertEvent[]; now: number }) {
-  const markSeen = useCommand('mark_alerts_seen')
+const ROW = 'hover:bg-raised flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left'
+
+function UnseenRow({ happening, now }: { happening: Happening; now: number }) {
   const open = useCommand('open_url')
+  const showMain = useCommand('show_main_window')
   const marketIds = useMarketIds()
+  const time = <span className="text-dim shrink-0 text-[11px]">{formatAgo(happening.at, now)}</span>
+  if ('notice' in happening) {
+    const { notice } = happening
+    return (
+      <motion.button type="button" whileTap={{ scale: 0.98 }} onClick={() => showMain.mutate(undefined)} title={notice.text} className={ROW}>
+        <NoticePicture notice={notice} className="h-7 w-9" />
+        <span className="min-w-0 flex-1 truncate">
+          {notice.item && <span className="font-medium">{splitName(notice.item.name).title} </span>}
+          <span className={notice.item ? 'text-soft' : 'font-medium'}>{notice.title}</span>
+        </span>
+        {time}
+      </motion.button>
+    )
+  }
+  const { alert } = happening
   return (
-    <Reveal show={alerts.length > 0} className="shrink-0">
+    <motion.button
+      type="button"
+      whileTap={{ scale: 0.98 }}
+      onClick={() => open.mutate({ url: alert.url })}
+      aria-label={`${alert.item.name} für ${formatMoney(alert.totalCents)} bei ${alert.marketName} öffnen`}
+      className={ROW}
+    >
+      <ItemImage src={alert.item.imageUrl} glow={alert.item.rarityColor} className="h-7 w-9" />
+      <span className="min-w-0 flex-1 truncate font-medium">{splitName(alert.item.name).title}</span>
+      <MarketMark id={marketIds.get(alert.marketName) ?? ''} name={alert.marketName} className="size-4" />
+      {time}
+      <span className="money shrink-0 font-medium">{formatMoney(alert.totalCents)}</span>
+      <ArrowUpRight className="text-dim size-3.5 shrink-0" aria-hidden />
+    </motion.button>
+  )
+}
+
+function UnseenAlerts({ unseen, now }: { unseen: Happening[]; now: number }) {
+  const markSeen = useCommand('mark_alerts_seen')
+  return (
+    <Reveal show={unseen.length > 0} className="shrink-0">
       <section aria-label="Neue Alarme" className="border-line border-b px-2 py-2">
         <div className="flex items-center justify-between px-1.5">
-          <h2 className="label-mono">Neue Alarme {alerts.length}</h2>
+          <h2 className="label-mono">Neue Alarme {unseen.length}</h2>
           <button
             type="button"
             onClick={() => markSeen.mutate(undefined)}
@@ -105,26 +143,13 @@ function UnseenAlerts({ alerts, now }: { alerts: AlertEvent[]; now: number }) {
           </button>
         </div>
         <ul className="mt-1">
-          {alerts.slice(0, SHOWN_ALERTS).map((alert) => (
-            <li key={alert.id}>
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.98 }}
-                onClick={() => open.mutate({ url: alert.url })}
-                aria-label={`${alert.item.name} für ${formatMoney(alert.totalCents)} bei ${alert.marketName} öffnen`}
-                className="hover:bg-raised flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left"
-              >
-                <ItemImage src={alert.item.imageUrl} className="h-7 w-9" />
-                <span className="min-w-0 flex-1 truncate font-medium">{splitName(alert.item.name).title}</span>
-                <MarketMark id={marketIds.get(alert.marketName) ?? ''} name={alert.marketName} className="size-4" />
-                <span className="text-dim shrink-0 text-[11px]">{formatAgo(alert.at, now)}</span>
-                <span className="money shrink-0 font-medium">{formatMoney(alert.totalCents)}</span>
-                <ArrowUpRight className="text-dim size-3.5 shrink-0" aria-hidden />
-              </motion.button>
+          {unseen.slice(0, SHOWN_ALERTS).map((happening) => (
+            <li key={happening.key}>
+              <UnseenRow happening={happening} now={now} />
             </li>
           ))}
         </ul>
-        {alerts.length > SHOWN_ALERTS && <p className="text-dim px-1.5 text-[11px]">und {alerts.length - SHOWN_ALERTS} weitere</p>}
+        {unseen.length > SHOWN_ALERTS && <p className="text-dim px-1.5 text-[11px]">und {unseen.length - SHOWN_ALERTS} weitere</p>}
       </section>
     </Reveal>
   )
@@ -133,7 +158,9 @@ function UnseenAlerts({ alerts, now }: { alerts: AlertEvent[]; now: number }) {
 function PopoverContent({ state, entries, now }: { state: AppState; entries: WatchEntry[]; now: number }) {
   const options = state.settings.planOptions
   const plan = usePlan(options)
-  const alerts = useAlerts()
+  const alerts = useAlerts().data
+  const notices = useNotices().data
+  const unseen = happeningsOf(alerts ?? [], notices ?? []).filter(({ seen }) => !seen)
   const { refresh, isPending } = useRefreshPrices()
   return (
     <>
@@ -171,7 +198,7 @@ function PopoverContent({ state, entries, now }: { state: AppState; entries: Wat
           </Spin>
         </IconButton>
       </header>
-      <UnseenAlerts alerts={alerts.data?.filter((alert) => !alert.seen) ?? []} now={now} />
+      <UnseenAlerts unseen={unseen} now={now} />
       <div className="min-h-0 flex-1 overflow-y-auto py-1.5">
         {entries.length ? (
           SIDES.map(({ side, title }) => {
@@ -259,6 +286,20 @@ export function Popover() {
             Skinwatch öffnen
           </Button>
         </footer>
+      </main>
+    </div>
+  )
+}
+
+export function PopoverLogin() {
+  const showMain = useCommand('show_main_window')
+  return (
+    <div data-popover className="h-full p-1.5">
+      <main className="border-line bg-surface flex h-full flex-col items-center justify-center gap-3 rounded-2xl border px-8 text-center">
+        <p className="font-semibold">Du bist nicht angemeldet</p>
+        <Button variant="primary" onClick={() => showMain.mutate(undefined)}>
+          Anmelden
+        </Button>
       </main>
     </div>
   )

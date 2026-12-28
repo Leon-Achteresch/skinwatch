@@ -28,11 +28,12 @@ pub struct CsMarketApi {
     code: &'static str,
     kind: MarketKind,
     can_sell: bool,
+    trade_value: bool,
     fees: fn() -> FeeProfile,
     item: fn(&str) -> String,
 }
 
-pub const MARKETS: [CsMarketApi; 4] = [
+pub const MARKETS: [CsMarketApi; 5] = [
     CsMarketApi {
         id: "csmoney",
         name: "CS.Money",
@@ -40,6 +41,7 @@ pub const MARKETS: [CsMarketApi; 4] = [
         code: "CSMONEY",
         kind: MarketKind::PeerToPeer,
         can_sell: true,
+        trade_value: false,
         fees: csmoney_fees,
         item: |name| {
             let name = encode(&market_hash_name(name));
@@ -53,6 +55,7 @@ pub const MARKETS: [CsMarketApi; 4] = [
         code: "BUFFMARKET",
         kind: MarketKind::PeerToPeer,
         can_sell: true,
+        trade_value: false,
         fees: buffmarket_fees,
         item: |name| {
             let name = encode(&market_hash_name(name));
@@ -66,6 +69,7 @@ pub const MARKETS: [CsMarketApi; 4] = [
         code: "SKINLAND",
         kind: MarketKind::Shop,
         can_sell: false,
+        trade_value: false,
         fees: skinland_fees,
         item: |name| {
             let slug = name.to_lowercase().replace(['™', '(', ')', '|'], "");
@@ -83,10 +87,25 @@ pub const MARKETS: [CsMarketApi; 4] = [
         code: "SKINFLOW",
         kind: MarketKind::Shop,
         can_sell: false,
+        trade_value: false,
         fees: skinflow_fees,
         item: |name| {
             let name = encode(&market_hash_name(name));
             format!("https://skinflow.gg/buy?search={name}")
+        },
+    },
+    CsMarketApi {
+        id: "skinsmonkey",
+        name: "SkinsMonkey",
+        homepage: "https://skinsmonkey.com/",
+        code: "SKINSMONKEY",
+        kind: MarketKind::TradeBot,
+        can_sell: false,
+        trade_value: true,
+        fees: skinsmonkey_fees,
+        item: |name| {
+            let name = encode(&market_hash_name(name));
+            format!("https://skinsmonkey.com/trade?q={name}")
         },
     },
 ];
@@ -147,11 +166,22 @@ fn skinflow_fees() -> FeeProfile {
     }
 }
 
+fn skinsmonkey_fees() -> FeeProfile {
+    FeeProfile {
+        balance_reusable: true,
+        payout_possible: false,
+        source_url: Some("https://skinsmonkey.com/llms.txt".into()),
+        note: Some("Tauschwert, kein Geldpreis. Guthaben lässt sich nicht auszahlen.".into()),
+        ..unknown_fees()
+    }
+}
+
 #[async_trait]
 impl Market for CsMarketApi {
     fn info(&self) -> MarketInfo {
         MarketInfo {
             can_sell: self.can_sell,
+            trade_value: self.trade_value,
             key_url: Some("https://csmarketapi.com/dashboard".into()),
             note: Some(
                 "Gratis-Schlüssel von CSMarketAPI (Drittanbieter). Anbindung noch nicht mit echtem Schlüssel geprüft."
@@ -464,7 +494,7 @@ mod tests {
             link("skinland", RUBY),
             "https://skin.land/market/csgo/%E2%98%85-karambit-doppler-ruby-factory-new/"
         );
-        for id in ["buffmarket", "skinflow"] {
+        for id in ["buffmarket", "skinflow", "skinsmonkey"] {
             assert!(!link(id, RUBY).contains("Ruby"), "{id}");
         }
     }

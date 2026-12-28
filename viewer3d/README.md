@@ -1,0 +1,66 @@
+# 3D-Ansicht
+
+Zeigt jede Waffe, jedes Messer und jeden Handschuh aus Counter-Strike 2 drehbar im Browser, mit richtigem Muster und richtiger Abnutzung. Der Skinwatch-Server liefert die Dateien nur an angemeldete Geräte aus.
+
+Modelle, Texturen und Shader gehören Valve und sind nur für den privaten Gebrauch. Sie kommen nie ins Repo.
+
+| Ordner | Aufgabe |
+|---|---|
+| `viewer/` | die Ansicht selbst (TypeScript, three.js), läuft in einem iframe der App |
+| `pipeline/` | holt die Spieldateien von Steam und macht daraus Webdateien |
+| `build.sh` | führt alles in der richtigen Reihenfolge aus |
+
+## Dateien bauen
+
+Voraussetzung: macOS, 45 GB frei, `node` ab 24, `git`, `curl` und `cwebp` (`brew install webp`). Ein Steam-Konto oder das Spiel braucht es nicht.
+
+1. `nice -n 15 viewer3d/build.sh`
+2. Etwa zwei Stunden warten. Beim ersten Mal lädt es rund 11 GB, danach macht es nur Neues.
+3. Der fertige Ordner ist `viewer3d/work/delivery`.
+
+Alles landet in `viewer3d/work`. Mit `CS2_DIR=/anderer/ordner` liegt es woanders. `EXTRACT_JOBS` und `PACK_JOBS` sagen, wie viele Prozesse gleichzeitig rechnen (sonst 3).
+
+## Auf den Server bringen
+
+1. Inhalt von `delivery` in das Volume `viewer` des Servers kopieren, zum Beispiel mit `rsync -a --delete-after --delay-updates viewer3d/work/delivery/ root@SERVER:/var/lib/docker/volumes/NAME/_data/`
+2. `SKINWATCH_VIEWER_DIR` zeigt auf diesen Ordner. In `deploy/compose.yaml` und `deploy/coolify.yaml` steht das schon.
+3. In der App einen Skin öffnen und auf das Bild tippen.
+
+Ohne die Variable oder mit leerem Ordner zeigt die App weiter die Bilder von Steam.
+
+Geräte merken sich die Dateien ein Jahr lang. `pack.mjs` schreibt deshalb eine Kennung in `index.html`, die an jeder Datenadresse hängt (`?v=…`). Ändern sich Daten, ändert sich die Kennung, und die Geräte laden neu.
+
+## Neue Skins nach einem Spiel-Update
+
+1. In `pipeline/fetch.mjs` die Zahl `MANIFEST` ersetzen: das neueste Manifest von Depot 2347770, zum Beispiel von SteamDB.
+2. In `pipeline/lib/catalog.mjs` unter `PIN` den neuesten Commit von `ByMykel/CSGO-API` eintragen.
+3. `build.sh` noch einmal ausführen und den Ordner wieder kopieren.
+
+## Am Viewer arbeiten
+
+1. `cd viewer3d/viewer && npm ci`
+2. `CS2_WEB=/pfad/zu/delivery npm run dev`, dann `http://localhost:5173`
+3. In der App mit Beispieldaten: `VITE_VIEWER_URL=http://localhost:5173 npx vite`
+4. Prüfen: `npm test` und `npm run build`
+
+App und Viewer reden über `postMessage`. Die App schickt:
+
+| Nachricht | Inhalt |
+|---|---|
+| `cs3d:load` | `id`, `name` und `options`: `float`, `seed`, `stattrak` (Zählerstand), `view: 'fpv'` für die Hand, `loadout_weapon`, `loadout_gloves`, `loadout_agent`. Statt des Namens gehen auch `def` und `paint` |
+| `cs3d:inspect` | spielt die Inspektion ab |
+| `cs3d:reset` | stellt die Ansicht zurück |
+
+Der Viewer antwortet:
+
+| Nachricht | Bedeutung |
+|---|---|
+| `cs3d:ready` | bereit für `cs3d:load` |
+| `cs3d:loaded` | das Teil mit dieser `id` ist zu sehen |
+| `cs3d:error` | `code` ist `unknown` (Name nicht gefunden), `files` (Datei fehlt) oder `webgl` (Gerät kann kein 3D) |
+| `cs3d:lost` | das Gerät hat die Grafik beendet, der Viewer startet neu und meldet sich wieder mit `cs3d:ready` |
+| `cs3d:key` | Escape oder Pfeiltaste, damit die App reagieren kann |
+
+Die Tasten A und D drehen das Modell nach links und rechts, außer in der Hand.
+
+Zum Ausprobieren gehen dieselben Angaben auch in der Adresse: `?name=AK-47 | Case Hardened&float=0.1&seed=661`.

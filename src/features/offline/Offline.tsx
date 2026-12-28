@@ -31,24 +31,18 @@ function Offline({ since }: { since: number }) {
   )
 }
 
-export function OfflineState({ onChangeServer }: { onChangeServer: (() => void) | undefined }) {
-  const { home, serverName } = usePlatform()
+export function OfflineState() {
   const reconnect = useReconnect()
   return (
     <div role="alert" className="flex h-full items-center justify-center">
       <EmptyState
         icon={<CloudOff />}
-        title={`Keine Verbindung zu ${serverName}`}
-        text={`${home ? 'Ist er an und im selben WLAN?' : 'Prüf dein Internet.'} Sobald die Verbindung steht, lädt alles von selbst.`}
+        title="Keine Verbindung"
+        text="Prüf dein Internet. Sobald die Verbindung steht, lädt alles von selbst."
       >
         <Button variant="primary" busy={reconnect.isPending} onClick={() => reconnect.mutate()}>
           Erneut versuchen
         </Button>
-        {onChangeServer && (
-          <Button variant="ghost" onClick={onChangeServer}>
-            Server ändern
-          </Button>
-        )}
       </EmptyState>
     </div>
   )

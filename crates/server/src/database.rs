@@ -5,10 +5,14 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use skinwatch_core::types::{PricePoint, UnixMs};
-use skinwatch_engine::{ARCHIVE_REFUSED, ArchivedPrices, EngineError, Price, PriceArchive};
+use skinwatch_engine::{
+    ARCHIVE_REFUSED, AccountArchive, AccountData, ArchivedPrices, EngineError, Price, PriceArchive,
+};
 use tokio::sync::Mutex;
 use tokio::time::timeout;
 use tokio_postgres::{Client, Config, Error, NoTls};
+
+use crate::account_tables;
 
 const CONNECT_LIMIT: Duration = Duration::from_secs(5);
 const SETUP_LIMIT: Duration = Duration::from_secs(30);
@@ -17,7 +21,8 @@ const MIGRATION_LOCK: i64 = 0x736b_696e_7761;
 
 const SESSION: &str = "SET timezone TO 'UTC'; SET statement_timeout TO '60s'";
 
-const MIGRATIONS: [&str; 1] = ["
+const MIGRATIONS: [&str; 2] = [
+    "
     CREATE TABLE skinwatch.items (
         id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
         name text NOT NULL UNIQUE
@@ -45,7 +50,109 @@ const MIGRATIONS: [&str; 1] = ["
         bids integer[] NOT NULL,
         PRIMARY KEY (item_id, day)
     );
-"];
+",
+    "
+    CREATE TABLE skinwatch.instances (
+        id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        code text NOT NULL UNIQUE,
+        kind text NOT NULL CHECK (kind IN ('mac', 'server')),
+        first_seen_at timestamptz NOT NULL,
+        last_seen_at timestamptz NOT NULL,
+        markets text[] NOT NULL
+    );
+    ALTER TABLE skinwatch.markets ADD COLUMN instance_id integer REFERENCES skinwatch.instances;
+    ALTER TABLE skinwatch.prices ADD COLUMN instance_id integer REFERENCES skinwatch.instances;
+    CREATE TABLE skinwatch.entries (
+        id bigint PRIMARY KEY,
+        side text NOT NULL CHECK (side IN ('sell', 'buy')),
+        name text NOT NULL,
+        quantity integer NOT NULL,
+        target_cents bigint,
+        alert_enabled boolean NOT NULL,
+        armed boolean NOT NULL,
+        in_plan boolean NOT NULL,
+        created_at timestamptz NOT NULL,
+        UNIQUE (side, name)
+    );
+    CREATE TABLE skinwatch.alerts (
+        id bigint PRIMARY KEY,
+        entry_id bigint NOT NULL REFERENCES skinwatch.entries ON DELETE CASCADE,
+        market_name text NOT NULL,
+        total_cents bigint NOT NULL,
+        target_cents bigint NOT NULL,
+        url text NOT NULL,
+        at timestamptz NOT NULL,
+        seen boolean NOT NULL
+    );
+    CREATE INDEX alerts_by_entry ON skinwatch.alerts (entry_id);
+    CREATE TABLE skinwatch.loadouts (
+        id bigint PRIMARY KEY,
+        name text NOT NULL,
+        budget_cents bigint,
+        slots jsonb NOT NULL
+    );
+    CREATE TABLE skinwatch.settings (
+        name text PRIMARY KEY,
+        value jsonb NOT NULL
+    );
+    CREATE TABLE skinwatch.market_settings (
+        market text PRIMARY KEY,
+        enabled boolean,
+        fees jsonb
+    );
+    CREATE TABLE skinwatch.steam_account (
+        steam_id text PRIMARY KEY,
+        name text NOT NULL,
+        avatar_url text,
+        verified boolean NOT NULL,
+        inventory_at timestamptz,
+        inventory_hidden integer
+    );
+    CREATE TABLE skinwatch.inventory (
+        place integer PRIMARY KEY,
+        asset_id text NOT NULL,
+        name text NOT NULL,
+        image_url text,
+        quantity integer NOT NULL,
+        marketable boolean NOT NULL,
+        tradable boolean NOT NULL,
+        tradable_after timestamptz,
+        float_value double precision,
+        paint_seed integer,
+        stickers jsonb NOT NULL,
+        charm text,
+        inspect_url text
+    );
+    CREATE TABLE skinwatch.purchases (
+        id bigint PRIMARY KEY,
+        name text NOT NULL,
+        float_value double precision,
+        paint_seed integer,
+        quantity integer NOT NULL,
+        price_cents bigint NOT NULL,
+        bought_at timestamptz,
+        sold_cents bigint,
+        sold_at timestamptz
+    );
+    CREATE TABLE skinwatch.depot_days (
+        day date PRIMARY KEY,
+        wait_cents bigint NOT NULL,
+        instant_cents bigint NOT NULL,
+        moved_cents bigint,
+        pieces integer NOT NULL,
+        unpriced integer NOT NULL
+    );
+    CREATE TABLE skinwatch.notices (
+        key text PRIMARY KEY,
+        kind text NOT NULL,
+        title text NOT NULL,
+        text text NOT NULL,
+        name text,
+        at timestamptz NOT NULL,
+        seen boolean NOT NULL
+    );
+",
+];
 
 const CLOSE_TO_OTHERS: &str = "
     REVOKE ALL ON SCHEMA skinwatch FROM PUBLIC;
@@ -100,8 +207,9 @@ const REPLACE_PRICES: &str = "
         DELETE FROM skinwatch.prices old
         WHERE market_id = $1 AND NOT EXISTS (SELECT 1 FROM fresh WHERE fresh.item_id = old.item_id)
     )
-    INSERT INTO skinwatch.prices (item_id, market_id, ask_cents, ask_count, bid_cents, bid_count, checked_at)
-    SELECT item_id, $1, fresh.ask_cents, fresh.ask_count, fresh.bid_cents, fresh.bid_count, fresh.checked_at
+    INSERT INTO skinwatch.prices
+        (item_id, market_id, ask_cents, ask_count, bid_cents, bid_count, checked_at, instance_id)
+    SELECT item_id, $1, fresh.ask_cents, fresh.ask_count, fresh.bid_cents, fresh.bid_count, fresh.checked_at, $8
     FROM fresh LEFT JOIN (SELECT * FROM skinwatch.prices WHERE market_id = $1) old USING (item_id)
     WHERE old.market_id IS NULL
         OR (old.ask_cents, old.ask_count, old.bid_cents, old.bid_count, old.checked_at)
@@ -111,7 +219,17 @@ const REPLACE_PRICES: &str = "
         ask_count = excluded.ask_count,
         bid_cents = excluded.bid_cents,
         bid_count = excluded.bid_count,
-        checked_at = excluded.checked_at
+        checked_at = excluded.checked_at,
+        instance_id = excluded.instance_id
+";
+
+const REMEMBER_INSTANCE: &str = "
+    INSERT INTO skinwatch.instances AS known (code, kind, first_seen_at, last_seen_at, markets)
+    VALUES ($1, $2, $3, $3, ARRAY[$4::text])
+    ON CONFLICT (code) DO UPDATE SET
+        last_seen_at = excluded.last_seen_at,
+        markets = ARRAY(SELECT DISTINCT unnest(known.markets || excluded.markets) ORDER BY 1)
+    RETURNING id
 ";
 
 const LATEST: &str = "
@@ -140,6 +258,7 @@ const HISTORY: &str = "
 
 pub struct PriceDatabase {
     config: Config,
+    instance: String,
     writer: Mutex<Option<Client>>,
     reader: Mutex<Option<Arc<Client>>>,
 }
@@ -182,7 +301,7 @@ fn count(value: Option<i32>) -> Option<u32> {
 }
 
 impl PriceDatabase {
-    pub fn new(mut config: Config) -> Self {
+    pub fn new(mut config: Config, instance: String) -> Self {
         config
             .application_name("skinwatch")
             .connect_timeout(CONNECT_LIMIT)
@@ -192,6 +311,7 @@ impl PriceDatabase {
             .keepalives_retries(3);
         Self {
             config,
+            instance,
             writer: Mutex::default(),
             reader: Mutex::default(),
         }
@@ -214,6 +334,13 @@ impl PriceDatabase {
             return Ok(Arc::clone(client));
         }
         Ok(Arc::clone(reader.insert(Arc::new(self.connect().await?))))
+    }
+
+    async fn writer(&self, idle: &mut Option<Client>) -> Result<Client, EngineError> {
+        match idle.take().filter(|client| !client.is_closed()) {
+            Some(client) => Ok(client),
+            None => self.connect().await,
+        }
     }
 }
 
@@ -260,7 +387,11 @@ async fn migrate(client: &mut Client) -> Result<(), EngineError> {
     transaction.commit().await.map_err(failed)
 }
 
-async fn write(client: &mut Client, prices: &ArchivedPrices) -> Result<(), Error> {
+async fn write(
+    client: &mut Client,
+    prices: &ArchivedPrices,
+    own_instance: &str,
+) -> Result<(), Error> {
     let updated_at = time(prices.updated_at);
     let fetched_at = time(prices.fetched_at);
     let mut names = Vec::with_capacity(prices.prices.len());
@@ -290,18 +421,31 @@ async fn write(client: &mut Client, prices: &ArchivedPrices) -> Result<(), Error
     if let Some(day) = last_day.filter(|day| *day < fetched_at.date_naive()) {
         transaction.execute(KEEP_DAY, &[&day]).await?;
     }
+    let (instance, kind) = match &prices.source {
+        Some(helper) => (&**helper, "mac"),
+        None => (own_instance, "server"),
+    };
+    let instance: i32 = transaction
+        .query_one(
+            REMEMBER_INSTANCE,
+            &[&instance, &kind, &fetched_at, &prices.market_id],
+        )
+        .await?
+        .get(0);
     let known = transaction
         .query_opt(
-            "UPDATE skinwatch.markets SET updated_at = $2, fetched_at = $3 WHERE name = $1 RETURNING id",
-            &[&prices.market_id, &updated_at, &fetched_at],
+            "UPDATE skinwatch.markets SET updated_at = $2, fetched_at = $3, instance_id = $4
+             WHERE name = $1 RETURNING id",
+            &[&prices.market_id, &updated_at, &fetched_at, &instance],
         )
         .await?;
     let market: i16 = match known {
         Some(row) => row.get(0),
         None => transaction
             .query_one(
-                "INSERT INTO skinwatch.markets (name, updated_at, fetched_at) VALUES ($1, $2, $3) RETURNING id",
-                &[&prices.market_id, &updated_at, &fetched_at],
+                "INSERT INTO skinwatch.markets (name, updated_at, fetched_at, instance_id)
+                 VALUES ($1, $2, $3, $4) RETURNING id",
+                &[&prices.market_id, &updated_at, &fetched_at, &instance],
             )
             .await?
             .get(0),
@@ -318,6 +462,7 @@ async fn write(client: &mut Client, prices: &ArchivedPrices) -> Result<(), Error
                 &bids,
                 &bid_counts,
                 &checked,
+                &instance,
             ],
         )
         .await?;
@@ -328,11 +473,8 @@ async fn write(client: &mut Client, prices: &ArchivedPrices) -> Result<(), Error
 impl PriceArchive for PriceDatabase {
     async fn store(&self, prices: &ArchivedPrices) -> Result<(), EngineError> {
         let mut writer = self.writer.lock().await;
-        let mut client = match writer.take().filter(|client| !client.is_closed()) {
-            Some(client) => client,
-            None => self.connect().await?,
-        };
-        let result = timeout(WRITE_LIMIT, write(&mut client, prices))
+        let mut client = self.writer(&mut writer).await?;
+        let result = timeout(WRITE_LIMIT, write(&mut client, prices, &self.instance))
             .await
             .map_err(|_| too_slow())?;
         *writer = Some(client);
@@ -343,7 +485,10 @@ impl PriceArchive for PriceDatabase {
         let client = self.reader().await?;
         let market = client
             .query_opt(
-                "SELECT id, updated_at, fetched_at FROM skinwatch.markets WHERE name = $1",
+                "SELECT m.id, m.updated_at, m.fetched_at, i.code
+                 FROM skinwatch.markets m
+                 LEFT JOIN skinwatch.instances i ON i.id = m.instance_id AND i.kind = 'mac'
+                 WHERE m.name = $1",
                 &[&market_id],
             )
             .await
@@ -372,6 +517,8 @@ impl PriceArchive for PriceDatabase {
             updated_at,
             fetched_at: market.get::<_, DateTime<Utc>>(2).timestamp_millis(),
             prices: Arc::new(prices.collect()),
+            source: market.get(3),
+            ..ArchivedPrices::default()
         }))
     }
 
@@ -391,10 +538,36 @@ impl PriceArchive for PriceDatabase {
     }
 }
 
+#[async_trait]
+impl AccountArchive for PriceDatabase {
+    async fn load(&self) -> Result<Option<AccountData>, EngineError> {
+        let client = self.reader().await?;
+        let account = account_tables::read(&client).await.map_err(failed)?;
+        let data: AccountData = serde_json::from_str(&account).map_err(|error| {
+            EngineError::new(
+                "archive",
+                format!("Die Kontodaten sind nicht lesbar: {error}"),
+            )
+        })?;
+        Ok(Some(data).filter(|data| *data != AccountData::default()))
+    }
+
+    async fn save(&self, data: &AccountData) -> Result<(), EngineError> {
+        let mut writer = self.writer.lock().await;
+        let mut client = self.writer(&mut writer).await?;
+        let result = timeout(WRITE_LIMIT, account_tables::write(&mut client, data))
+            .await
+            .map_err(|_| too_slow())?;
+        *writer = Some(client);
+        result.map_err(failed)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::net::Ipv4Addr;
 
+    use serde_json::json;
     use skinwatch_engine::Prices;
     use tokio::net::{TcpListener, TcpStream};
     use tokio::task::JoinHandle;
@@ -452,7 +625,12 @@ mod tests {
                     .map(|(name, cents)| ((*name).into(), ask(*cents, at)))
                     .collect(),
             ),
+            ..ArchivedPrices::default()
         }
+    }
+
+    fn open(config: &Config) -> PriceDatabase {
+        PriceDatabase::new(config.clone(), "server-1".into())
     }
 
     fn shown(points: &[PricePoint]) -> Vec<(i64, &str, Option<i64>)> {
@@ -471,12 +649,12 @@ mod tests {
         let Some((config, client)) = empty_database().await else {
             return;
         };
-        let databases = [0; 4].map(|_| PriceDatabase::new(config.clone()));
+        let databases = [0; 4].map(|_| open(&config));
         let connected = futures::future::join_all(databases.iter().map(PriceDatabase::connect));
         assert!(connected.await.iter().all(Result::is_ok));
         assert_eq!(
             number(&client, "SELECT count(*) FROM skinwatch.migrations").await,
-            1
+            2
         );
         let open = "SELECT count(*) FROM pg_class c, unnest(ARRAY['anon', 'authenticated', 'service_role']) AS role
             WHERE c.relnamespace = 'skinwatch'::regnamespace AND (
@@ -498,7 +676,7 @@ mod tests {
         let Some((mut config, _client)) = empty_database().await else {
             return;
         };
-        let database = PriceDatabase::new(config.clone());
+        let database = open(&config);
         let noise = (0..9_000_u32).map(|index| {
             char::from_u32(0x4e00 + index.wrapping_mul(2_654_435_761) % 20_000).unwrap()
         });
@@ -514,7 +692,7 @@ mod tests {
         assert!(database.latest("a").await.unwrap().is_none());
 
         config.dbname("gibt_es_nicht");
-        let lost = PriceDatabase::new(config).latest("a").await.err().unwrap();
+        let lost = open(&config).latest("a").await.err().unwrap();
         assert_eq!(lost.code, "archive");
         assert!(lost.message.contains("(3D000)"), "{}", lost.message);
     }
@@ -524,7 +702,7 @@ mod tests {
         let Some((config, client)) = empty_database().await else {
             return;
         };
-        let database = PriceDatabase::new(config);
+        let database = open(&config);
         let first = prices(
             "csfloat",
             START,
@@ -563,7 +741,7 @@ mod tests {
         let Some((config, client)) = empty_database().await else {
             return;
         };
-        let database = PriceDatabase::new(config);
+        let database = open(&config);
         let store = async |market, at, cents| {
             let batch = prices(market, START + at, &[("A", cents), ("B", cents)]);
             database.store(&batch).await.unwrap();
@@ -606,7 +784,7 @@ mod tests {
         let Some((config, _client)) = empty_database().await else {
             return;
         };
-        let database = PriceDatabase::new(config);
+        let database = open(&config);
         let both = |updated_at: UnixMs| ArchivedPrices {
             market_id: "steam".into(),
             updated_at,
@@ -615,6 +793,7 @@ mod tests {
                 ("A".into(), ask(100, START)),
                 ("B".into(), ask(200, updated_at)),
             ])),
+            ..ArchivedPrices::default()
         };
         database.store(&both(START)).await.unwrap();
         database.store(&both(START + DAY)).await.unwrap();
@@ -628,6 +807,143 @@ mod tests {
         assert_eq!(restarted.prices, expected.prices);
         assert_eq!(restarted.updated_at, expected.updated_at);
         assert!(database.latest("skinport").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn tables_show_who_delivered_what_and_when() {
+        let Some((config, client)) = empty_database().await else {
+            return;
+        };
+        let database = open(&config);
+        let from = |source: Option<&str>, batch: ArchivedPrices| ArchivedPrices {
+            source: source.map(str::to_owned),
+            ..batch
+        };
+        let own = prices("csfloat", START, &[("A", 100), ("B", 200)]);
+        database.store(&from(None, own)).await.unwrap();
+        let first = prices("skinport", START + 1, &[("A", 110)]);
+        database.store(&from(Some("mac-1"), first)).await.unwrap();
+        let second = prices("csfloat", START + 2, &[("A", 100), ("B", 210)]);
+        database.store(&from(Some("mac-1"), second)).await.unwrap();
+
+        let shown = "SELECT string_agg(concat_ws(' ', code, kind, array_to_string(markets, '+'),
+                round(extract(epoch FROM last_seen_at) * 1000) - 1798416000000), ', ' ORDER BY id)
+            FROM skinwatch.instances";
+        let read = async |sql: &str| {
+            client
+                .query_one(sql, &[])
+                .await
+                .unwrap()
+                .get::<_, String>(0)
+        };
+        assert_eq!(
+            read(shown).await,
+            "server-1 server csfloat 0, mac-1 mac csfloat+skinport 2"
+        );
+        let delivered = "SELECT string_agg(concat_ws(' ', m.name, i.name, p.ask_cents, d.code), ', ' ORDER BY m.name, i.name)
+            FROM skinwatch.prices p JOIN skinwatch.markets m ON m.id = p.market_id
+            JOIN skinwatch.items i ON i.id = p.item_id JOIN skinwatch.instances d ON d.id = p.instance_id";
+        assert_eq!(
+            read(delivered).await,
+            "csfloat A 100 server-1, csfloat B 210 mac-1, skinport A 110 mac-1"
+        );
+        for (market, source) in [("csfloat", Some("mac-1")), ("skinport", Some("mac-1"))] {
+            let latest = database.latest(market).await.unwrap().unwrap();
+            assert_eq!(latest.source.as_deref(), source);
+        }
+        let own = prices("csfloat", START + 3, &[("A", 100)]);
+        database.store(&own).await.unwrap();
+        let latest = database.latest("csfloat").await.unwrap().unwrap();
+        assert_eq!(latest.source, None);
+    }
+
+    fn account() -> AccountData {
+        let given = json!({
+            "entries": [
+                { "id": 3, "side": "buy", "name": "AK-47 | Redline (Field-Tested)", "quantity": 1,
+                  "target_cents": 1_000, "alert_enabled": true, "armed": false, "in_plan": true, "created_at": START + 123 },
+                { "id": 7, "side": "sell", "name": "★ Karambit | \"Doppler\" Phase 2 (Factory New)", "quantity": 2,
+                  "target_cents": null, "alert_enabled": false, "armed": true, "in_plan": false, "created_at": START },
+            ],
+            "alerts": [
+                { "id": 5, "entry_id": 3, "market_name": "Skinport", "total_cents": 990, "target_cents": 1_000,
+                  "url": "https://skinport.com/", "at": START + 456, "seen": false },
+            ],
+            "loadouts": [
+                { "id": 2, "name": "Rot", "budgetCents": 50_000,
+                  "slots": [{ "team": "t", "group": "knife", "weapon": null, "skin": "★ Karambit" }] },
+            ],
+            "settings": skinwatch_core::types::Settings::default(),
+            "steam": { "steamId": "76561198000000001", "name": "Ich", "avatarUrl": null, "verified": true },
+            "inventory": {
+                "steam_id": "76561198000000001", "fetched_at": START + 789,
+                "owned": { "hidden_count": 4, "items": [
+                    { "asset_id": "1", "name": "AWP | Asiimov (Field-Tested)", "image_url": null, "quantity": 1,
+                      "marketable": true, "tradable": false, "tradable_after": START + DAY,
+                      "float_value": 0.25, "paint_seed": 661, "inspect_url": null,
+                      "stickers": [{ "name": "Sticker | Don't Worry, I'm Pro", "scraped": true }],
+                      "charm": "Charm | Lil' Ava" },
+                    { "asset_id": "2", "name": "Kiste", "image_url": "https://a.example/", "quantity": 9,
+                      "marketable": true, "tradable": true, "tradable_after": null,
+                      "float_value": null, "paint_seed": null, "inspect_url": null,
+                      "stickers": [], "charm": null },
+                ] },
+            },
+            "enabled": { "csfloat": false, "steam": true },
+            "fees": {},
+            "purchases": [
+                { "id": 1, "name": "AWP | Asiimov (Field-Tested)", "float_value": 0.183_920_145_034_79, "paint_seed": 661,
+                  "quantity": 1, "price_cents": 8_000, "bought_at": START - 400 * DAY, "sold_cents": null, "sold_at": null },
+                { "id": 4, "name": "Kiste", "float_value": null, "paint_seed": null,
+                  "quantity": 9, "price_cents": 30, "bought_at": null, "sold_cents": 51, "sold_at": START + 1 },
+            ],
+            "depot_days": [
+                { "day": "2026-12-27", "waitCents": 10_000, "instantCents": 8_000, "movedCents": null, "pieces": 10, "unpriced": 1 },
+                { "day": "2026-12-28", "waitCents": 9_500, "instantCents": 7_600, "movedCents": -500, "pieces": 10, "unpriced": 0 },
+            ],
+            "notices": [
+                { "key": "locks:2026-12-27", "kind": "locksOpen", "title": "2 Skins sind frei", "text": "Bester Erlös etwa 110,00 €",
+                  "name": null, "at": START + 2, "seen": true },
+                { "key": "bargain:2026-12-28:Kiste", "kind": "bargain", "title": "20 % unter dem üblichen Preis", "text": "Kiste: 0,24 € bei A",
+                  "name": "Kiste", "at": START + DAY, "seen": false },
+            ],
+        });
+        let data = serde_json::from_value(given.clone()).unwrap();
+        assert_eq!(json!(data), given);
+        data
+    }
+
+    #[tokio::test]
+    async fn the_account_lies_in_tables_and_comes_back_unchanged() {
+        let Some((config, client)) = empty_database().await else {
+            return;
+        };
+        let database = open(&config);
+        assert!(database.load().await.unwrap().is_none());
+        let mut data = account();
+        database.save(&data).await.unwrap();
+        assert_eq!(open(&config).load().await.unwrap().unwrap(), data);
+
+        let untouched = "SELECT xmin::text::bigint FROM skinwatch.entries WHERE id = 7";
+        let before = number(&client, untouched).await;
+        data.entries[0].target_cents = Some(1_100);
+        data.alerts[0].seen = true;
+        data.enabled.remove("steam");
+        data.enabled.insert("skinport".into(), true);
+        data.inventory = None;
+        data.loadouts.clear();
+        data.purchases.clear();
+        data.depot_days[1].wait_cents = 9_600;
+        data.notices[1].seen = true;
+        database.save(&data).await.unwrap();
+        assert_eq!(database.load().await.unwrap().unwrap(), data);
+        assert_eq!(number(&client, untouched).await, before);
+        for table in ["inventory", "loadouts", "purchases"] {
+            let rows = format!("SELECT count(*) FROM skinwatch.{table}");
+            assert_eq!(number(&client, &rows).await, 0, "{table}");
+        }
+        database.save(&AccountData::default()).await.unwrap();
+        assert!(database.load().await.unwrap().is_none());
     }
 
     async fn forward(port: u16, to: (String, u16)) -> (u16, JoinHandle<()>) {
@@ -664,7 +980,7 @@ mod tests {
             .user(config.get_user().unwrap())
             .password(config.get_password().unwrap_or_default())
             .dbname(config.get_dbname().unwrap_or("postgres"));
-        let database = PriceDatabase::new(through);
+        let database = open(&through);
         database
             .store(&prices("a", START, &[("A", 1)]))
             .await

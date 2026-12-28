@@ -4,30 +4,30 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { MotionRoot } from './components/ui/Motion'
 import { ToastProvider } from './components/ui/Overlay'
-import { PairingGate } from './features/pairing/PairingGate'
-import { takePairingCode } from './features/pairing/pairingCode'
-import { Popover } from './features/popover/Popover'
+import { LoginGate } from './features/login/LoginGate'
+import { LoginScreen } from './features/login/LoginScreen'
+import { Popover, PopoverLogin } from './features/popover/Popover'
 import { call } from './lib/api'
+import { keepLastKnown, showLastKnown } from './lib/lastKnown'
 import { getPlatform, host, setConnection } from './lib/platform'
 import { createQueryClient } from './lib/queries'
 import './styles.css'
 
-const pairingCode = takePairingCode()
-
 if (host !== 'http') await call('connection_status').then(setConnection, () => undefined)
+
+const isPopover = getPlatform().desktop && location.hash === '#popover'
+const client = createQueryClient()
+if (host === 'tauri') {
+  showLastKnown(client)
+  if (!isPopover) keepLastKnown(client)
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MotionRoot>
         <ToastProvider>
-          {getPlatform().desktop && location.hash === '#popover' ? (
-            <Popover />
-          ) : (
-            <PairingGate initialCode={pairingCode}>
-              <App />
-            </PairingGate>
-          )}
+          <LoginGate login={isPopover ? <PopoverLogin /> : <LoginScreen />}>{isPopover ? <Popover /> : <App />}</LoginGate>
         </ToastProvider>
       </MotionRoot>
     </QueryClientProvider>

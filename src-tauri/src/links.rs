@@ -15,7 +15,6 @@ const PAGE_STARTS_LISTENING: Duration = Duration::from_millis(500);
 enum Link {
     App,
     Item(String),
-    Pair(String),
 }
 
 type Message = (&'static str, String);
@@ -32,14 +31,6 @@ fn parse(url: &Url) -> Option<Link> {
     }
     match (url.host_str()?, url.path(), url.query()) {
         ("plan" | "open", "" | "/", None) => Some(Link::App),
-        ("pair", "" | "/", Some(_)) => {
-            let mut fields = url.query_pairs();
-            let (name, link) = fields.next()?;
-            let valid = name == "link"
-                && fields.next().is_none()
-                && Url::parse(&link).is_ok_and(|link| matches!(link.scheme(), "https" | "http"));
-            valid.then(|| Link::Pair(link.into_owned()))
-        }
         ("item", path, None) => {
             let encoded = path.strip_prefix('/')?;
             let name = percent_decode_str(encoded).decode_utf8().ok()?;
@@ -90,7 +81,6 @@ pub fn open(app: &AppHandle, url: &Url) {
     match parse(url) {
         Some(Link::App) => windows::show_main(app),
         Some(Link::Item(name)) => open_item(app, name),
-        Some(Link::Pair(link)) => show(app, ("open-pairing", link)),
         None => {}
     }
 }
@@ -144,10 +134,6 @@ mod tests {
     #[test]
     fn links_of_the_server_are_understood() {
         assert_eq!(parsed("skinwatch://open"), Some(Link::App));
-        assert_eq!(
-            parsed("skinwatch://pair?link=https%3A%2F%2Fa.example%2F%23pair%3DABCD-EFGH"),
-            Some(Link::Pair("https://a.example/#pair=ABCD-EFGH".into()))
-        );
     }
 
     #[test]
@@ -167,12 +153,7 @@ mod tests {
             "skinwatch://plan/a",
             "skinwatch://settings",
             "skinwatch://open?a=b",
-            "skinwatch://pair",
-            "skinwatch://pair?link=",
-            "skinwatch://pair?link=ABCD-EFGH",
-            "skinwatch://pair?link=file%3A%2F%2F%2Fetc%2Fhosts",
-            "skinwatch://pair?link=https%3A%2F%2Fa.example&link=https%3A%2F%2Fb.example",
-            "skinwatch://pair/a?link=https%3A%2F%2Fa.example",
+            "skinwatch://pair?link=https%3A%2F%2Fa.example",
             "skinwatch:plan",
         ] {
             assert_eq!(parsed(link), None, "{link}");

@@ -1,16 +1,17 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { dehydrate } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { App } from './App'
 import { renderWithBackend } from './features/settings/testing'
-import { setConnection, setOnline } from './lib/platform'
+import { showLastKnown } from './lib/lastKnown'
+import { createMockBackend } from './lib/mock'
+import { setOnline } from './lib/platform'
 
 const offline = () => Promise.reject({ code: 'offline', message: 'Der Server ist nicht erreichbar.' })
 const network = (event: 'online' | 'offline') => act(() => void window.dispatchEvent(new Event(event)))
 
 beforeEach(() => {
-  history.replaceState(null, '', '/?remote')
-  setConnection({ device: 'mac', mode: 'remote', server: 'skinwatch.example.de', online: true })
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
     this.open = true
   }
@@ -35,6 +36,19 @@ test('keeps the last data while the server is away and reloads everything afterw
   network('online')
   await waitFor(() => expect(call.mock.calls.map(([name]) => name)).toEqual(expect.arrayContaining(['get_state', 'list_entries', 'compute_plan'])))
   expect(screen.queryByText(/^Offline seit/)).not.toBeInTheDocument()
+})
+
+test('an old inventory is loaded again when the app is opened, a fresh one is not', async () => {
+  const stored = await createMockBackend().call('get_inventory')
+  const openWith = (hours: number) =>
+    renderWithBackend(<App />, { get_inventory: async () => ({ ...stored, fetchedAt: Date.now() - hours * 3_600_000 }) })
+  const old = openWith(7)
+  await waitFor(() => expect(old.call).toHaveBeenCalledWith('refresh_inventory'))
+  cleanup()
+  const recent = openWith(5)
+  await waitFor(() => expect(recent.call).toHaveBeenCalledWith('get_inventory'))
+  await settled()
+  expect(recent.call).not.toHaveBeenCalledWith('refresh_inventory')
 })
 
 const back = async () => {
@@ -75,7 +89,7 @@ test('a dialog closed by hand leaves no extra step back and the address keeps th
 })
 
 test('starts in the view of the address', async () => {
-  history.replaceState(null, '', '/?remote#alerts')
+  history.replaceState(null, '', '/#alerts')
   renderWithBackend(<App />)
   expect(await screen.findByRole('heading', { name: 'Alarme' })).toBeInTheDocument()
 })
@@ -90,17 +104,31 @@ test('stays quiet about a short drop', () => {
   expect(screen.queryByText(/^Offline seit/)).not.toBeInTheDocument()
 })
 
-test('starts without a connection, offers the way to the server settings and recovers', async () => {
+test('starts without a connection, still lets you sign out and recovers', async () => {
   let reachable = false
   const { mock } = renderWithBackend(<App />, { get_state: () => (reachable ? mock.call('get_state') : offline()) })
-  expect(await screen.findByRole('alert')).toHaveTextContent('Keine Verbindung zu skinwatch.example.de')
-  await userEvent.click(screen.getByRole('button', { name: 'Server ändern' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Keine Verbindung')
+  await userEvent.click(screen.getAllByRole('button', { name: 'Einstellungen' })[0]!)
   expect(await screen.findByRole('button', { name: 'Abmelden' })).toBeEnabled()
 
   await userEvent.click(screen.getAllByRole('button', { name: 'Tauschplan' })[0]!)
   reachable = true
   await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }))
   expect(await screen.findByText('Du zahlst noch')).toBeInTheDocument()
+})
+
+test('starts without a connection with what was known last and says so', async () => {
+  const { client } = renderWithBackend(<App />)
+  await screen.findByText('Du zahlst noch')
+  localStorage.setItem('skinwatch.last', JSON.stringify(dehydrate(client)))
+  cleanup()
+  history.replaceState(null, '', '/?offline')
+  const later = renderWithBackend(<App />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Keine Verbindung')
+  act(() => showLastKnown(later.client))
+  expect(await screen.findByText('Du zahlst noch')).toBeInTheDocument()
+  expect(await screen.findByText(/^Offline seit/, {}, { timeout: 4_000 })).toBeInTheDocument()
+  localStorage.clear()
 })
 
 test('opens a skin as its own page, names the way back and returns to the row', async () => {

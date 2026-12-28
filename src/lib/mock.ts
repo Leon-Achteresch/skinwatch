@@ -11,10 +11,11 @@ import type { Plan } from '@/bindings/Plan'
 import type { PlanStep } from '@/bindings/PlanStep'
 import type { SkinVariant } from '@/bindings/SkinVariant'
 import type { WatchEntry } from '@/bindings/WatchEntry'
-import type { Backend, Commands, CopiedLists, Events } from './api'
+import type { Account, Backend, Commands, CopiedLists, Events, ServiceStatus } from './api'
+import { mockDepot } from './mockDepot'
 import { mockImage } from './mockImages'
+import { mockInsights } from './mockInsights'
 import { LOADOUT_ITEMS, mockLoadouts } from './mockLoadouts'
-import type { PhoneDevice, PhoneStatus } from './phone'
 import type { ConnectionStatus } from './platform'
 import { hasPhases, WEARS } from './skins'
 
@@ -22,20 +23,13 @@ const NOW = Date.now()
 const MINUTE = 60_000
 
 const SERVER = 'skinwatch.example.de'
-const PAIRING_LINK = /^https?:\/\/([^/]+)\/#pair=.+$/
 
 function mockConnection(): ConnectionStatus {
   const query = new URLSearchParams(location.search)
-  const online = !query.has('offline')
-  if (query.has('phone')) return { device: 'browser', mode: 'remote', server: null, online }
-  if (query.has('web')) return { device: 'browser', mode: 'remote', server: SERVER, online }
-  const remote = query.has('remote')
-  const device = query.has('ios') ? 'ios' : query.has('windows') ? 'windows' : 'mac'
   return {
-    device,
-    mode: remote ? 'remote' : device === 'ios' ? 'none' : 'local',
-    server: remote ? SERVER : null,
-    online: remote ? online : device !== 'ios',
+    device: query.has('ios') ? 'ios' : query.has('windows') ? 'windows' : query.has('web') ? 'browser' : 'mac',
+    mode: query.has('login') ? 'none' : 'remote',
+    online: !query.has('offline'),
   }
 }
 
@@ -105,15 +99,6 @@ const FLOAT_LIMITS: Record<string, [number, number]> = {
 const PHASE = / (Phase \d|Ruby|Sapphire|Black Pearl|Emerald)(?= \(|$)/
 
 const familyOf = (name: string) => name.replace(/^(★ )?(StatTrak™ |Souvenir )/, '$1').replace(PHASE, '').replace(/ \([^()]+\)$/, '')
-
-function mockQr() {
-  const inFinder = (x: number, y: number) => (x < 8 && y < 8) || (x > 20 && y < 8) || (x < 8 && y > 20)
-  const cells = Array.from({ length: 29 * 29 }, (_, index) => [index % 29, Math.floor(index / 29)] as const)
-    .filter(([x, y]) => !inFinder(x, y) && (x * 7 + y * 13 + ((x * y) % 5)) % 3 === 0)
-    .map(([x, y]) => `M${x} ${y}h1v1h-1z`)
-  const finders = [[0, 0], [22, 0], [0, 22]].map(([x, y]) => `M${x} ${y}h7v7h-7zm1 1v5h5v-5zm1 1h3v3h-3z`)
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29"><path fill-rule="evenodd" d="${[...finders, ...cells].join('')}"/></svg>`
-}
 
 const percentage = (cents: number, bps: number) => Math.ceil((cents * bps) / 10_000)
 
@@ -243,9 +228,13 @@ export function createMockBackend(): Backend {
     floatValue: floatOf(item.name, index),
     paintSeed: item.name.endsWith(')') ? (100 + index * 87) % 1000 : null,
     inspectUrl: item.name.endsWith(')') ? 'steam://run/730//+csgo_econ_action_preview%2000180720D30228' : null,
+    stickers: index === 0 ? [{ name: 'Sticker | Crown (Foil)', scraped: false }, { name: 'Sticker | Howling Dawn', scraped: true }] : [],
+    charm: null,
     bestSellCents: null,
     lowestSellCents: null,
     bestSellMarket: null,
+    instantSellCents: null,
+    purchase: null,
   }))
   inventory.push({
     ...inventory[0]!,
@@ -273,35 +262,28 @@ export function createMockBackend(): Backend {
   ]
 
   let connection = mockConnection()
-  let unpaired = location.search.includes('unpaired')
-  let copied: CopiedLists | null = location.search.includes('copied') ? { entries: 12, loadouts: 2, missed: 0 } : null
+  let copied: CopiedLists | null = location.search.includes('copied')
+    ? { entries: 12, loadouts: 2, inventory: true, missed: 0 }
+    : null
   const limited = location.search.includes('limited')
-  const device = (id: string, name: string, minutesAgo: number, current = false): PhoneDevice => ({
+  let service: ServiceStatus = { available: true, active: true, deliveredAt: NOW - 4 * MINUTE, markets: 38 }
+  const signedIn = (id: string, name: string, minutesAgo: number, current: boolean) => ({
     id,
     name,
     createdAt: NOW - 5 * 86_400_000,
     lastSeenAt: NOW - minutesAgo * MINUTE,
     current,
   })
-  const phone: PhoneStatus =
-    connection.mode === 'local'
-      ? { enabled: true, url: 'http://192.168.178.20:47800', devices: [device('a1', 'iPhone', 12)] }
-      : {
-          enabled: true,
-          url: `https://${SERVER}`,
-          devices: [
-            device('b1', 'MacBook', 0, connection.device === 'mac'),
-            device('b2', 'iPhone', connection.device === 'mac' ? 12 : 0, connection.device !== 'mac'),
-            device('b3', 'Windows-PC im Arbeitszimmer', 3 * 1_440),
-          ],
-        }
-  if (connection.mode !== 'local') {
-    for (const [event, online] of [['online', true], ['offline', false]] as const) {
-      window.addEventListener(event, () => {
-        connection = { ...connection, online }
-        emit('connection', online)
-      })
-    }
+  const account: Account = {
+    email: 'ich@example.org',
+    url: `https://${SERVER}`,
+    devices: [signedIn('b1', 'Mac', 0, connection.device !== 'ios'), signedIn('b2', 'iPhone', 12, connection.device === 'ios')],
+  }
+  for (const [event, online] of [['online', true], ['offline', false]] as const) {
+    window.addEventListener(event, () => {
+      connection = { ...connection, online }
+      emit('connection', online)
+    })
   }
 
   const live = () => state.markets.filter((market) => market.enabled && ['ok', 'stale'].includes(market.health))
@@ -424,6 +406,27 @@ export function createMockBackend(): Backend {
     }
   }
 
+  const valued = () =>
+    inventory.map((owned): InventoryItem => {
+      const priced = owned.marketable ? compare(owned.item.name) : null
+      const best = priced?.sell.find((offer) => !offer.warnings.includes('noPayoutToGermany'))
+      return {
+        ...owned,
+        bestSellCents: best?.totalCents ?? null,
+        lowestSellCents: priced ? (rangeOf(priced, 'sell')?.lowCents ?? null) : null,
+        bestSellMarket: best?.marketName ?? null,
+        instantSellCents: priced?.sellNow[0]?.totalCents ?? null,
+        purchase: depot.purchaseOf(owned.assetId),
+      }
+    })
+  const totals = () => {
+    const items = valued()
+    const sum = (cents: (owned: InventoryItem) => number | null) =>
+      items.reduce((total, owned) => total + (cents(owned) ?? 0) * owned.quantity, 0)
+    return { waitCents: sum((owned) => owned.bestSellCents), instantCents: sum((owned) => owned.instantSellCents), pieces: sum(() => 1) }
+  }
+  const depot = mockDepot({ now: NOW, inventory, byName, totals, changed: () => emit('inventory-updated', null) })
+
   const implementation: { [K in keyof Commands]: (args: Commands[K]['args']) => Commands[K]['result'] } = {
     get_state: () => structuredClone(state),
     refresh_prices: () => {
@@ -519,24 +522,14 @@ export function createMockBackend(): Backend {
       return null
     },
     compute_plan: plan,
+    ...mockInsights({ compare, variantsOf, byName, entries: () => entries }),
+    ...depot.commands,
     ...mockLoadouts(known, variantsOf, () => emit('loadouts-updated', null), location.search.includes('empty')),
     get_inventory: () => {
       if (limited) return { items: [], totalBestCents: 0, hiddenCount: 0, fetchedAt: null }
-      const valued = inventory.map((owned) => {
-        const best = owned.marketable
-          ? compare(owned.item.name).sell.find((offer) => !offer.warnings.includes('noPayoutToGermany'))
-          : undefined
-        const range = owned.marketable ? rangeOf(compare(owned.item.name), 'sell') : null
-        return {
-          ...owned,
-          bestSellCents: best?.totalCents ?? null,
-          lowestSellCents: range?.lowCents ?? null,
-          bestSellMarket: best?.marketName ?? null,
-        }
-      })
       return {
-        items: state.account ? valued : [],
-        totalBestCents: valued.reduce((total, owned) => total + (owned.bestSellCents ?? 0) * owned.quantity, 0),
+        items: state.account ? valued() : [],
+        totalBestCents: totals().waitCents,
         hiddenCount: state.account ? 2 : 0,
         fetchedAt: NOW - 20 * MINUTE,
       }
@@ -596,58 +589,42 @@ export function createMockBackend(): Backend {
     list_alerts: () => structuredClone(alerts),
     mark_alerts_seen: () => {
       alerts = alerts.map((alert) => ({ ...alert, seen: true }))
+      depot.markSeen()
       state.unseenAlerts = 0
       return null
     },
     open_url: () => null,
     show_main_window: () => null,
-    phone_status: () => phone,
-    phone_set_enabled: ({ enabled }) => {
-      phone.enabled = enabled
-      phone.url = enabled ? 'http://192.168.178.20:47800' : null
-      return phone
+    viewer_link: () => {
+      const url: string | undefined = import.meta.env.VITE_VIEWER_URL
+      if (!url) throw { code: 'viewer_unavailable', message: 'Die 3D-Ansicht ist hier nicht eingerichtet.' }
+      return { url }
     },
-    phone_create_pairing: () => ({
-      url: `${phone.url}/#pair=7KQ2-MX4T-B9WD`,
-      qrSvg: mockQr(),
-      expiresAt: Date.now() + 5 * MINUTE,
-    }),
-    phone_revoke: ({ id }) => {
-      phone.devices = phone.devices.filter((known) => known.id !== id)
-      return phone
+    get_account: () => account,
+    remove_device: ({ id }) => {
+      account.devices = account.devices.filter((known) => known.id !== id)
+      return account
     },
+    service_status: () => service,
+    service_set_active: ({ active }) => (service = { ...service, active }),
     connection_status: () => connection,
-    connection_open: ({ link }) => {
-      const server = PAIRING_LINK.exec(link)?.[1]
-      if (!server) throw { code: 'invalid_link', message: 'Das ist kein Link von Skinwatch.' }
-      unpaired = false
-      connection = { ...connection, mode: 'remote', server, online: true }
-      return connection
-    },
-    connection_login: ({ server, password }) => {
+    connection_login: ({ password }) => {
       if (password === 'falsch') throw { code: 'invalid_login', message: 'E-Mail oder Passwort stimmt nicht.' }
-      unpaired = false
-      connection = { ...connection, mode: 'remote', server: server.replace(/^https:\/\//, '') || SERVER, online: true }
-      return connection
+      return (connection = { ...connection, mode: 'remote', online: true })
     },
-    connection_has_login: () => !location.search.includes('nologin'),
     connection_copied: () => {
       const told = copied
       copied = null
       return told
     },
-    connection_close: () => {
-      if (connection.device === 'browser') unpaired = true
-      else connection = { ...connection, mode: connection.device === 'ios' ? 'none' : 'local', server: null }
-      return connection
-    },
+    connection_close: () => (connection = { ...connection, mode: 'none' }),
   }
 
   return {
     call: async (name, ...args) => {
       await new Promise((resolve) => setTimeout(resolve, import.meta.env.MODE === 'test' ? 0 : 120))
-      if (!name.startsWith('connection_')) {
-        if (unpaired) throw { code: 'unpaired', message: 'Dieses Gerät ist nicht gekoppelt.' }
+      if (!/^(connection|service)_/.test(name)) {
+        if (connection.mode === 'none') throw { code: 'unpaired', message: 'Du bist nicht angemeldet.' }
         if (!connection.online) throw { code: 'offline', message: 'Der Server ist nicht erreichbar.' }
       }
       return structuredClone(inServerKeyOrder(implementation[name](args[0] as never)))
@@ -656,8 +633,6 @@ export function createMockBackend(): Backend {
       const set = handlers.get(name) ?? new Set()
       set.add(handler as never)
       handlers.set(name, set)
-      const link = new URLSearchParams(location.search).get('link')
-      if (name === 'open-pairing' && link) handler(link as never)
       return () => void set.delete(handler as never)
     },
   }

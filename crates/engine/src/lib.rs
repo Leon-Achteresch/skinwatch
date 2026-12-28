@@ -1,13 +1,18 @@
 mod account;
+mod account_data;
 mod alerts;
 mod api;
 mod archive;
 mod commands;
+mod contribute;
 mod db;
+mod depot;
+mod insight;
 mod loadouts;
 mod login;
 mod refresh;
 mod schedule;
+mod specimen;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -18,21 +23,26 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+pub use account_data::{AccountArchive, AccountData, Adopted, StoredAlert, read_account};
 use alerts::PlanCache;
 pub use api::COMMANDS;
 pub use archive::{ARCHIVE_REFUSED, ArchivedPrices, PriceArchive};
+pub use contribute::{Contribution, Demand};
 use db::Db;
+pub use depot::{StoredNotice, StoredPurchase};
+use insight::BargainCache;
 use login::Login;
 use schedule::Schedule;
 use serde::Serialize;
 use skinwatch_core::http::Http;
 use skinwatch_core::rates::RATES_URL;
-use skinwatch_core::types::{AlertEvent, AppState, UnixMs, WidgetSnapshot};
+use skinwatch_core::types::{AlertEvent, AppState, Notice, UnixMs, WidgetSnapshot};
 use skinwatch_markets::{SharedMarket, all_markets};
 use skinwatch_steam::catalog::Catalog;
 use skinwatch_steam::profile::COMMUNITY_URL;
+use specimen::{HISTORY_URL, SalesMemory};
+pub use state::{Entry, Price, Prices, StoredInventory};
 use state::{MarketState, State};
-pub use state::{Price, Prices};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{Notify, Semaphore, watch};
 
@@ -42,8 +52,10 @@ pub struct EngineConfig {
     pub data_dir: PathBuf,
     pub rates_url: String,
     pub steam_url: String,
+    pub history_url: String,
     pub markets: Vec<SharedMarket>,
     pub archive: Option<Arc<dyn PriceArchive>>,
+    pub accounts: Option<Arc<dyn AccountArchive>>,
 }
 
 impl EngineConfig {
@@ -52,8 +64,10 @@ impl EngineConfig {
             data_dir,
             rates_url: RATES_URL.into(),
             steam_url: COMMUNITY_URL.into(),
+            history_url: HISTORY_URL.into(),
             markets: all_markets(),
             archive: None,
+            accounts: None,
         }
     }
 }
@@ -72,6 +86,7 @@ pub enum EngineEvent {
     EntriesUpdated,
     LoadoutsUpdated,
     Alert(AlertEvent),
+    Notice(Notice),
     Widget(WidgetSnapshot),
 }
 
@@ -104,6 +119,7 @@ type Clock = Box<dyn Fn() -> UnixMs + Send + Sync>;
 pub struct Engine {
     rates_url: String,
     steam_url: String,
+    history_url: String,
     catalog_file: PathBuf,
     http: Http,
     secrets: Arc<dyn Secrets>,
@@ -115,6 +131,8 @@ pub struct Engine {
     state: Mutex<State>,
     write: tokio::sync::Mutex<()>,
     plans: tokio::sync::Mutex<PlanCache>,
+    bargains: tokio::sync::Mutex<BargainCache>,
+    sold: tokio::sync::Mutex<SalesMemory>,
     requests: Semaphore,
     inventory_slot: Semaphore,
     rates_loading: watch::Sender<bool>,
@@ -123,9 +141,13 @@ pub struct Engine {
     archive: Option<Arc<dyn PriceArchive>>,
     archive_lost: AtomicBool,
     archive_wanted: Notify,
+    accounts: Option<Arc<dyn AccountArchive>>,
+    account_wanted: Notify,
+    contributions: tokio::sync::Mutex<()>,
     wake: Notify,
     widget: Notify,
     inventory_wanted: Notify,
+    depot_wanted: Notify,
 }
 
 pub(crate) async fn blocking<T: Send + 'static>(
@@ -164,12 +186,13 @@ impl Engine {
         state.follow_clock(clock());
         let catalog_file = config.data_dir.join("catalog.json");
         state.catalog = Arc::new(Catalog::load(&catalog_file).unwrap_or_default());
-        if !state.catalog.has_details() {
+        if !state.catalog.has_details() || !state.catalog.has_contents() {
             state.catalog_schedule = Schedule::default();
         }
         Ok(Arc::new(Self {
             rates_url: config.rates_url,
             steam_url: config.steam_url,
+            history_url: config.history_url,
             catalog_file,
             http: Http::default(),
             secrets,
@@ -181,6 +204,8 @@ impl Engine {
             state: Mutex::new(state),
             write: tokio::sync::Mutex::default(),
             plans: tokio::sync::Mutex::default(),
+            bargains: tokio::sync::Mutex::default(),
+            sold: tokio::sync::Mutex::default(),
             requests: Semaphore::new(PARALLEL_REQUESTS),
             inventory_slot: Semaphore::new(1),
             rates_loading: watch::Sender::new(false),
@@ -189,9 +214,13 @@ impl Engine {
             archive: config.archive,
             archive_lost: AtomicBool::new(false),
             archive_wanted: Notify::new(),
+            accounts: config.accounts,
+            account_wanted: Notify::new(),
+            contributions: tokio::sync::Mutex::default(),
             wake: Notify::new(),
             widget: Notify::new(),
             inventory_wanted: Notify::new(),
+            depot_wanted: Notify::new(),
         }))
     }
 
@@ -200,16 +229,33 @@ impl Engine {
     }
 
     pub async fn run(&self) {
-        let mut stopped = self.stopped.subscribe();
-        let work = async {
+        self.until_stopped(async {
             tokio::join!(
                 self.price_loop(),
                 self.daily_loop(),
                 self.inventory_loop(),
                 self.widget_loop(),
-                self.archive_loop()
+                self.depot_loop(),
+                self.archive_loop(),
+                self.account_loop()
             );
-        };
+        })
+        .await;
+    }
+
+    pub async fn collect(&self) {
+        let waits = !self.state().follows;
+        if waits {
+            self.follow(None);
+        }
+        self.until_stopped(async {
+            tokio::join!(self.price_loop(), self.archive_loop());
+        })
+        .await;
+    }
+
+    async fn until_stopped(&self, work: impl Future<Output = ()>) {
+        let mut stopped = self.stopped.subscribe();
         let stop = async {
             let _ = stopped.wait_for(|stopped| *stopped).await;
         };
@@ -234,6 +280,9 @@ impl Engine {
     }
 
     fn emit(&self, event: EngineEvent) {
+        if !matches!(event, EngineEvent::PricesUpdated | EngineEvent::Widget(_)) {
+            self.account_wanted.notify_one();
+        }
         let _ = self.events.send(event);
     }
 }

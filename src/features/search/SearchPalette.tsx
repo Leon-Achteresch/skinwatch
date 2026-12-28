@@ -234,7 +234,7 @@ function ResultRow({ id, pillId, hit, active, onHover, onOpen }: {
       className="relative isolate flex h-16 items-center gap-3 rounded-lg px-2"
     >
       {active && <ActivePill id={pillId} value={id} radius={8} className="touch:hidden -z-10" />}
-      <ItemImage src={item.imageUrl} className="h-12 w-16" />
+      <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-12 w-16" />
       <span className="min-w-0 flex-1">
         <ItemName item={anyPhase ? { ...item, name: withoutPhase(item.name) } : item} wearless={family} />
       </span>

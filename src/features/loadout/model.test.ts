@@ -8,7 +8,8 @@ import type { PriceRange } from '@/bindings/PriceRange'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { WEARS } from '@/lib/skins'
 import {
-  applyChanges, cheaperConditions, choicesOf, counterpart, filterOptions, type OptionFilter, place, prefill, sellingOwned, startVariant, summarize, toBuy,
+  applyChanges, budgetLeft, budgetScale, cheaperConditions, type Choice, choicesOf, counterpart, filterOptions, type OptionFilter, place, prefill,
+  priceSteps, sellingOwned, showpiece, startVariant, summarize, toBuy,
 } from './model'
 import { emptySlots, fitsSlot, skinParts, weaponsFor } from './slots'
 
@@ -42,10 +43,14 @@ const inventoryItem = (name: string, category: string, bestSellCents: number, qu
   tradableAfter: null,
   floatValue: null,
   paintSeed: null,
+  stickers: [],
+  charm: null,
   inspectUrl: null,
   lowestSellCents: null,
   bestSellCents,
   bestSellMarket: null,
+  instantSellCents: null,
+  purchase: null,
 })
 const entry = (side: WatchEntry['side'], name: string, quantity = 1): WatchEntry => ({
   id: 1,
@@ -81,6 +86,7 @@ test('a shared weapon goes on both sides, one side only when asked, and costs on
   expect(skinsOf(both)).toEqual([`t ${AWP}`, `ct ${AWP}`])
   const skins = [skin('AWP | Asiimov', 'Field-Tested', [null, null, 9000])]
   expect(summarize(choicesOf({ slots: both, skins }, NOBODY))).toMatchObject({ missingCents: 9000, ownedCents: 0, unpriced: 0 })
+  expect(summarize(choicesOf({ slots: both, skins: [] }, new Set([AWP])))).toMatchObject({ unpriced: 0, unpricedInAll: 1 })
 
   expect(skinsOf(place(slots, index, { weapon: 'AWP', skin: AWP }, false))).toEqual([`t ${AWP}`])
   expect(skinsOf(place(both, index, { weapon: 'AWP', skin: AWP }, false))).toEqual([`t ${AWP}`])
@@ -206,4 +212,47 @@ test('starts with the best condition the maximum allows, else the cheapest', () 
   expect(startVariant(conditions, 5000)?.wear).toBe('Minimal Wear')
   expect(startVariant(conditions, null)?.wear).toBe('Well-Worn')
   expect(startVariant(conditions, 100)?.wear).toBe('Well-Worn')
+})
+
+const choice = (name: string, cents: number | null, owned = false): Choice => ({ item: item(name), buy: cents === null ? null : range(cents), owned })
+
+test('the budget scale has round ends, enough room and whole steps', () => {
+  for (const [missing, budget, top, step] of [
+    [0, null, 10_000, 200],
+    [17_271, null, 30_000, 500],
+    [17_271, 45_000, 50_000, 1_000],
+    [250_000, null, 400_000, 10_000],
+  ] as const) {
+    expect(budgetScale(missing, budget)).toEqual({ topCents: top, stepCents: step })
+    expect(top % step).toBe(0)
+  }
+})
+
+test('the stage starts with the most valuable skin of the side, else with the first rifle', () => {
+  const empty = emptySlots()
+  expect(showpiece(empty, 'ct', [])).toBe(at(empty, 'ct', 'M4A1-S'))
+  const ak = place(empty, at(empty, 't', 'AK-47'), { weapon: 'AK-47', skin: 'cheap' }, false)
+  const slots = place(ak, at(empty, 't', 'MP7'), { weapon: 'MP7', skin: 'dear' }, false)
+  expect(showpiece(slots, 't', [choice('cheap', 100), choice('dear', 900)])).toBe(at(slots, 't', 'MP7'))
+  expect(showpiece(slots, 't', [choice('cheap', null), choice('dear', null)])).toBe(at(slots, 't', 'AK-47'))
+})
+
+test('price filters follow the prices of the weapon', () => {
+  const options = (prices: (number | null)[]): LoadoutOption[] =>
+    prices.map((lowCents) => ({ item: item('AK-47 | A (Factory New)'), variants: 1, anyPhase: false, lowCents, highCents: lowCents, collections: [] }))
+  expect(priceSteps(options([20, 90, 310, 900, 4_100, 61_000, null, 2_300]))).toEqual([200, 1_000, 5_000])
+  expect(priceSteps(options([21_000, 34_000, 90_000, 210_000]))).toEqual([40_000, 100_000])
+  expect(priceSteps(options([30, 50]))).toEqual([])
+  expect(priceSteps([])).toEqual([])
+})
+
+test('the budget preview counts a skin once and forgets the one it replaces', () => {
+  const slots = emptySlots()
+  const ak = at(slots, 't', 'AK-47')
+  const now = place(place(slots, ak, { weapon: 'AK-47', skin: 'old' }, false), at(slots, 't', 'AWP'), { weapon: 'AWP', skin: 'awp' }, true)
+  const choices = [choice('old', 5_000), choice('awp', 2_000)]
+  const next = place(now, ak, { weapon: 'AK-47', skin: 'new' }, false)
+  expect(budgetLeft(10_000, next, choices, choice('new', 3_000))).toBe(5_000)
+  expect(budgetLeft(4_000, next, choices, choice('new', 3_000))).toBe(-1_000)
+  expect(budgetLeft(10_000, now, choices, choices[1]!)).toBe(3_000)
 })

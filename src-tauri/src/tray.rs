@@ -4,7 +4,8 @@ use tauri::menu::MenuBuilder;
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Manager};
 
-use crate::{Shell, popover, text, windows};
+use crate::session::Shell;
+use crate::{popover, text, windows};
 
 const ID: &str = "main";
 
@@ -46,12 +47,8 @@ pub fn create(app: &App) -> tauri::Result<()> {
 
 fn refresh(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = app
-            .state::<Shell>()
-            .service
-            .call("refresh_prices", Value::Null)
-            .await
-        {
+        let shell = app.state::<Shell>();
+        if let Err(error) = shell.call("refresh_prices", Value::Null).await {
             eprintln!("refresh from the tray: {}", error.code);
         }
     });

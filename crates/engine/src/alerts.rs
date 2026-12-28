@@ -3,6 +3,7 @@ use skinwatch_core::types::{
 };
 use tokio::time::{Duration, sleep};
 
+use crate::account_data::StoredAlert;
 use crate::db;
 use crate::schedule::MINUTE;
 use crate::state::{best_offer, moved_back, reaches};
@@ -32,6 +33,7 @@ impl Engine {
             self.emit(EngineEvent::EntriesUpdated);
         }
         if dirty.inventory {
+            self.depot_wanted.notify_one();
             self.emit(EngineEvent::InventoryUpdated);
         }
         if dirty.prices {
@@ -107,7 +109,17 @@ impl Engine {
             }
             for alert in &mut fired {
                 db::set_armed(&transaction, alert.entry_id, false)?;
-                alert.id = db::insert_alert(&transaction, alert)?;
+                let stored = StoredAlert {
+                    id: 0,
+                    entry_id: alert.entry_id,
+                    market_name: alert.market_name.clone(),
+                    total_cents: alert.total_cents,
+                    target_cents: alert.target_cents,
+                    url: alert.url.clone(),
+                    at: alert.at,
+                    seen: false,
+                };
+                alert.id = db::insert_alert(&transaction, &stored)?;
             }
             let unseen = db::unseen(&transaction)?;
             transaction.commit()?;

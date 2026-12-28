@@ -22,8 +22,6 @@ const PHASE = / (Phase [1-4]|Ruby|Sapphire|Black Pearl|Emerald)(?= \(|$)/
 export const hasPhases = (name: string) => /\| (Gamma )?Doppler/.test(name)
 export const withoutPhase = (name: string) => (hasPhases(name) ? name.replace(PHASE, '') : name)
 
-export const viewerUrl = (inspectUrl: string) => `https://skinport.com/3d?link=${encodeURIComponent(inspectUrl)}`
-
 export const wearNamed = (name: string | null) => WEARS.find((wear) => wear.name === name)
 
 const wearIndex = (name: string | null) => WEARS.findIndex((wear) => wear.name === name)

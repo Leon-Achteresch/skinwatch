@@ -167,6 +167,7 @@ async fn impossible_loadouts_are_refused() {
     let wrong = [
         change(&|draft| draft.name = "  ".into()),
         change(&|draft| draft.name = "x".repeat(41)),
+        change(&|draft| draft.name = "Rot\0".into()),
         change(&|draft| draft.budget_cents = Some(0)),
         change(&|draft| draft.budget_cents = Some(100_000_001)),
         change(&|draft| drop(draft.slots.pop())),
@@ -247,5 +248,7 @@ async fn the_choice_for_a_place_has_every_skin_of_the_weapon_once() {
         ]
     );
     assert!(options(SlotGroup::Rifle, Some("AK")).await.is_empty());
-    assert!(options(SlotGroup::Rifle, None).await.is_empty());
+    let every_weapon = options(SlotGroup::Rifle, None).await;
+    assert!(every_weapon.iter().any(|(name, ..)| name == REDLINE));
+    assert!(every_weapon.iter().all(|(name, ..)| !name.starts_with('★')));
 }

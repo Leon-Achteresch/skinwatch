@@ -1,5 +1,6 @@
 mod csfloat;
 mod lisskins;
+mod lootfarm;
 mod marketcsgo;
 pub mod skinport;
 mod waxpeer;
@@ -18,10 +19,11 @@ use crate::{MarketError, MarketQuote, SharedMarket, merge_cheapest};
 pub fn all() -> Vec<SharedMarket> {
     vec![
         Arc::new(skinport::Skinport),
-        Arc::new(csfloat::CsFloat),
+        Arc::new(csfloat::CsFloat::default()),
         Arc::new(waxpeer::Waxpeer),
         Arc::new(marketcsgo::MarketCsgo),
         Arc::new(lisskins::LisSkins),
+        Arc::new(lootfarm::LootFarm),
     ]
 }
 
@@ -46,7 +48,8 @@ fn with_plain_names(mut quotes: Vec<MarketQuote>) -> Result<Vec<MarketQuote>, Ma
     let known: HashSet<_> = quotes.iter().map(|quote| quote.name.as_str()).collect();
     let plain = merge_cheapest(quotes.iter().filter_map(|quote| {
         let (name, phase) = split_phase(&quote.name);
-        (phase.is_some() && !known.contains(name.as_str())).then(|| MarketQuote {
+        let is_new = phase.is_some() && !known.contains(name.as_str());
+        (is_new && quote.ask_cents.is_some()).then(|| MarketQuote {
             name,
             bid_cents: None,
             bid_count: None,

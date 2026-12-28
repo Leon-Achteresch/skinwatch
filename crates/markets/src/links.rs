@@ -36,7 +36,7 @@ const SITE: Link = Link {
     fees: unknown_fees,
 };
 
-const LINKS: [Link; 20] = [
+const LINKS: [Link; 14] = [
     Link {
         id: "uuskins",
         name: "UUSKINS",
@@ -89,27 +89,6 @@ const LINKS: [Link; 20] = [
         ..SITE
     },
     Link {
-        id: "lootfarm",
-        name: "LOOT.Farm",
-        homepage: "https://loot.farm/",
-        item: Some(|name| format!("https://loot.farm/#skin=730_{}", encode(name))),
-        kind: TradeBot,
-        can_sell: false,
-        note: "Preise sind Tauschwerte, keine Geldpreise. Keine Auszahlung.",
-        fees: lootfarm_fees,
-        ..SITE
-    },
-    Link {
-        id: "skinsmonkey",
-        name: "SkinsMonkey",
-        homepage: "https://skinsmonkey.com/",
-        item: Some(|name| format!("https://skinsmonkey.com/trade?q={}", encode(name))),
-        kind: TradeBot,
-        can_sell: false,
-        note: "Nur Tausch gegen andere Skins, keine Auszahlung.",
-        ..SITE
-    },
-    Link {
         id: "itradegg",
         name: "iTrade.gg",
         homepage: "https://itrade.gg/trade/csgo",
@@ -119,37 +98,11 @@ const LINKS: [Link; 20] = [
         ..SITE
     },
     Link {
-        id: "pirateswap",
-        name: "PirateSwap",
-        homepage: "https://pirateswap.com/store",
-        kind: TradeBot,
-        can_sell: false,
-        note: "Bot-Lager. Ob Geld ausgezahlt wird, ist unklar.",
-        ..SITE
-    },
-    Link {
-        id: "swapgg",
-        name: "Swap.gg",
-        homepage: "https://swap.gg/",
-        kind: TradeBot,
-        germany: Some(true),
-        note: "Geld per SEPA nur beim Sofortverkauf. Tauschguthaben ist nicht auszahlbar.",
-        ..SITE
-    },
-    Link {
         id: "skinswap",
         name: "SkinSwap",
         homepage: "https://skinswap.com/",
         kind: TradeBot,
         note: "Bot-Ankauf 35 bis 40 % unter Marktwert, Auszahlung in Krypto.",
-        ..SITE
-    },
-    Link {
-        id: "skinvault",
-        name: "Skinvault",
-        homepage: "https://skinvault.gg/buy-csgo-skins",
-        kind: TradeBot,
-        note: "Banküberweisung wird genannt, für Deutschland nicht bestätigt.",
         ..SITE
     },
     Link {
@@ -175,19 +128,6 @@ const LINKS: [Link; 20] = [
         can_buy: false,
         germany: Some(true),
         note: "Nur Ankauf. Auszahlung per PayPal (etwa 2 % Gebühr) oder Krypto.",
-        ..SITE
-    },
-    Link {
-        id: "skinsell",
-        name: "SkinSell",
-        homepage: "https://skinsell.gg/market",
-        item: Some(|name| {
-            format!(
-                "https://skinsell.gg/market/{}",
-                hyphenated(&name.to_lowercase().replace(['★', '™', '(', ')'], ""))
-            )
-        }),
-        note: "Auszahlung nur in Krypto.",
         ..SITE
     },
     Link {
@@ -248,18 +188,6 @@ fn haloskins_fees() -> FeeProfile {
         confidence: Confidence::ThirdParty,
         source_url: Some("https://veriloot.gg/en/marketplaces/haloskins".into()),
         note: Some("Kosten und Mindestbetrag der USDT-Auszahlung sind nicht bekannt.".into()),
-        ..unknown_fees()
-    }
-}
-
-fn lootfarm_fees() -> FeeProfile {
-    FeeProfile {
-        sell_bps: 500,
-        balance_reusable: true,
-        payout_possible: false,
-        confidence: Confidence::ThirdParty,
-        source_url: Some("https://steamdb.com/en/markets/lootfarm".into()),
-        note: Some("3 bis 4 % mit Abo.".into()),
         ..unknown_fees()
     }
 }
@@ -337,11 +265,6 @@ mod tests {
                 "avanmarket",
                 doppler,
                 "https://avan.market/en/market/cs/%E2%98%85-stattraktm-karambit-doppler-factory-new",
-            ),
-            (
-                "skinsell",
-                "StatTrak™ AK-47 | Redline (Field-Tested)",
-                "https://skinsell.gg/market/stattrak-ak-47-redline-field-tested",
             ),
             ("haloskins", redline, "https://www.haloskins.com/"),
         ] {

@@ -24,8 +24,6 @@ pub enum SteamError {
     LoginTimeout,
     #[error("Steam hat die Anmeldung nicht bestätigt.")]
     LoginRejected,
-    #[error("Die lokale Verbindung konnte nicht geöffnet werden.")]
-    Listener,
     #[error("Steam ist nicht erreichbar: {0}")]
     Http(HttpError),
 }

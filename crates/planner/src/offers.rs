@@ -9,6 +9,10 @@ use skinwatch_core::types::{
 use crate::fees::{MAX_PRICE, after_payout_fee, deposit, sale_credit};
 use crate::{ItemPrices, MarketTerms, PricedQuote};
 
+mod bids;
+
+pub use bids::bid_tip;
+
 const HISTORY_MARKET: &str = "skinport";
 const STALE_AFTER_MS: i64 = 60 * 60 * 1_000;
 const ENOUGH_SALES: u32 = 5;
@@ -106,9 +110,20 @@ pub fn best_offer(side: Side, comparison: &Comparison, quantity: u32) -> Option<
         Side::Sell => offers
             .into_iter()
             .rev()
-            .max_by_key(|offer| offer.total_cents),
+            .max_by_key(|offer| (!is_day_old(offer), offer.total_cents)),
         Side::Buy => offers.into_iter().find(|offer| reaches_minimum(offer)),
     }
+}
+
+fn is_day_old(offer: &Offer) -> bool {
+    offer.warnings.contains(&PriceWarning::DayOldBid)
+}
+
+pub fn instant_sale(comparison: &Comparison, quantity: u32) -> Option<Cents> {
+    let best = best_offer(Side::Sell, comparison, quantity)?.total_cents;
+    let offers = trustworthy_offers(Side::Sell, comparison, quantity);
+    let bids = offers.iter().filter(|offer| offer.instant);
+    Some(bids.map(|offer| offer.total_cents).max()?.min(best))
 }
 
 pub fn fees_confirmed(fees: &FeeProfile) -> bool {
@@ -277,6 +292,9 @@ impl<'a> Pricing<'a> {
             if self.is_doubtful_bid(priced, bid) {
                 warnings.push(PriceWarning::PriceOutlier);
             }
+            if market.day_old_bids {
+                warnings.push(PriceWarning::DayOldBid);
+            }
             market.can_sell.then(|| Draft {
                 price: bid,
                 total: sale_total(bid, true, units, &market.fees),
@@ -360,7 +378,8 @@ impl<'a> Pricing<'a> {
             Some(ask) => listing_price(ask, self.recent_median.or(self.lowest_ask)),
             None => self.recent_median.filter(|_| market.id == HISTORY_MARKET)?,
         };
-        let sells_all_at_the_listing_fee = market.fees.instant_sell_bps.is_none()
+        let sells_all_at_the_listing_fee = !market.day_old_bids
+            && market.fees.instant_sell_bps.is_none()
             && known_units(priced.quote.bid_count, self.quantity) == self.quantity;
         let bid = bid_of(priced)
             .filter(|bid| sells_all_at_the_listing_fee && !self.is_doubtful_bid(priced, *bid));
@@ -426,7 +445,7 @@ fn is_stale(priced: &PricedQuote, now: UnixMs) -> bool {
     now.saturating_sub(priced.quote.fetched_at) > STALE_AFTER_MS
 }
 
-fn window(sales: &[SalesWindow], days: u32) -> Option<&SalesWindow> {
+pub fn window(sales: &[SalesWindow], days: u32) -> Option<&SalesWindow> {
     sales.iter().find(|window| window.days == days)
 }
 

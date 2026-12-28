@@ -2,6 +2,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use skinwatch_core::types::UnixMs;
@@ -102,6 +103,13 @@ impl Devices {
         self.entries.iter().any(|entry| entry.device.id == id)
     }
 
+    pub fn sign(&self, id: &str, text: &str) -> Option<String> {
+        let entry = self.entries.iter().find(|entry| entry.device.id == id)?;
+        let mut mac = Hmac::<Sha256>::new_from_slice(entry.token_sha256.as_bytes()).ok()?;
+        mac.update(text.as_bytes());
+        Some(hex(&mac.finalize().into_bytes()))
+    }
+
     pub fn remove(&mut self, id: &str) -> io::Result<bool> {
         let known = self.contains(id);
         self.entries.retain(|entry| entry.device.id != id);
@@ -127,7 +135,7 @@ impl Devices {
     }
 }
 
-fn random_hex<const N: usize>() -> io::Result<String> {
+pub fn random_hex<const N: usize>() -> io::Result<String> {
     let mut bytes = [0_u8; N];
     getrandom::fill(&mut bytes)?;
     Ok(hex(&bytes))
@@ -199,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn broken_file_means_pairing_again() {
+    fn broken_file_means_signing_in_again() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(FILE), "{kaputt").unwrap();
         assert!(Devices::open(dir.path(), 0).unwrap().list(0).is_empty());

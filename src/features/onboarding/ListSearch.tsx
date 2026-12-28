@@ -78,7 +78,7 @@ function ResultRow({ item, listed, disabled }: { item: CatalogItem; listed: Watc
   return (
     <ListRow>
       <div className="flex h-14 items-center gap-3 px-3 max-md:h-auto max-md:flex-wrap max-md:gap-y-1.5 max-md:py-2">
-        <ItemImage src={item.imageUrl} className="h-10 w-13" />
+        <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-10 w-13" />
         <span className="min-w-0 flex-1 text-left max-md:basis-3/5">
           <ItemName item={item} />
         </span>

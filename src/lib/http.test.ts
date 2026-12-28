@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { createHttpBackend, pairDevice } from './http'
-import { setConnection } from './platform'
+import { createHttpBackend } from './http'
 
 class FakeEventSource extends EventTarget {
   static readonly CLOSED = 2
@@ -62,9 +61,6 @@ test('hands over the error of the server and explains a missing connection', asy
   fetchMock.mockImplementation(reply({ code: 'invalid_input', message: 'Falsche Angaben.' }, 400))
   await expect(backend.call('get_state')).rejects.toEqual({ code: 'invalid_input', message: 'Falsche Angaben.' })
   fetchMock.mockRejectedValue(new TypeError('Load failed'))
-  setConnection({ device: 'browser', mode: 'remote', server: null, online: true })
-  await expect(backend.call('get_state')).rejects.toMatchObject({ code: 'offline', message: expect.stringContaining('im selben WLAN') })
-  setConnection({ device: 'browser', mode: 'remote', server: 'skinwatch.example.de', online: true })
   await expect(backend.call('get_state')).rejects.toMatchObject({ code: 'offline', message: expect.stringContaining('Der Server') })
 })
 
@@ -122,16 +118,16 @@ test('disconnects in the background and refreshes when the page is visible again
   expect(connection).toHaveBeenCalledExactlyOnceWith(true)
 })
 
-test('asks for pairing on 401, stops the stream and starts it again afterwards', async () => {
+test('ends the session on 401, stops the stream and starts it again afterwards', async () => {
   const backend = createHttpBackend()
-  const unpaired = vi.fn()
-  await backend.on('unpaired', unpaired)
+  const session = vi.fn()
+  await backend.on('session', session)
   expect(FakeEventSource.all).toHaveLength(0)
-  fetchMock.mockImplementation(reply({ code: 'unpaired', message: 'Dieses Gerät ist nicht gekoppelt.' }, 401))
+  fetchMock.mockImplementation(reply({ code: 'unpaired', message: 'Du bist nicht angemeldet.' }, 401))
   await backend.on('prices-updated', vi.fn())
   latest().fail(2)
   await vi.advanceTimersByTimeAsync(10_000)
-  expect(unpaired).toHaveBeenCalled()
+  expect(session).toHaveBeenLastCalledWith({ device: 'browser', mode: 'none', online: true })
   expect(FakeEventSource.all).toHaveLength(1)
 
   fetchMock.mockImplementation(reply(null))
@@ -161,17 +157,10 @@ test('opens the inventory page of the connected account', async () => {
   expect(open.mock.lastCall?.[0]).toBe('https://steamcommunity.com/inventory/76561190000000000/730/2?l=english&count=2000')
 })
 
-test('pairs with code and device name', async () => {
-  await pairDevice('ABCD-EFGH-JKMN', 'iPhone')
-  expect(fetchMock.mock.lastCall).toMatchObject(['/pair', { method: 'POST', body: '{"code":"ABCD-EFGH-JKMN","deviceName":"iPhone"}' }])
-})
-
 test('logs in without handing the password to anything but the login', async () => {
-  vi.stubGlobal('isSecureContext', true)
   const backend = createHttpBackend()
-  setConnection({ device: 'browser', mode: 'remote', server: 'skinwatch.example.de', online: true })
   const login = { server: 'boese.example', email: 'ich@example.org', password: 'geheim', deviceName: 'Mac' }
-  expect(await backend.call('connection_login', login)).toMatchObject({ mode: 'remote', server: 'skinwatch.example.de' })
+  expect(await backend.call('connection_login', login)).toEqual({ device: 'browser', mode: 'remote', online: true })
   expect(fetchMock.mock.calls).toMatchObject([
     ['/api/login', { method: 'POST', body: '{"email":"ich@example.org","password":"geheim","deviceName":"Mac"}' }],
   ])
@@ -179,22 +168,10 @@ test('logs in without handing the password to anything but the login', async () 
   await expect(backend.call('connection_login', login)).rejects.toMatchObject({ code: 'invalid_login' })
 })
 
-test('offers the login only when the server has one and the page is safe', async () => {
-  const backend = createHttpBackend()
-  vi.stubGlobal('isSecureContext', true)
-  fetchMock.mockImplementation(reply({ code: 'unpaired', message: 'Nicht gekoppelt', login: true }, 401))
-  expect(await backend.call('connection_has_login')).toBe(true)
-  vi.stubGlobal('isSecureContext', false)
-  expect(await backend.call('connection_has_login')).toBe(false)
-  vi.stubGlobal('isSecureContext', true)
-  fetchMock.mockImplementation(reply({ code: 'unpaired', message: 'Nicht gekoppelt', login: false }, 401))
-  expect(await backend.call('connection_has_login')).toBe(false)
-})
-
 test('signs out on the server and closes the stream', async () => {
   const backend = createHttpBackend()
   await backend.on('prices-updated', vi.fn())
-  await backend.call('connection_close')
+  expect(await backend.call('connection_close')).toMatchObject({ mode: 'none' })
   expect(fetchMock.mock.lastCall).toMatchObject(['/api/logout', { method: 'POST' }])
   expect(latest().readyState).toBe(FakeEventSource.CLOSED)
 })

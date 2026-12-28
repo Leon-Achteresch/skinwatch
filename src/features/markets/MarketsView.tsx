@@ -5,18 +5,19 @@ import type { MarketStatus } from '@/bindings/MarketStatus'
 import { Button } from '@/components/ui/Button'
 import { Segmented, TextInput } from '@/components/ui/Controls'
 import { Card, EmptyState, MarketMark, Skeleton, SMALL_MARK } from '@/components/ui/Display'
-import { SPRING } from '@/components/ui/Motion'
+import { Ring } from '@/components/ui/Effects'
+import { Swap } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { formatAgo } from '@/lib/format'
-import { usePlatform } from '@/lib/platform'
 import { useAppState, useCommand } from '@/lib/queries'
 import { type GroupId, GROUPS, HEALTH } from './labels'
 import { MarketPanel } from './MarketPanel'
 import { MARKET_GRID, MarketRow } from './MarketRow'
 
 const LONG_LIST = 10
+const POP = { type: 'spring', visualDuration: 0.3, bounce: 0.5 } as const
 
 const groupOf = (market: MarketStatus): GroupId => (market.enabled ? HEALTH[market.health].group : 'off')
 
@@ -151,7 +152,6 @@ function Summary({ markets, refreshing, lastRefreshAt, onOpen }: {
   lastRefreshAt: number | null
   onOpen: (id: string) => void
 }) {
-  const { home } = usePlatform()
   const refresh = useCommand('refresh_prices')
   const toast = useToast()
   const active = markets.filter((market) => market.enabled && market.health !== 'linkOnly')
@@ -170,27 +170,24 @@ function Summary({ markets, refreshing, lastRefreshAt, onOpen }: {
 
   return (
     <Card className="flex items-center gap-6 p-5 max-md:flex-col max-md:items-stretch max-md:gap-4 max-md:p-4">
-      <div className="min-w-0 flex-1">
-        <p className="flex items-baseline gap-2">
-          <span className="money text-2xl font-medium tracking-tight">
-            {live} von {active.length}
+      <div className="flex min-w-0 flex-1 items-center gap-5 max-md:gap-4">
+        <Ring value={active.length ? live / active.length : 0} className="size-20 max-md:size-16">
+          <span aria-hidden className="money text-2xl font-semibold tracking-tight max-md:text-xl">
+            <Swap value={String(live)}>{live}</Swap>
           </span>
-          <span className="text-soft">Seiten live</span>
-        </p>
-        <div aria-hidden className="mt-3 flex flex-wrap gap-1.5">
-          {ordered.map(({ info, health }, index) => (
-            <motion.span
-              key={info.id}
-              title={`${info.name}: ${HEALTH[health].label}`}
-              initial={{ opacity: 0, scale: 0.6 }}
-              animate={{ opacity: health === 'ok' ? 1 : 0.35, scale: 1, transition: { ...SPRING, delay: index * 0.015 } }}
-              className={cx('flex', health !== 'ok' && 'grayscale')}
-            >
-              <MarketMark id={info.id} name={info.name} className="size-6" />
-            </motion.span>
-          ))}
+        </Ring>
+        <div className="min-w-0 flex-1">
+          <p className="money text-lg leading-6 font-semibold tracking-tight">
+            {live} von {active.length} Seiten live
+          </p>
+          <p className="text-dim money text-xs">{notes.join(' · ')}</p>
+          <div aria-hidden className="mt-3 flex flex-wrap gap-1.5 max-md:hidden">
+            <Logos markets={ordered} onOpen={onOpen} />
+          </div>
         </div>
-        <p className="text-dim money mt-2 text-xs">{notes.join(' · ')}</p>
+      </div>
+      <div aria-hidden className="flex flex-wrap gap-1.5 md:hidden">
+        <Logos markets={ordered} onOpen={onOpen} />
       </div>
       {problems > 0 ? (
         <Button
@@ -203,7 +200,7 @@ function Summary({ markets, refreshing, lastRefreshAt, onOpen }: {
           Preise neu laden
         </Button>
       ) : (
-        nextKey && !home && (
+        nextKey && (
           <Button variant="primary" onClick={() => onOpen(nextKey.info.id)}>
             <MarketMark id={nextKey.info.id} name={nextKey.info.name} className={SMALL_MARK} />
             Schlüssel für {nextKey.info.name}
@@ -213,6 +210,24 @@ function Summary({ markets, refreshing, lastRefreshAt, onOpen }: {
     </Card>
   )
 }
+
+const Logos = ({ markets, onOpen }: { markets: MarketStatus[]; onOpen: (id: string) => void }) =>
+  markets.map(({ info, health }, index) => (
+    <motion.button
+      key={info.id}
+      type="button"
+      tabIndex={-1}
+      title={`${info.name}: ${HEALTH[health].label}`}
+      onClick={() => onOpen(info.id)}
+      initial={{ opacity: 0, scale: 0.3, rotate: -30 }}
+      animate={{ opacity: health === 'ok' ? 1 : 0.35, scale: 1, rotate: 0, transition: { ...POP, delay: index * 0.012 } }}
+      whileHover={{ opacity: 1, scale: 1.3, rotate: -8, y: -3, transition: POP }}
+      whileTap={{ scale: 0.9 }}
+      className={cx('flex hover:z-10 hover:grayscale-0', health !== 'ok' && 'grayscale')}
+    >
+      <MarketMark id={info.id} name={info.name} className="size-7 rounded-lg!" />
+    </motion.button>
+  ))
 
 function LoadingMarkets() {
   return (

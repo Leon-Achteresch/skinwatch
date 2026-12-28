@@ -1,9 +1,10 @@
-import { ExternalLink } from 'lucide-react'
+import { ExternalLink, Gavel } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import type { Ref } from 'react'
 import type { MarketCashFlow } from '@/bindings/MarketCashFlow'
 import type { Plan } from '@/bindings/Plan'
 import type { PlanStep } from '@/bindings/PlanStep'
+import type { SkinInsight } from '@/bindings/SkinInsight'
 import { Button } from '@/components/ui/Button'
 import { Card, ItemImage, MarketMark } from '@/components/ui/Display'
 import { AnimatedMoney, ListRow, Rise } from '@/components/ui/Motion'
@@ -15,6 +16,7 @@ import { lockText } from '@/features/inventory/model'
 import { useCommand, useStoredInventory } from '@/lib/queries'
 import { groupByMarket } from './model'
 import { type Money, planMoney } from './money'
+import { bidText } from './tips'
 
 function instruction({ side, quantity, offer }: PlanStep, { cents, creditCents }: Money): string {
   const together = quantity > 1 ? 'zusammen ' : ''
@@ -48,7 +50,7 @@ function Transfer({ flow, creditCents }: { flow: MarketCashFlow | undefined; cre
   ))
 }
 
-export function StepList({ plan, headingRef }: { plan: Plan; headingRef: Ref<HTMLHeadingElement> }) {
+export function StepList({ plan, insights, headingRef }: { plan: Plan; insights: SkinInsight[]; headingRef: Ref<HTMLHeadingElement> }) {
   const toast = useToast()
   const open = useCommand('open_url')
   const money = planMoney(plan)
@@ -73,6 +75,8 @@ export function StepList({ plan, headingRef }: { plan: Plan; headingRef: Ref<HTM
                 const number = group.firstNumber + index
                 const severalAtOnce = step.quantity > 1 && (step.side === 'buy' || step.offer.instant)
                 const lock = step.side === 'sell' ? lockText(inventory.data?.items, step.item.name) : null
+                const insight = step.side === 'buy' ? insights.find(({ item }) => item.name === step.item.name) : undefined
+                const bid = insight && bidText(insight)
                 const notes = step.offer.warnings.map((warning) => WARNING_TEXT[warning])
                 if (severalAtOnce)
                   notes.push(step.side === 'buy' ? 'Weitere Stücke können mehr kosten' : 'Weitere Stücke können weniger bringen')
@@ -82,7 +86,7 @@ export function StepList({ plan, headingRef }: { plan: Plan; headingRef: Ref<HTM
                       <span className="border-line bg-raised money flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-medium">
                         {number}
                       </span>
-                      <ItemImage src={step.item.imageUrl} className="h-10 w-13" />
+                      <ItemImage src={step.item.imageUrl} glow={step.item.rarityColor} className="h-10 w-13" />
                       <div className="min-w-0 flex-1 max-md:basis-1/2">
                         <p className="truncate font-medium max-md:whitespace-normal" title={step.item.name}>
                           {step.quantity > 1 && <span className="money">{step.quantity} × </span>}
@@ -98,6 +102,11 @@ export function StepList({ plan, headingRef }: { plan: Plan; headingRef: Ref<HTM
                             </span>
                           )}
                         </p>
+                        {bid && (
+                          <p className="text-dim money flex items-center gap-1.5 text-xs">
+                            <Gavel className="size-3 shrink-0" aria-hidden /> Ohne Eile: {bid}
+                          </p>
+                        )}
                       </div>
                       <Button
                         variant={number === 1 && !lock ? 'primary' : 'secondary'}

@@ -93,7 +93,7 @@ fn an_empty_database_is_migrated_and_private() {
     let version: i64 = stored
         .now(|connection| connection.pragma_query_value(None, "user_version", |row| row.get(0)))
         .unwrap();
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
     #[cfg(unix)]
     for name in [db::FILE.to_owned(), format!("{}-wal", db::FILE)] {
         use std::os::unix::fs::PermissionsExt;

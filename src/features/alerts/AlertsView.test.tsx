@@ -1,14 +1,15 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { AlertEvent } from '@/bindings/AlertEvent'
+import type { Notice } from '@/bindings/Notice'
 import { ToastProvider } from '@/components/ui/Overlay'
 import { type Backend, setBackend } from '@/lib/api'
 import { createMockBackend } from '@/lib/mock'
 import { createQueryClient } from '@/lib/queries'
 import { AlertsView } from './AlertsView'
-import { dayLabel, goalProgress, groupByDay } from './logic'
+import { dayLabel, goalProgress, groupByDay, happeningsOf } from './logic'
 
 const AWP = 'AWP | Asiimov (Field-Tested)'
 const AK = 'AK-47 | Redline (Field-Tested)'
@@ -51,12 +52,14 @@ test('progress depends on the side and never exceeds the goal', () => {
   expect(goalProgress('buy', 8_000, 9_000)).toMatchObject({ reached: true, share: 1 })
 })
 
-test('alerts are grouped by local day', () => {
+test('alerts and notices are sorted and grouped by local day', () => {
   const now = new Date(2026, 6, 20, 12).getTime()
-  const at = (day: number, hour: number) => ({ at: new Date(2026, 6, day, hour).getTime() }) as AlertEvent
-  const days = groupByDay([at(20, 9), at(19, 23), at(19, 1), at(17, 8)])
-  expect(days.map((group) => group.alerts.length)).toEqual([1, 2, 1])
-  expect(days.map((group) => dayLabel(group.alerts[0]?.at ?? 0, now))).toEqual(['Heute', 'Gestern', 'Freitag, 17. Juli'])
+  const at = (day: number, hour: number) => new Date(2026, 6, day, hour).getTime()
+  const alert = (id: number, day: number, hour: number) => ({ id, at: at(day, hour), seen: true }) as AlertEvent
+  const notice = { key: 'locks:1', at: at(19, 12), seen: false } as Notice
+  const days = groupByDay(happeningsOf([alert(1, 17, 8), alert(2, 19, 1), alert(3, 20, 9), alert(4, 19, 23)], [notice]))
+  expect(days.map(({ happenings }) => happenings.map(({ key }) => key))).toEqual([['alert-3'], ['alert-4', 'locks:1', 'alert-2'], ['alert-1']])
+  expect(days.map(({ happenings }) => dayLabel(happenings[0]?.at ?? 0, now))).toEqual(['Heute', 'Gestern', 'Freitag, 17. Juli'])
 })
 
 test('shows the distance to a goal and updates it after an inline edit', async () => {
@@ -126,9 +129,26 @@ test('a past alert opens the item or the offer', async () => {
   expect(openItem).toHaveBeenCalledWith(AWP)
 })
 
+test('a notice opens its skin or the inventory', async () => {
+  overrides.list_alerts = () => []
+  const { openItem, goTo } = show()
+  await userEvent.click(await screen.findByRole('button', { name: /^3 Skins sind frei/ }))
+  expect(goTo).toHaveBeenCalledWith('inventory')
+  await userEvent.click(screen.getByRole('button', { name: /^14 % unter dem üblichen Preis/ }))
+  expect(openItem).toHaveBeenCalledWith('USP-S | Kill Confirmed (Field-Tested)')
+  expect(calls('mark_alerts_seen')).toHaveLength(0)
+})
+
+test('goals still work when an older server knows no notices', async () => {
+  overrides.list_notices = () => Promise.reject({ code: 'unknown_command', message: 'Unbekannt' })
+  show()
+  expect(await screen.findByRole('button', { name: `${AWP} auf CSFloat öffnen` })).toBeVisible()
+})
+
 test('without goals and alerts there is one action', async () => {
   overrides.list_entries = () => []
   overrides.list_alerts = () => []
+  overrides.list_notices = () => []
   const { openSearch } = show()
   await userEvent.click(await screen.findByRole('button', { name: 'Skin suchen' }))
   expect(openSearch).toHaveBeenCalledOnce()
@@ -142,4 +162,51 @@ test('a load error of the goals offers a retry', async () => {
   delete overrides.list_entries
   await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }))
   expect(await goalRow(AWP)).toBeTruthy()
+})
+
+const BLAZE = 'Desert Eagle | Blaze (Factory New)'
+const openTab = async (name: RegExp) => userEvent.click(await screen.findByRole('radio', { name }))
+
+test('a bargain goes to the buy list and opens its offer', async () => {
+  const { openItem } = show()
+  await openTab(/Schnäppchen/)
+  await userEvent.click(await screen.findByRole('button', { name: `${BLAZE} auf die Kaufliste` }))
+  expect(calls('add_entry')).toEqual([{ entry: { side: 'buy', name: BLAZE, quantity: 1, targetCents: null } }])
+  await waitFor(() => expect(screen.queryByRole('button', { name: `${BLAZE} auf die Kaufliste` })).toBeNull())
+  await userEvent.click(screen.getByRole('button', { name: new RegExp(`^${BLAZE.replace(/[|()]/g, '\\$&')} bei .* öffnen$`) }))
+  expect(calls('open_url')).toHaveLength(1)
+  await userEvent.click(within(screen.getByRole('region', { name: 'Bitte prüfen' })).getByRole('button', { name: /Sand Dune/ }))
+  expect(openItem).toHaveBeenCalledWith('P250 | Sand Dune (Field-Tested)')
+})
+
+test('a bargain that could not be added says so and stays', async () => {
+  overrides.add_entry = () => Promise.reject({ code: 'io', message: 'Kaputt' })
+  show()
+  await openTab(/Schnäppchen/)
+  await userEvent.click(await screen.findByRole('button', { name: `${BLAZE} auf die Kaufliste` }))
+  expect(await screen.findByText('Kaputt')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: `${BLAZE} auf die Kaufliste` })).toBeInTheDocument()
+  expect(document.querySelector('.pointer-events-none.z-20')).toBeNull()
+})
+
+test('says when there is no bargain or they could not be loaded', async () => {
+  overrides.list_bargains = () => []
+  show()
+  await openTab(/Schnäppchen/)
+  expect(await screen.findByText('Gerade kein Schnäppchen')).toBeVisible()
+  cleanup()
+  overrides.list_bargains = () => Promise.reject({ code: 'io', message: 'Kaputt' })
+  show()
+  await openTab(/Schnäppchen/)
+  expect(await screen.findByText('Schnäppchen nicht geladen', undefined, { timeout: 5_000 })).toBeVisible()
+})
+
+test('the lock calendar names the day and leads to the hidden skins', async () => {
+  const { goTo, openItem } = show()
+  await openTab(/Sperren/)
+  const day = await screen.findByRole('region', { name: /frei|handelbar|Uhr/i })
+  await userEvent.click(within(day).getAllByRole('button')[0]!)
+  expect(openItem).toHaveBeenCalledOnce()
+  await userEvent.click(screen.getByRole('button', { name: 'Zum Inventar' }))
+  expect(goTo).toHaveBeenCalledWith('inventory')
 })

@@ -63,6 +63,7 @@ impl PriceArchive for Shelf {
             updated_at: START - 60_000,
             fetched_at: START - 60_000,
             prices: Arc::new([(REDLINE.into(), price)].into()),
+            ..ArchivedPrices::default()
         }))
     }
 

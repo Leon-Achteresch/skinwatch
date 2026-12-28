@@ -9,8 +9,9 @@ Tauri-App ohne eigene Preis-Engine. Sie zeigt dieselbe Oberfläche wie die Deskt
    `security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject`
 3. iPhone per Kabel anschließen, entsperren und „Vertrauen“ tippen. Danach auf dem iPhone unter Einstellungen, Datenschutz & Sicherheit den Entwicklermodus einschalten und neu starten.
 4. Installieren und starten. Dabei legt Xcode in deinem Account App-ID, Gerät und Profil an:
-   `cd mobile && APPLE_DEVELOPMENT_TEAM=<Team-ID> bunx tauri ios run --release --no-watch "<Name des iPhones>"`
+   `cd mobile && VITE_SKINWATCH_SERVER=https://skins.example.org APPLE_DEVELOPMENT_TEAM=<Team-ID> bunx tauri ios run --release --no-watch "<Name des iPhones>"`
 5. Meldet das iPhone „Nicht vertrauenswürdiger Entwickler“: Einstellungen, Allgemein, VPN & Geräteverwaltung, deinen Namen antippen und vertrauen.
+6. In der App mit E-Mail und Passwort anmelden.
 
 Mit kostenlosem Account läuft die App 7 Tage, dann Schritt 4 wiederholen. Mit dem Apple Developer Program (99 US-Dollar im Jahr) fällt das weg, und TestFlight geht auch.
 
@@ -18,7 +19,7 @@ Sagt Apple, dass `dev.skinwatch.app` schon vergeben ist: `identifier` in `mobile
 
 ## Im Simulator
 
-`cd mobile && bunx tauri ios run "iPhone 17 Pro"`
+`cd mobile && VITE_SKINWATCH_SERVER=https://skins.example.org bunx tauri ios run "iPhone 17 Pro"`
 
 Xcode braucht dafür die Simulator-Version, die zu ihm passt: `xcodebuild -downloadPlatform iOS`.
 

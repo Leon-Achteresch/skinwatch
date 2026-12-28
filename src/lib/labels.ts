@@ -15,9 +15,10 @@ export const WARNING_TEXT: Record<PriceWarning, string> = {
   anyPhase: 'Gilt für irgendeine Phase',
   tradeValue: 'Tauschwert, kein Geldpreis',
   belowMinimum: 'Unter dem Mindestbetrag der Seite',
+  dayOldBid: 'Gebot bis 24 h alt',
 }
 
-const MILD: PriceWarning[] = ['feesUnconfirmed', 'rarelySold', 'anyPhase', 'belowMinimum']
+const MILD: PriceWarning[] = ['feesUnconfirmed', 'rarelySold', 'anyPhase', 'belowMinimum', 'dayOldBid']
 const RISKY: PriceWarning[] = ['tradeValue', 'priceOutlier', 'stale']
 
 export const isSerious = (warning: PriceWarning) => !MILD.includes(warning)

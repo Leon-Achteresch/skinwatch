@@ -13,6 +13,11 @@ prepare() {
   ((memory >= 1800)) || fail "Zum Bauen braucht der Server mindestens 2 GB Arbeitsspeicher, er hat $memory MB."
 
   mkdir -p /opt/skinwatch
+  local name missing=
+  for name in SKINWATCH_SUPABASE_URL SKINWATCH_SUPABASE_KEY SKINWATCH_OWNER; do
+    grep -qs "^$name=." /opt/skinwatch/.env || missing+=" $name"
+  done
+  [[ -z $missing ]] || fail "Trag auf dem Server in /opt/skinwatch/.env noch ein:$missing. Was hineingehört, steht im README unter „Supabase vorbereiten“."
   local host=${1:-}
   if [[ -z $host && -f /opt/skinwatch/.env ]]; then
     host=$(sed -n 's/^SKINWATCH_HOST=//p' /opt/skinwatch/.env)

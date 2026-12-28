@@ -16,20 +16,8 @@ function Harness() {
   return data.settings.onboardingDone ? <p>Fertig</p> : <Onboarding state={data} />
 }
 
-const stayLocal = async () => userEvent.click(await screen.findByRole('button', { name: 'Nur auf diesem Mac nutzen' }))
-
-test('starts on a computer with the login and lets it work alone', async () => {
-  const { call } = renderWithBackend(<Harness />)
-  expect(await screen.findByRole('heading', { name: 'Melde dich an' })).toBeInTheDocument()
-  await stayLocal()
-  await userEvent.click(screen.getByRole('button', { name: 'Zurück' }))
-  expect(screen.getByRole('heading', { name: 'Melde dich an' })).toBeInTheDocument()
-  expect(call.mock.calls.map(([name]) => name)).not.toContain('connection_login')
-})
-
 test('runs through all steps without Steam and stores the choices', async () => {
   const { mock } = renderWithBackend(<Harness />)
-  await stayLocal()
   await userEvent.click(await screen.findByRole('button', { name: 'Ohne Steam weiter' }))
 
   await userEvent.type(screen.getByRole('searchbox', { name: 'Skin suchen' }), 'asiimov')
@@ -48,7 +36,7 @@ test('runs through all steps without Steam and stores the choices', async () => 
 })
 
 test('promises no notifications on the iPhone', async () => {
-  setConnection({ device: 'ios', mode: 'remote', server: 'skinwatch.example.de', online: true })
+  setConnection({ device: 'ios', mode: 'remote', online: true })
   renderWithBackend(<Harness />)
   await userEvent.click(await screen.findByRole('button', { name: 'Ohne Steam weiter' }))
   await userEvent.click(screen.getByRole('button', { name: 'Weiter' }))
@@ -57,7 +45,7 @@ test('promises no notifications on the iPhone', async () => {
 })
 
 test('does not mention notifications on a web page', async () => {
-  setConnection({ device: 'browser', mode: 'remote', server: 'skinwatch.example.de', online: true })
+  setConnection({ device: 'browser', mode: 'remote', online: true })
   renderWithBackend(<Harness />)
   await userEvent.click(await screen.findByRole('button', { name: 'Ohne Steam weiter' }))
   await userEvent.click(screen.getByRole('button', { name: 'Weiter' }))
@@ -67,7 +55,6 @@ test('does not mention notifications on a web page', async () => {
 
 test('connects Steam in the first step', async () => {
   renderWithBackend(<Harness />)
-  await stayLocal()
   await userEvent.click(await screen.findByRole('button', { name: 'Mit Steam anmelden' }))
   expect(await screen.findByText('Beispielspieler')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Weiter' })).toBeInTheDocument()
@@ -77,7 +64,6 @@ test('stays on the last step when saving fails', async () => {
   const update_settings = (): Promise<Commands['update_settings']['result']> =>
     Promise.reject({ code: 'io', message: 'Speicher voll' })
   renderWithBackend(<Harness />, { update_settings })
-  await stayLocal()
   await userEvent.click(await screen.findByRole('button', { name: 'Ohne Steam weiter' }))
   await userEvent.click(screen.getByRole('button', { name: 'Weiter' }))
   await userEvent.click(screen.getByRole('button', { name: 'Los geht’s' }))

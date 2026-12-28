@@ -1,22 +1,25 @@
-import { Boxes, ClipboardPaste, CloudOff, LayoutGrid, PackageOpen, RefreshCw, Rows3, SearchX } from 'lucide-react'
+import { Boxes, CloudOff, LayoutGrid, PackageOpen, Rows3, SearchX } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { type ReactNode, useMemo, useRef, useState } from 'react'
 import type { ViewProps } from '@/App'
 import type { Inventory } from '@/bindings/Inventory'
 import type { MarketStatus } from '@/bindings/MarketStatus'
-import { Button, IconButton } from '@/components/ui/Button'
+import { Button } from '@/components/ui/Button'
 import { Segmented, TextInput, Toggle } from '@/components/ui/Controls'
-import { Badge, EmptyState, Skeleton } from '@/components/ui/Display'
-import { AnimatedMoney, Rise, Spin } from '@/components/ui/Motion'
+import { EmptyState, Skeleton } from '@/components/ui/Display'
 import { Dialog, DialogHeader, useToast } from '@/components/ui/Overlay'
+import { ContractDialog } from '@/features/contract/ContractDialog'
+import { ownedPicks } from '@/features/contract/model'
 import { SteamConnect } from '@/features/settings/SteamConnect'
 import { errorCode, errorMessage } from '@/lib/api'
-import { formatAgo, formatCount } from '@/lib/format'
-import { useAppState, useCommand, useEntries, useInventory } from '@/lib/queries'
+import { formatCount } from '@/lib/format'
+import { useAppState, useCommand, useDepot, useEntries, useInventory } from '@/lib/queries'
+import { DepotHeader } from './DepotHeader'
 import { InventoryImport } from './InventoryImport'
 import { InventoryItems, type Layout } from './InventoryItems'
 import { InventoryProblem, ProblemBanner } from './InventoryProblem'
-import { categoriesOf, countPieces, type Filter, filterItems, hiddenText, marketWarnings, NO_FILTER, type Selection, type Sort, summarize } from './model'
+import { categoriesOf, type Filter, filterItems, hiddenText, marketWarnings, NO_FILTER, type Selection, type Sort, summarize } from './model'
+import { Movers } from './Movers'
 import { SelectionBar } from './SelectionBar'
 import { useAddToSell } from './useAddToSell'
 
@@ -24,6 +27,8 @@ export function InventoryView({ openItem, goTo }: ViewProps) {
   const state = useAppState()
   const account = state.data?.account
   const inventory = useInventory(!!account)
+  const depot = useDepot(!!account).data
+  const hasSales = !!depot && (depot.gone.length > 0 || depot.settledCents !== null)
   const refresh = useCommand('refresh_inventory')
   const [importing, setImporting] = useState(false)
   const toast = useToast()
@@ -77,9 +82,9 @@ export function InventoryView({ openItem, goTo }: ViewProps) {
       </>
     )
   }
-  if (!data || (!data.items.length && (inventory.isFetching || refresh.isPending))) return <LoadingInventory />
+  if (!data || (!data.items.length && !hasSales && (inventory.isFetching || refresh.isPending))) return <LoadingInventory />
   if (!data.items.length) {
-    return (
+    const nothing = (
       <EmptyState
         icon={<PackageOpen />}
         title="Keine CS2-Items gefunden"
@@ -95,6 +100,13 @@ export function InventoryView({ openItem, goTo }: ViewProps) {
         </div>
         {importDialog}
       </EmptyState>
+    )
+    if (!hasSales) return nothing
+    return (
+      <div className="h-full overflow-y-auto">
+        <DepotHeader inventory={data} reloading={refresh.isPending} onReload={reload} onImport={openImport} openItem={openItem} />
+        {nothing}
+      </div>
     )
   }
   return (
@@ -127,6 +139,7 @@ function LoadedInventory({ inventory, markets, problem, reloading, onReload, onI
   const [layout, setLayout] = useState<Layout>('grid')
   const [filter, setFilter] = useState(NO_FILTER)
   const [selection, setSelection] = useState<Selection>(new Map())
+  const [contracting, setContracting] = useState(false)
   const entries = useEntries()
   const addToSell = useAddToSell(items)
   const toast = useToast()
@@ -137,6 +150,7 @@ function LoadedInventory({ inventory, markets, problem, reloading, onReload, onI
   )
   const warnings = useMemo(() => marketWarnings(markets), [markets])
   const summary = summarize(items, selection)
+  const picks = useMemo(() => ownedPicks(items, selection), [items, selection])
   const patchFilter = (patch: Partial<Filter>) => setFilter((current) => ({ ...current, ...patch }))
 
   const setAmount = (assetId: string, amount: number) => {
@@ -171,35 +185,31 @@ function LoadedInventory({ inventory, markets, problem, reloading, onReload, onI
       : null
 
   return (
-    <div className="relative flex h-full flex-col">
-      <div ref={page} className="max-desk:relative max-desk:block max-desk:h-full max-desk:overflow-y-auto contents">
-        <InventoryHeader
-          inventory={inventory}
-          layout={layout}
-          onLayout={setLayout}
-          reloading={reloading}
-          onReload={onReload}
-          onImport={onImport}
-        />
-        {!!problem && errorCode(problem) !== 'offline' && <ProblemBanner error={problem} onImport={onImport} />}
-        <FilterBar items={items} filter={filter} onChange={patchFilter} />
-        {visible.length ? (
-          <InventoryItems
-            key={`${layout}${JSON.stringify(filter)}`}
-            page={page}
-            items={visible}
-            layout={layout}
-            selection={selection}
-            listedNames={listedNames}
-            warnings={warnings}
-            onAmount={setAmount}
-            openItem={openItem}
-          />
-        ) : (
-          <EmptyState icon={<SearchX />} title="Nichts gefunden" text="Kein Item passt zu deinen Filtern.">
-            <Button onClick={() => setFilter(NO_FILTER)}>Filter zurücksetzen</Button>
-          </EmptyState>
-        )}
+    <div className="relative isolate h-full">
+      <div ref={page} className="h-full overflow-y-auto">
+        <div className="relative">
+          <DepotHeader inventory={inventory} reloading={reloading} onReload={onReload} onImport={onImport} openItem={openItem} />
+          {!!problem && errorCode(problem) !== 'offline' && <ProblemBanner error={problem} onImport={onImport} />}
+          <Movers items={items} openItem={openItem} />
+          <FilterBar items={items} filter={filter} onChange={patchFilter} layout={layout} onLayout={setLayout} />
+          {visible.length ? (
+            <InventoryItems
+              key={`${layout}${JSON.stringify(filter)}`}
+              page={page}
+              items={visible}
+              layout={layout}
+              selection={selection}
+              listedNames={listedNames}
+              warnings={warnings}
+              onAmount={setAmount}
+              openItem={openItem}
+            />
+          ) : (
+            <EmptyState icon={<SearchX />} title="Nichts gefunden" text="Kein Item passt zu deinen Filtern.">
+              <Button onClick={() => setFilter(NO_FILTER)}>Filter zurücksetzen</Button>
+            </EmptyState>
+          )}
+        </div>
       </div>
       <AnimatePresence>
         {summary.pieces > 0 && (
@@ -209,69 +219,20 @@ function LoadedInventory({ inventory, markets, problem, reloading, onReload, onI
             busy={addToSell.isPending}
             error={sellError}
             onSell={sell}
+            onContract={picks.length === summary.pieces ? () => setContracting(true) : null}
             onClear={() => setSelection(new Map())}
           />
         )}
       </AnimatePresence>
+      <ContractDialog open={contracting} start={picks} onClose={() => setContracting(false)} />
     </div>
-  )
-}
-
-function InventoryHeader({ inventory, layout, onLayout, reloading, onReload, onImport }: {
-  inventory: Inventory
-  layout: Layout
-  onLayout: (layout: Layout) => void
-  reloading: boolean
-  onReload: () => void
-  onImport: () => void
-}) {
-  const { items, totalBestCents, hiddenCount, fetchedAt } = inventory
-  const pieces = countPieces(items)
-  const unpriced = countPieces(items.filter((owned) => owned.marketable && owned.bestSellCents === null))
-  const facts = [
-    `${formatCount(pieces)} ${pieces === 1 ? 'Item' : 'Items'}`,
-    unpriced > 0 && `${formatCount(unpriced)} ohne Preis`,
-    fetchedAt !== null && `Stand ${formatAgo(fetchedAt)}`,
-  ].filter(Boolean)
-  return (
-    <Rise className="flex flex-wrap items-end gap-x-3 px-5 pt-5 pb-4 max-desk:items-center max-md:gap-x-1 max-md:px-4 max-md:pt-4 max-md:pb-3">
-      <div className="min-w-0 flex-1 max-desk:mb-3 max-desk:basis-full">
-        <p className="label-mono">Bestmöglicher Erlös</p>
-        <p className="mt-1 flex items-center gap-2.5">
-          <span className="money text-3xl leading-9 font-semibold tracking-tight">
-            {items.some((owned) => owned.bestSellCents !== null) ? <AnimatedMoney cents={totalBestCents} /> : 'unbekannt'}
-          </span>
-          {hiddenCount > 0 && <Badge tone="warn">unvollständig</Badge>}
-        </p>
-        <p className="text-soft money mt-0.5 truncate">Nach Gebühren · {facts.join(' · ')}</p>
-      </div>
-      <Segmented
-        label="Ansicht"
-        value={layout}
-        onChange={onLayout}
-        options={[
-          { value: 'grid', label: <LayoutLabel icon={<LayoutGrid />} text="Raster" /> },
-          { value: 'table', label: <LayoutLabel icon={<Rows3 />} text="Tabelle" /> },
-        ]}
-      />
-      <IconButton label="Inventar selbst importieren" className="touch:size-11! size-8! max-desk:ml-auto" onClick={onImport}>
-        <ClipboardPaste />
-      </IconButton>
-      <Button onClick={onReload} disabled={reloading} aria-busy={reloading}>
-        <Spin active={reloading}>
-          <RefreshCw className="size-3.5" />
-        </Spin>
-        Neu laden
-      </Button>
-      {hiddenCount > 0 && <p className="text-dim money w-full">{hiddenText(hiddenCount)}</p>}
-    </Rise>
   )
 }
 
 const LayoutLabel = ({ icon, text }: { icon: ReactNode; text: string }) => (
   <span className="flex items-center gap-1.5 [&_svg]:size-3.5">
     {icon}
-    <span className="max-[379px]:sr-only">{text}</span>
+    <span className="max-[379px]:sr-only desk:max-[1180px]:sr-only">{text}</span>
   </span>
 )
 
@@ -281,14 +242,16 @@ const SORTS: { value: Sort; label: string }[] = [
   { value: 'float', label: 'Niedrigster Float' },
 ]
 
-function FilterBar({ items, filter, onChange }: {
+function FilterBar({ items, filter, onChange, layout, onLayout }: {
   items: Inventory['items']
   filter: Filter
   onChange: (patch: Partial<Filter>) => void
+  layout: Layout
+  onLayout: (layout: Layout) => void
 }) {
   const categories = useMemo(() => categoriesOf(items), [items])
   return (
-    <div className="flex items-center gap-2 px-5 pb-3 max-desk:flex-wrap max-md:px-4">
+    <div className="bg-canvas desk:sticky desk:top-0 desk:z-20 flex items-center gap-2 px-5 py-3 max-desk:flex-wrap max-md:px-4">
       <TextInput
         type="search"
         aria-label="Inventar durchsuchen"
@@ -309,10 +272,19 @@ function FilterBar({ items, filter, onChange }: {
         onChange={(sort) => onChange({ sort })}
         options={SORTS}
       />
-      <label className="text-soft flex shrink-0 items-center gap-2 pl-2 touch:min-h-11 max-md:basis-full max-md:pl-0">
+      <label className="text-soft flex shrink-0 items-center gap-2 px-2 touch:min-h-11 max-md:flex-1 max-md:pl-0">
         <Toggle label="Nur verkaufbar" checked={filter.sellableOnly} onChange={(sellableOnly) => onChange({ sellableOnly })} />
         Nur verkaufbar
       </label>
+      <Segmented
+        label="Ansicht"
+        value={layout}
+        onChange={onLayout}
+        options={[
+          { value: 'grid', label: <LayoutLabel icon={<LayoutGrid />} text="Raster" /> },
+          { value: 'table', label: <LayoutLabel icon={<Rows3 />} text="Tabelle" /> },
+        ]}
+      />
     </div>
   )
 }
@@ -328,7 +300,7 @@ function Select<T extends string>({ label, value, options, onChange }: {
       aria-label={label}
       value={value}
       onChange={(event) => onChange(event.target.value as T)}
-      className="border-line bg-surface text-soft hover:text-ink h-8 max-w-40 shrink-0 rounded-lg border px-2 text-[13px] touch:h-11 max-md:max-w-none max-md:min-w-0 max-md:flex-1"
+      className="border-line bg-surface text-soft hover:text-ink h-8 max-w-40 shrink-0 rounded-lg border px-2 text-[13px] touch:h-11 max-md:max-w-none max-md:min-w-0 max-md:flex-1 max-md:basis-2/5"
     >
       {options.map((option) => (
         <option key={option.value} value={option.value}>
@@ -342,10 +314,8 @@ function Select<T extends string>({ label, value, options, onChange }: {
 function LoadingInventory() {
   return (
     <div role="status" aria-label="Inventar wird geladen" className="h-full overflow-hidden px-5 pt-5 max-md:px-4 max-md:pt-4">
-      <Skeleton className="h-4 w-36" />
-      <Skeleton className="mt-1 h-9 w-48" />
-      <Skeleton className="mt-0.5 h-5 w-64" />
-      <Skeleton className="mt-4 h-8" />
+      <Skeleton className="h-56 rounded-2xl!" />
+      <Skeleton className="mt-3 h-8" />
       <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-3 max-md:grid-cols-2">
         {Array.from({ length: 18 }, (_, index) => (
           <Skeleton key={index} className="h-63 rounded-2xl!" />

@@ -49,7 +49,7 @@ test('knows its own fees again after a round trip and offers the way back', asyn
 
 test('counts live pages without link-only pages and names the reason of a failure', async () => {
   show()
-  expect(await screen.findByText('7 von 10')).toBeVisible()
+  expect(await screen.findByText('7 von 10 Seiten live')).toBeVisible()
   expect(within(screen.getByRole('group', { name: 'ShadowPay' })).getByText('Zeitüberschreitung nach 30 Sekunden')).toBeVisible()
   expect(within(screen.getByRole('group', { name: 'BUFF163' })).getByText('unbekannt')).toBeVisible()
 })
@@ -70,7 +70,7 @@ test('switching a page off can be undone and keeps the focus', async () => {
   expect(await screen.findByRole('heading', { name: 'Ausgeschaltet' })).toBeVisible()
   expect(screen.getByRole('switch', { name: 'Skinport nutzen' })).toHaveFocus()
   await userEvent.click(await screen.findByRole('button', { name: 'Rückgängig' }))
-  expect(await screen.findByText('7 von 10')).toBeVisible()
+  expect(await screen.findByText('7 von 10 Seiten live')).toBeVisible()
   expect(calls('set_market_enabled')).toEqual([
     { id: 'skinport', enabled: false },
     { id: 'skinport', enabled: true },
@@ -139,5 +139,5 @@ test('a load error offers a retry', async () => {
   show()
   expect(await screen.findByText('Datenbank gesperrt')).toBeVisible()
   await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }))
-  expect(await screen.findByText('7 von 10')).toBeVisible()
+  expect(await screen.findByText('7 von 10 Seiten live')).toBeVisible()
 })

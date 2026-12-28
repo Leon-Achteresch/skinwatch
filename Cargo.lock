@@ -2147,16 +2147,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "if-addrs"
-version = "0.16.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "66e27d2dfde140aa27f47efd755d684f7149e8144084b1ccca0c09870b1fca05"
-dependencies = [
- "libc",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3431,12 +3421,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26c301690eb006f320690710c034b16ae9951e083276b5c0adc6dce26be3d1ae"
 
 [[package]]
-name = "qrcode"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
-
-[[package]]
 name = "quick-error"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4253,7 +4237,7 @@ dependencies = [
 name = "skinwatch"
 version = "0.1.0"
 dependencies = [
- "futures",
+ "async-trait",
  "keyring",
  "percent-encoding",
  "rfd",
@@ -4262,6 +4246,7 @@ dependencies = [
  "skinwatch-client",
  "skinwatch-core",
  "skinwatch-engine",
+ "skinwatch-markets",
  "skinwatch-server",
  "tauri",
  "tauri-build",
@@ -4276,6 +4261,7 @@ dependencies = [
  "thiserror 2.0.24",
  "tokio",
  "url",
+ "wiremock",
 ]
 
 [[package]]
@@ -4292,6 +4278,7 @@ dependencies = [
  "thiserror 2.0.24",
  "tokio",
  "url",
+ "wiremock",
 ]
 
 [[package]]
@@ -4316,6 +4303,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "chrono",
+ "flate2",
  "futures",
  "rusqlite",
  "serde",
@@ -4336,6 +4324,7 @@ name = "skinwatch-markets"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "chrono",
  "serde",
  "serde_json",
  "skinwatch-core",
@@ -4385,10 +4374,9 @@ dependencies = [
  "chrono",
  "futures",
  "getrandom 0.4.4",
+ "hmac 0.13.0",
  "hyper",
  "hyper-util",
- "if-addrs",
- "qrcode",
  "reqwest",
  "serde",
  "serde_json",

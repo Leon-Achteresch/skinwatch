@@ -5,11 +5,9 @@ import { Button } from '@/components/ui/Button'
 import { TextInput } from '@/components/ui/Controls'
 import { errorMessage } from '@/lib/api'
 import { ErrorText, Rise } from '@/components/ui/Motion'
-import { usePlatform } from '@/lib/platform'
 import { useCommand } from '@/lib/queries'
 
 export function KeySection({ market }: { market: MarketStatus }) {
-  const { home, local } = usePlatform()
   const { id, access, keyUrl, name } = market.info
   const inputId = useId()
   const [draft, setDraft] = useState('')
@@ -24,15 +22,6 @@ export function KeySection({ market }: { market: MarketStatus }) {
     if (key) command.mutate({ id, key }, { onSuccess: () => setDraft('') })
   }
   const remove = () => command.mutate({ id, key: null }, { onSuccess: () => setConfirming(false) })
-
-  if (home) {
-    return (
-      <section aria-label="API-Schlüssel" className="flex flex-col gap-1 p-4">
-        <h3 className="font-semibold">API-Schlüssel</h3>
-        <p className="text-soft">{market.hasKey ? 'Schlüssel gespeichert.' : 'Noch kein Schlüssel.'} Ändern geht nur am Computer.</p>
-      </section>
-    )
-  }
 
   return (
     <section aria-label="API-Schlüssel" className="flex flex-col gap-3 p-4">
@@ -88,8 +77,7 @@ export function KeySection({ market }: { market: MarketStatus }) {
         <ErrorText className="text-red-300">{errorMessage(error)}</ErrorText>
       )}
       <p className="text-dim text-xs">
-        Gib den Steam-Web-API-Schlüssel deines Accounts nie auf fremden Seiten ein. Dieser Schlüssel hier bleibt{' '}
-        {local ? 'im Schlüsselbund deines Systems' : 'auf deinem Server'}.
+        Gib den Steam-Web-API-Schlüssel deines Accounts nie auf fremden Seiten ein. Dieser Schlüssel hier bleibt auf deinem Server.
       </p>
     </section>
   )

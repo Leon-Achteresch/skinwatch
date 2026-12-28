@@ -2,26 +2,37 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { AlertEvent } from '@/bindings/AlertEvent'
 import type { AppState } from '@/bindings/AppState'
+import type { Bargain } from '@/bindings/Bargain'
+import type { BuildPlan } from '@/bindings/BuildPlan'
+import type { CaseValue } from '@/bindings/CaseValue'
 import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { Comparison } from '@/bindings/Comparison'
+import type { Contract } from '@/bindings/Contract'
+import type { ContractPick } from '@/bindings/ContractPick'
+import type { Depot } from '@/bindings/Depot'
 import type { FeeProfile } from '@/bindings/FeeProfile'
 import type { History } from '@/bindings/History'
 import type { Inventory } from '@/bindings/Inventory'
 import type { Loadout } from '@/bindings/Loadout'
 import type { LoadoutDraft } from '@/bindings/LoadoutDraft'
 import type { LoadoutOption } from '@/bindings/LoadoutOption'
+import type { NewPurchase } from '@/bindings/NewPurchase'
 import type { NewWatchEntry } from '@/bindings/NewWatchEntry'
+import type { Notice } from '@/bindings/Notice'
 import type { Plan } from '@/bindings/Plan'
 import type { PlanOptions } from '@/bindings/PlanOptions'
 import type { Settings } from '@/bindings/Settings'
 import type { Skin } from '@/bindings/Skin'
 import type { SkinHit } from '@/bindings/SkinHit'
+import type { SkinInsight } from '@/bindings/SkinInsight'
 import type { SlotGroup } from '@/bindings/SlotGroup'
+import type { Specimen } from '@/bindings/Specimen'
+import type { SpecimenQuery } from '@/bindings/SpecimenQuery'
 import type { SteamAccount } from '@/bindings/SteamAccount'
+import type { Swap } from '@/bindings/Swap'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { createHttpBackend } from './http'
-import type { PhonePairing, PhoneStatus } from './phone'
-import { type ConnectionStatus, host, setUnpaired } from './platform'
+import { type ConnectionStatus, getPlatform, host, setConnection } from './platform'
 
 export interface Login {
   server: string
@@ -33,7 +44,29 @@ export interface Login {
 export interface CopiedLists {
   entries: number
   loadouts: number
+  inventory: boolean
   missed: number
+}
+
+export interface Device {
+  id: string
+  name: string
+  createdAt: number
+  lastSeenAt: number
+  current: boolean
+}
+
+export interface Account {
+  email: string | null
+  url: string
+  devices: Device[]
+}
+
+export interface ServiceStatus {
+  available: boolean
+  active: boolean
+  deliveredAt: number | null
+  markets: number
 }
 
 export interface Commands {
@@ -45,6 +78,13 @@ export interface Commands {
   open_item: { args: { name: string }; result: null }
   compare_item: { args: { name: string; quantity: number }; result: Comparison }
   item_history: { args: { name: string; days: number }; result: History }
+  skin_insights: { args: { names: string[] }; result: SkinInsight[] }
+  specimen: { args: { query: SpecimenQuery }; result: Specimen }
+  list_bargains: { args: undefined; result: Bargain[] }
+  swap_options: { args: undefined; result: Swap[] }
+  check_contract: { args: { picks: ContractPick[] }; result: Contract }
+  build_plan: { args: { name: string }; result: BuildPlan | null }
+  case_values: { args: undefined; result: CaseValue[] }
   list_entries: { args: undefined; result: WatchEntry[] }
   add_entry: { args: { entry: NewWatchEntry }; result: WatchEntry }
   update_entry: { args: { entry: WatchEntry }; result: WatchEntry }
@@ -58,6 +98,9 @@ export interface Commands {
   refresh_inventory: { args: undefined; result: Inventory }
   import_inventory: { args: { json: string }; result: Inventory }
   open_inventory_page: { args: undefined; result: null }
+  get_depot: { args: undefined; result: Depot }
+  set_purchase: { args: { assetId: string; purchase: NewPurchase | null }; result: null }
+  settle_purchase: { args: { id: number; soldCents: number | null }; result: null }
   steam_login: { args: undefined; result: SteamAccount }
   steam_cancel_login: { args: undefined; result: null }
   steam_set_profile: { args: { input: string }; result: SteamAccount }
@@ -67,17 +110,17 @@ export interface Commands {
   set_market_fees: { args: { id: string; fees: FeeProfile | null }; result: null }
   update_settings: { args: { settings: Settings }; result: Settings }
   list_alerts: { args: undefined; result: AlertEvent[] }
+  list_notices: { args: undefined; result: Notice[] }
   mark_alerts_seen: { args: undefined; result: null }
   open_url: { args: { url: string }; result: null }
   show_main_window: { args: undefined; result: null }
-  phone_status: { args: undefined; result: PhoneStatus }
-  phone_set_enabled: { args: { enabled: boolean }; result: PhoneStatus }
-  phone_create_pairing: { args: undefined; result: PhonePairing }
-  phone_revoke: { args: { id: string }; result: PhoneStatus }
+  viewer_link: { args: undefined; result: { url: string } }
+  get_account: { args: undefined; result: Account }
+  remove_device: { args: { id: string }; result: Account }
+  service_status: { args: undefined; result: ServiceStatus }
+  service_set_active: { args: { active: boolean }; result: ServiceStatus }
   connection_status: { args: undefined; result: ConnectionStatus }
-  connection_open: { args: { link: string; deviceName: string }; result: ConnectionStatus }
   connection_login: { args: Login; result: ConnectionStatus }
-  connection_has_login: { args: undefined; result: boolean }
   connection_copied: { args: undefined; result: CopiedLists | null }
   connection_close: { args: undefined; result: ConnectionStatus }
 }
@@ -89,11 +132,12 @@ export interface Events {
   'entries-updated': null
   'loadouts-updated': null
   alert: AlertEvent
+  notice: Notice
   'open-item': string
-  'open-pairing': string
   'lists-copied': null
+  'service-changed': null
   connection: boolean
-  unpaired: null
+  session: ConnectionStatus
 }
 
 export interface AppError {
@@ -130,7 +174,7 @@ export async function call<K extends CommandName>(name: K, ...args: Args<K>): Pr
   try {
     return await (await backend).call(name, ...args)
   } catch (error) {
-    if (errorCode(error) === 'unpaired') setUnpaired(true)
+    if (errorCode(error) === 'unpaired') setConnection({ ...getPlatform(), mode: 'none' })
     throw error
   }
 }

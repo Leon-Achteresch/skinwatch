@@ -58,8 +58,7 @@ for _ in {1..40}; do
   if answer=$(curl -fsS -o /dev/null --max-time 10 "https://$host/" 2>&1); then
     on_server docker image prune --force --filter label=app=skinwatch >/dev/null || true
     echo
-    echo "Fertig. Dein Kopplungslink (gilt 5 Minuten und nur einmal):"
-    on_server $compose exec -T server skinwatch-server pair
+    echo "Fertig. Öffne https://$host und melde dich mit E-Mail und Passwort an."
     exit
   fi
   sleep 3

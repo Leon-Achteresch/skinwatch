@@ -1,28 +1,25 @@
-import { CircleAlert, Copy, Crosshair, PencilLine, Plus, Trash2 } from 'lucide-react'
+import { CircleAlert, Copy, PencilLine, Plus, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { flushSync } from 'react-dom'
 import type { ViewProps } from '@/App'
 import type { Loadout } from '@/bindings/Loadout'
 import type { LoadoutDraft } from '@/bindings/LoadoutDraft'
-import type { Team } from '@/bindings/Team'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Segmented, TextInput } from '@/components/ui/Controls'
-import { EmptyState, Skeleton } from '@/components/ui/Display'
+import { EmptyState, ItemImage, Skeleton } from '@/components/ui/Display'
 import { Rise } from '@/components/ui/Motion'
 import { Dialog, DialogHeader, useToast } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
 import { useCommand, useEntries, useLoadouts, useStoredInventory } from '@/lib/queries'
-import { Board } from './Board'
-import { applyChanges, choicesOf, prefill, sellingOwned, summarize, toBuy } from './model'
-import { SkinPicker } from './SkinPicker'
-import { emptySlots, TEAMS } from './slots'
-import { type FitResult, Summary } from './Summary'
-import { useAddMissing } from './useAddMissing'
+import { choicesOf, draftOf, prefill, priciest } from './model'
+import { Planner } from './Planner'
+import { emptySlots } from './slots'
+import { Welcome } from './Welcome'
 
-const PAGE = 'mx-auto max-w-[1200px] space-y-4 p-5 max-md:p-4'
+const PAGE = 'relative isolate flex min-h-full flex-col overflow-x-clip p-5 max-md:p-4'
+const COLUMNS =
+  'mx-auto grid w-full max-w-[1440px] flex-1 content-start gap-4 md:grid-cols-2 min-[70rem]:max-h-[940px] min-[70rem]:grid-cols-[minmax(352px,38%)_minmax(0,1fr)] min-[70rem]:grid-rows-[auto_1fr_auto] min-[70rem]:content-stretch min-[70rem]:gap-x-5'
 const MAX_NAME = 40
-
-const draftOf = ({ id, name, budgetCents, slots }: Loadout): LoadoutDraft => ({ id, name, budgetCents, slots })
+const NOBODY = new Set<string>()
 
 export function LoadoutView(props: ViewProps) {
   const loadouts = useLoadouts()
@@ -57,21 +54,7 @@ export function LoadoutView(props: ViewProps) {
     add({ id: null, name: `Loadout ${list.length + 1}`, budgetCents: null, slots })
   }
 
-  if (!loadout) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <EmptyState
-          icon={<Crosshair />}
-          title="Plan dein Loadout"
-          text="Such dir für jede Waffe einen Skin aus. Was du schon besitzt, ist gleich drin. Dann siehst du, was der Rest kostet."
-        >
-          <Button variant="primary" busy={save.isPending} disabled={inventory.isPending} onClick={create}>
-            Loadout anlegen
-          </Button>
-        </EmptyState>
-      </div>
-    )
-  }
+  if (!loadout) return <Welcome busy={save.isPending} disabled={inventory.isPending} onCreate={create} />
 
   const drop = () =>
     remove.mutate({ id: loadout.id }, {
@@ -83,23 +66,25 @@ export function LoadoutView(props: ViewProps) {
     })
   return (
     <div className={PAGE}>
-      <Rise className="flex items-center gap-1">
-        <div className="scroll-row min-w-0">
-          <Segmented
-            label="Loadout"
-            value={String(loadout.id)}
-            options={list.map(({ id, name }) => ({ value: String(id), label: <span className="block max-w-40 truncate">{name}</span> }))}
-            onChange={(id) => setChosenId(Number(id))}
-          />
-        </div>
-        <IconButton label="Neues Loadout" disabled={save.isPending} onClick={create}>
-          <Plus />
-        </IconButton>
-        <IconButton label="Loadout bearbeiten" onClick={() => setEditing(true)}>
-          <PencilLine />
-        </IconButton>
-      </Rise>
-      <LoadoutContent key={loadout.id} loadout={loadout} saving={save.isPending} onStore={store} {...props} />
+      <div className={COLUMNS}>
+        <Rise className="flex min-w-0 items-center gap-1 self-start">
+          <div className="scroll-row min-w-0">
+            <Segmented
+              label="Loadout"
+              value={String(loadout.id)}
+              options={list.map((entry) => ({ value: String(entry.id), label: <LoadoutTab {...entry} /> }))}
+              onChange={(id) => setChosenId(Number(id))}
+            />
+          </div>
+          <IconButton label="Neues Loadout" disabled={save.isPending} onClick={create}>
+            <Plus />
+          </IconButton>
+          <IconButton label="Loadout bearbeiten" onClick={() => setEditing(true)}>
+            <PencilLine />
+          </IconButton>
+        </Rise>
+        <Planner key={loadout.id} loadout={loadout} saving={save.isPending} onStore={store} {...props} />
+      </div>
       <Dialog open={editing} onClose={() => setEditing(false)} label="Loadout bearbeiten" className="w-[380px]">
         <DialogHeader title="Loadout bearbeiten" onClose={() => setEditing(false)} />
         <form
@@ -136,86 +121,28 @@ export function LoadoutView(props: ViewProps) {
   )
 }
 
-function LoadoutContent({ loadout, saving, onStore, openItem, goTo }: Pick<ViewProps, 'openItem' | 'goTo'> & {
-  loadout: Loadout
-  saving: boolean
-  onStore: (draft: LoadoutDraft, onDone?: () => void) => void
-}) {
-  const inventory = useStoredInventory()
-  const entries = useEntries()
-  const removeEntry = useCommand('remove_entry')
-  const addMissing = useAddMissing(() => goTo('plan'))
-  const [team, setTeam] = useState<Team>('t')
-  const [open, setOpen] = useState<number | null>(null)
-  const [fit, setFit] = useState<FitResult | null>(null)
-
-  const items = useMemo(() => inventory.data?.items ?? [], [inventory.data])
-  const ownedNames = useMemo(() => new Set(items.map(({ item }) => item.name)), [items])
-  const choices = useMemo(() => choicesOf(loadout, ownedNames), [loadout, ownedNames])
-  const { owned, missing, missingCents } = summarize(choices)
-  const listed = entries.data ?? []
-  const selling = sellingOwned(owned, items, listed)
-
-  const change = (patch: Partial<LoadoutDraft>, onDone?: () => void) => {
-    setFit(null)
-    onStore({ ...draftOf(loadout), ...patch }, onDone)
-  }
-  const openChoice = missing.find(({ item }) => open !== null && item.name === loadout.slots[open]!.skin)
-  const leftCents = loadout.budgetCents === null ? null : loadout.budgetCents - missingCents + (openChoice?.buy?.lowCents ?? 0)
+function LoadoutTab(loadout: Loadout) {
+  const face = useMemo(() => priciest(choicesOf(loadout, NOBODY))?.item.imageUrl, [loadout])
   return (
-    <>
-      <Rise index={1}>
-        <Summary
-          loadout={loadout}
-          choices={choices}
-          ownedNames={ownedNames}
-          toBuyCount={toBuy(missing, listed).length}
-          selling={selling}
-          fit={fit}
-          saving={saving}
-          adding={addMissing.isPending}
-          onBudget={(budgetCents) => change({ budgetCents })}
-          onFit={(changes, savedCents) =>
-            change({ slots: applyChanges(loadout.slots, changes) }, () => setFit({ changes, savedCents, slots: loadout.slots }))
-          }
-          onUndo={({ slots }) => change({ slots })}
-          onAddMissing={() => addMissing.mutate(missing)}
-          stopping={removeEntry.isPending}
-          onStopSelling={() => selling.forEach(({ id }) => removeEntry.mutate({ id }))}
-          onShowPlan={() => goTo('plan')}
-        />
-      </Rise>
-      <Rise index={2}>
-        <Segmented label="Seite" value={team} options={TEAMS} onChange={setTeam} />
-      </Rise>
-      <Board slots={loadout.slots} team={team} choices={choices} onOpen={setOpen} />
-      <SkinPicker
-        open={open}
-        loadout={loadout}
-        items={items}
-        ownedNames={ownedNames}
-        leftCents={leftCents}
-        saving={saving}
-        onSave={(slots) => change({ slots }, () => setOpen(null))}
-        onClose={() => setOpen(null)}
-        openItem={(name) => {
-          flushSync(() => setOpen(null))
-          openItem(name)
-        }}
-      />
-    </>
+    <span className="flex max-w-44 items-center gap-1.5">
+      {face && <ItemImage src={face} className="-ml-1 h-4 w-6 bg-transparent! [&_img]:p-0" />}
+      <span className="truncate">{loadout.name}</span>
+    </span>
   )
 }
 
 const LoadingLoadout = () => (
   <div role="status" aria-label="Loadouts werden geladen" className={PAGE}>
-    <Skeleton className="h-8 w-40 rounded-full!" />
-    <Skeleton className="h-52 rounded-2xl!" />
-    <Skeleton className="h-8 w-44 rounded-full!" />
-    <div className="desk:grid-cols-4 grid grid-cols-2 gap-3">
-      {Array.from({ length: 12 }, (_, index) => (
-        <Skeleton key={index} className="h-14 rounded-2xl!" />
-      ))}
+    <div className={COLUMNS}>
+      <Skeleton className="h-9 w-40 rounded-full!" />
+      <Skeleton className="h-9 w-64 rounded-full! max-md:w-full" />
+      <Skeleton className="min-h-[340px] rounded-2xl!" />
+      <div className="grid min-h-[560px] grid-cols-5 grid-rows-4 gap-2 max-md:grid-cols-3 md:col-span-2 min-[70rem]:col-span-1 min-[70rem]:row-span-2">
+        {Array.from({ length: 20 }, (_, index) => (
+          <Skeleton key={index} className="rounded-2xl!" />
+        ))}
+      </div>
+      <Skeleton className="h-72 rounded-2xl!" />
     </div>
   </div>
 )

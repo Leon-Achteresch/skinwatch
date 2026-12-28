@@ -1,4 +1,4 @@
-import { ArrowUpRight, Ban, Check, CloudOff, Maximize2, SearchX, X } from 'lucide-react'
+import { ArrowUpRight, Ban, Check, CloudOff, Maximize2, Rotate3d, SearchX, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import type { Side } from '@/bindings/Side'
@@ -12,15 +12,22 @@ import { OfferList, type OfferMode } from '@/features/compare/OfferList'
 import { PriceHistory } from '@/features/compare/PriceHistory'
 import { marketsByRelevance, rangeOf } from '@/features/compare/ranking'
 import { rarityName } from '@/features/compare/rarity'
+import { ContractDialog } from '@/features/contract/ContractDialog'
+import { type Piece, pieceOf } from '@/features/tryon/model'
 import { call, errorCode, errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { splitName } from '@/lib/format'
+import { useCaseValues, useInsight } from '@/lib/insights'
 import { openLayer } from '@/lib/navigation'
-import { viewerUrl } from '@/lib/skins'
 import { useAppState, useCommand, useComparison, useEntries, useSkin, useStoredInventory } from '@/lib/queries'
 import { ImageViewer } from './ImageViewer'
+import { CaseCard } from './CaseCard'
 import { EditionPicker, PhasePicker, WearPicker } from './Pickers'
+import { SavingTips } from './SavingTips'
+import { SignalCard } from './SignalCard'
 import { OriginCard, OwnedCard, WearCard } from './SkinFacts'
+import { useWorthMore } from './specimen'
+import { isBuildable } from './tips'
 
 const SIDES = {
   buy: { title: 'Kaufen', best: 'Am günstigsten auf', add: 'Ich will das kaufen', listed: 'Du willst das kaufen', remove: 'Nicht mehr kaufen' },
@@ -38,10 +45,13 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
   const [chosen, setChosen] = useState<Side | null>(null)
   const [chosenMode, setSellMode] = useState<Exclude<OfferMode, 'buy'> | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
-  const [viewing, setViewing] = useState(false)
+  const [viewing, setViewing] = useState<Piece | null>(null)
+  const [building, setBuilding] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const skin = useSkin(name)
   const comparison = useComparison(name)
+  const insight = useInsight(name)
+  const caseValue = useCaseValues().data?.find(({ item }) => item.name === name)
   const entries = useEntries()
   const state = useAppState()
   const inventory = useStoredInventory()
@@ -77,10 +87,12 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
   const ownedHere = inventory.data?.items.filter(({ item }) => item.name === name) ?? []
   const ownedAll = inventory.data?.items.filter(({ item }) => variants.some((variant) => variant.item.name === item.name)) ?? []
   const owned = ownedAll.length ? ownedAll : ownedHere
-  const ownInspectUrl = ownedHere.find(({ inspectUrl }) => inspectUrl)?.inspectUrl
+  const ownCopy = ownedHere.find(({ floatValue }) => floatValue !== null)
+  const isSpecial = useWorthMore(ownCopy)
   const item = found?.item ?? data?.item ?? ownedHere[0]?.item ?? { name, imageUrl: null, category: null, rarityColor: null }
   const current: SkinVariant = found ?? { item, wear: null, edition: 'normal', phase: null, buy: null }
   const siblings = variants.filter(({ edition, phase }) => edition === current.edition && phase === current.phase)
+  const solid = Boolean(skin.data?.details) || item.category === 'Messer'
 
   const entryFor = (side: Side) => entries.data?.find((entry) => entry.side === side && entry.item.name === name)
   const side = chosen ?? (entryFor('sell') && !entryFor('buy') ? 'sell' : 'buy')
@@ -93,6 +105,10 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
     setNotice(null)
     setName(next)
   }
+  const view = (piece: Piece) => {
+    setViewing(piece)
+    if (piece.name !== name) select(piece.name)
+  }
   const addEntry = (target: Side, quantity = 1, targetCents: number | null = null) => {
     setNotice(null)
     setChosen(target)
@@ -101,6 +117,18 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
   const removeEntry = (listed: WatchEntry) => {
     setNotice(null)
     remove.mutate({ id: listed.id }, { onSuccess: () => setNotice({ text: 'Von deiner Liste entfernt.', undo: listed }), onError: showError })
+  }
+  const take = (next: string) => {
+    const listed = entryFor('buy')
+    if (!listed) return
+    const entry = { side: 'buy' as const, name: next, quantity: listed.quantity, targetCents: null }
+    const onSuccess = () => {
+      remove.mutate({ id: listed.id }, { onError: showError })
+      setName(next)
+      setNotice({ text: 'Auf deiner Liste ausgetauscht.' })
+    }
+    setNotice(null)
+    add.mutate({ entry }, { onSuccess, onError: showError })
   }
   const open = (url: string) => {
     setNotice(null)
@@ -129,8 +157,8 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
         <div className="grid gap-5 @2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @4xl:gap-7">
           <motion.button
             type="button"
-            aria-label="Bild groß ansehen"
-            onClick={() => setViewing(true)}
+            aria-label={solid ? 'In 3D drehen' : 'Bild groß ansehen'}
+            onClick={() => view(pieceOf(name, ownCopy?.floatValue, ownCopy?.paintSeed))}
             whileHover="hover"
             whileTap={{ scale: 0.99 }}
             className="border-line bg-surface relative aspect-[4/3] w-full self-start overflow-hidden rounded-2xl border max-md:aspect-[3/2]"
@@ -161,8 +189,11 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
                 style={{ backgroundColor: item.rarityColor }}
               />
             )}
-            <span aria-hidden className="bg-raised text-soft absolute right-3 bottom-3 flex size-8 items-center justify-center rounded-full">
-              <Maximize2 className="size-3.5" />
+            <span
+              aria-hidden
+              className="bg-raised text-soft absolute right-3 bottom-3 flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-full text-xs font-medium has-[:nth-child(2)]:px-3"
+            >
+              {solid ? <><Rotate3d className="size-4" /> <span>3D</span></> : <Maximize2 className="size-3.5" />}
             </span>
           </motion.button>
 
@@ -236,6 +267,11 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
                     )
                   })}
                 </div>
+                {insight.data && (
+                  <Rise>
+                    <SignalCard signal={insight.data.signal} side={side} isSpecial={isSpecial} />
+                  </Rise>
+                )}
                 {entry ? (
                   <Rise key={entry.id} className="bg-accent/10 text-accent flex h-10 items-center gap-2 rounded-full pr-1 pl-4 font-medium touch:h-12">
                     <Check className="size-4 shrink-0" aria-hidden />
@@ -281,61 +317,75 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
         </div>
 
         <div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,1fr)_380px]">
-          <Card className="min-w-0 p-4">
-            {unsellable ? (
-              <EmptyState icon={<Ban />} title="Nicht verkaufbar" text="Für diesen Gegenstand gibt es keinen Markt." />
-            ) : (
-              <section aria-label="Angebote">
-                {side === 'sell' && (
-                  <Rise className="border-line mb-4 inline-flex rounded-full border">
-                    <Segmented
-                      label="Wie schnell verkaufen?"
-                      value={sellMode}
-                      onChange={setSellMode}
-                      options={[
-                        { value: 'sell', label: 'Warten' },
-                        { value: 'sellNow', label: 'Sofort verkaufen' },
-                      ]}
-                    />
-                  </Rise>
-                )}
-                {data ? (
-                  data[mode].length > 0 ? (
-                    <OfferList offers={data[mode]} mode={mode} onOpen={open} />
-                  ) : mode === 'sellNow' ? (
-                    <EmptyState
-                      icon={<SearchX />}
-                      title="Keine Kaufangebote bekannt"
-                      text="Skinwatch kennt gerade niemanden, der diesen Skin sofort kauft."
-                    >
-                      <Button onClick={() => setSellMode('sell')}>Preise mit Warten zeigen</Button>
-                    </EmptyState>
-                  ) : (
-                    <EmptyState
-                      icon={<SearchX />}
-                      title={side === 'sell' ? 'Kein Verkaufspreis bekannt' : 'Kein Kaufpreis bekannt'}
-                      text="Keine deiner Seiten hat gerade einen Preis für diesen Skin."
-                    >
-                      <Button busy={refresh.isPending || state.data?.refreshing} onClick={() => refresh.mutate(undefined, { onError: showError })}>
-                        Preise neu laden
-                      </Button>
-                    </EmptyState>
-                  )
-                ) : comparison.isError ? (
-                  <div role="alert">
-                    <EmptyState icon={<CloudOff />} title="Vergleich nicht geladen" text={errorMessage(comparison.error)}>
-                      <Button onClick={() => void comparison.refetch()}>Erneut versuchen</Button>
-                    </EmptyState>
-                  </div>
-                ) : (
-                  <OffersSkeleton />
-                )}
-              </section>
+          <div className="flex min-w-0 flex-col gap-4">
+            {caseValue && <CaseCard value={caseValue} />}
+            {side === 'buy' && !unsellable && (
+              <SavingTips
+                insight={insight.data}
+                name={name}
+                buildable={isBuildable(name, skin.isPlaceholderData ? null : skin.data?.details)}
+                onSelect={select}
+                onTake={entryFor('buy') ? take : null}
+                onOpen={open}
+                onBuild={() => setBuilding(true)}
+              />
             )}
-          </Card>
+            <Card className="min-w-0 p-4">
+              {unsellable ? (
+                <EmptyState icon={<Ban />} title="Nicht verkaufbar" text="Für diesen Gegenstand gibt es keinen Markt." />
+              ) : (
+                <section aria-label="Angebote">
+                  {side === 'sell' && (
+                    <Rise className="border-line mb-4 inline-flex rounded-full border">
+                      <Segmented
+                        label="Wie schnell verkaufen?"
+                        value={sellMode}
+                        onChange={setSellMode}
+                        options={[
+                          { value: 'sell', label: 'Warten' },
+                          { value: 'sellNow', label: 'Sofort verkaufen' },
+                        ]}
+                      />
+                    </Rise>
+                  )}
+                  {data ? (
+                    data[mode].length > 0 ? (
+                      <OfferList offers={data[mode]} mode={mode} onOpen={open} />
+                    ) : mode === 'sellNow' ? (
+                      <EmptyState
+                        icon={<SearchX />}
+                        title="Keine Kaufangebote bekannt"
+                        text="Skinwatch kennt gerade niemanden, der diesen Skin sofort kauft."
+                      >
+                        <Button onClick={() => setSellMode('sell')}>Preise mit Warten zeigen</Button>
+                      </EmptyState>
+                    ) : (
+                      <EmptyState
+                        icon={<SearchX />}
+                        title={side === 'sell' ? 'Kein Verkaufspreis bekannt' : 'Kein Kaufpreis bekannt'}
+                        text="Keine deiner Seiten hat gerade einen Preis für diesen Skin."
+                      >
+                        <Button busy={refresh.isPending || state.data?.refreshing} onClick={() => refresh.mutate(undefined, { onError: showError })}>
+                          Preise neu laden
+                        </Button>
+                      </EmptyState>
+                    )
+                  ) : comparison.isError ? (
+                    <div role="alert">
+                      <EmptyState icon={<CloudOff />} title="Vergleich nicht geladen" text={errorMessage(comparison.error)}>
+                        <Button onClick={() => void comparison.refetch()}>Erneut versuchen</Button>
+                      </EmptyState>
+                    </div>
+                  ) : (
+                    <OffersSkeleton />
+                  )}
+                </section>
+              )}
+            </Card>
+          </div>
 
           <div className="flex min-w-0 flex-col gap-4">
-            {owned.length > 0 && <OwnedCard owned={owned} onOpen={open} />}
+            {owned.length > 0 && <OwnedCard owned={owned} onView={solid ? view : null} onOpen={open} />}
             {skin.data?.details && <WearCard details={skin.data.details} current={current} title={title} owned={owned} />}
             {data && !unsellable && (
               <Card className="p-4">
@@ -365,15 +415,17 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
           </div>
         </div>
       </div>
+      <ContractDialog open={building} goal={name} onClose={() => setBuilding(false)} />
       <ImageViewer
-        open={viewing}
+        piece={viewing}
         title={title}
-        name={name}
-        imageUrl={item.imageUrl}
+        skin={skin.data}
+        current={current}
         siblings={siblings}
-        onSelect={select}
-        onOpenOwn={ownInspectUrl ? () => open(viewerUrl(ownInspectUrl)) : null}
-        onClose={() => setViewing(false)}
+        solid={solid}
+        own={ownedHere.some(({ floatValue, paintSeed }) => floatValue !== null && floatValue === viewing?.float && paintSeed === viewing.seed)}
+        onChange={view}
+        onClose={() => setViewing(null)}
       />
     </motion.section>
   )

@@ -16,3 +16,4 @@ futures.workspace = true
 tempfile = "3"
 skinwatch-engine.workspace = true
 skinwatch-server.workspace = true
+wiremock.workspace = true

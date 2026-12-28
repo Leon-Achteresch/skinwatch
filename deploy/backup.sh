@@ -59,11 +59,11 @@ restore() {
   new=/data/restore.db
   old=/data/skinwatch-vor-restore-$(date -u +%Y%m%d-%H%M%S).db
   [ -f "$copy" ] || fail "Die Sicherung $1 gibt es nicht."
-  if skinwatch-server pair >/dev/null 2>&1; then
-    fail "Der Server läuft noch. Stoppe ihn zuerst: docker compose stop server"
-  fi
+  flock -n /data/server.lock true || fail "Der Server läuft noch. Stoppe ihn zuerst: docker compose stop server"
   cp "$copy" "$new" || fail "Die Sicherung ließ sich nicht kopieren. Ist die Festplatte voll?"
   is_healthy "$new" || fail "Die Sicherung $1 ist beschädigt. Nimm eine andere."
+  sqlite3 "$new" "INSERT INTO meta VALUES ('account_stored', '0') ON CONFLICT (key) DO UPDATE SET value = '0'" ||
+    fail "Die Sicherung ließ sich nicht vorbereiten."
   for part in "" -journal -wal -shm; do
     [ ! -e "$database$part" ] || mv "$database$part" "$old$part" || fail "$database$part ließ sich nicht verschieben."
   done

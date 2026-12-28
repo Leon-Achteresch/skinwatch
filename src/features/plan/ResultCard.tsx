@@ -3,9 +3,11 @@ import { AnimatePresence, motion } from 'motion/react'
 import type { Plan } from '@/bindings/Plan'
 import { Button } from '@/components/ui/Button'
 import { Badge, Card, Skeleton } from '@/components/ui/Display'
+import { Dots } from '@/components/ui/Effects'
 import { AnimatedMoney, Reveal, Spinner } from '@/components/ui/Motion'
 import { cx } from '@/lib/cx'
 import { formatMoney } from '@/lib/format'
+import { Balance } from './Balance'
 import { netResult, planWarnings } from './model'
 import { planMoney } from './money'
 
@@ -28,27 +30,6 @@ export function NetAmount({ netCents, className }: { netCents: number; className
   )
 }
 
-function Bar({ label, cents, max, accent }: { label: string; cents: number; max: number; accent?: boolean }) {
-  return (
-    <div>
-      <div className="flex justify-between gap-4">
-        <span className="text-soft">{label}</span>
-        <span className="money font-medium">
-          <AnimatedMoney cents={cents} />
-        </span>
-      </div>
-      <div className="bg-active mt-1 h-1.5 overflow-hidden rounded-[3px]">
-        <motion.div
-          className={cx('h-full rounded-[3px]', accent ? 'bg-accent' : 'bg-neutral-400')}
-          initial={{ width: '0%' }}
-          animate={{ width: `${max > 0 ? (Math.max(0, cents) / max) * 100 : 0}%` }}
-          transition={{ type: 'spring', visualDuration: 0.6, bounce: 0 }}
-        />
-      </div>
-    </div>
-  )
-}
-
 function Fact({ label, cents, accent }: { label: string; cents: number; accent?: boolean }) {
   return (
     <div className="flex flex-col-reverse">
@@ -63,15 +44,12 @@ function Fact({ label, cents, accent }: { label: string; cents: number; accent?:
 export function ResultSkeleton() {
   return (
     <Card className="p-5 max-md:p-4">
-      <div role="status" aria-label="Plan wird berechnet" className="flex h-[78px] items-center gap-10 max-md:h-[168px] max-md:flex-col max-md:items-stretch max-md:gap-4">
+      <div role="status" aria-label="Plan wird berechnet" className="flex h-27 items-center gap-10 max-md:h-[246px] max-md:flex-col max-md:items-stretch max-md:gap-4">
         <div className="flex-1 space-y-2">
           <Skeleton className="h-4 w-28" />
           <Skeleton className="h-11 w-64" />
         </div>
-        <div className="flex-1 space-y-4">
-          <Skeleton className="h-6" />
-          <Skeleton className="h-6" />
-        </div>
+        <Skeleton className="h-full flex-[1.8] rounded-2xl!" />
       </div>
       <div className="border-line mt-4 border-t pt-4">
         <Skeleton className="h-9 w-72" />
@@ -88,13 +66,18 @@ export function ResultCard({ plan, busy, failed, onRetry, onShowSteps }: {
   onShowSteps: () => void
 }) {
   const { earnedCents, spentCents } = planMoney(plan)
-  const max = Math.max(earnedCents, spentCents)
   const warnings = planWarnings(plan)
   const hasSteps = plan.steps.length > 0
   const saved = plan.savedVsSingleMarketCents
   return (
-    <Card className="p-5 max-md:p-4">
-      <div className="flex min-h-[78px] flex-wrap items-center gap-x-10 gap-y-4">
+    <Card className="relative isolate overflow-hidden p-5 max-md:p-4">
+      <Dots
+        className={cx(
+          '-z-10 [mask-image:radial-gradient(60%_100%_at_72%_0%,#000,transparent)] opacity-25 max-desk:[mask-image:radial-gradient(90%_70%_at_50%_45%,#000,transparent)]',
+          plan.netCents > 0 ? 'text-accent' : 'text-soft',
+        )}
+      />
+      <div className="flex min-h-27 flex-wrap items-center gap-x-10 gap-y-4">
         <div className="relative min-w-[240px] flex-1">
           <AnimatePresence>
             {busy && (
@@ -120,9 +103,8 @@ export function ResultCard({ plan, busy, failed, onRetry, onShowSteps }: {
           )}
         </div>
         {hasSteps && (
-          <div className="min-w-[min(280px,100%)] flex-1 space-y-2.5">
-            <Bar label="Erlös nach Gebühren" cents={earnedCents} max={max} accent />
-            <Bar label="Kosten der Käufe" cents={spentCents} max={max} />
+          <div className="@container min-w-[min(256px,100%)] flex-[1.8]">
+            <Balance plan={plan} earnedCents={earnedCents} spentCents={spentCents} />
           </div>
         )}
       </div>

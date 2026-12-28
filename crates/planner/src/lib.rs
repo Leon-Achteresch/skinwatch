@@ -1,15 +1,29 @@
+mod alternatives;
+mod bargains;
+pub mod cases;
+pub mod contracts;
+pub mod depot;
+mod fade;
 mod fees;
 mod offers;
 mod plan;
+mod signal;
 mod solver;
+pub mod specimen;
+mod swaps;
 #[cfg(test)]
 mod testing;
 
-pub use offers::{best_offer, trustworthy_offers};
+pub use alternatives::alternatives;
+pub use bargains::{bargain, sells_often};
+pub use fade::{Fade, fade};
+pub use offers::{best_offer, bid_tip, instant_sale, trustworthy_offers};
+pub use signal::{market_trend_bps, sale_signal};
 use skinwatch_core::types::{
     CatalogItem, Cents, Comparison, FeeProfile, MarketLink, Plan, PlanOptions, Quote, SalesWindow,
     Side, UnixMs,
 };
+pub use swaps::{Tradable, cheapest_swap};
 
 #[derive(Debug, Clone)]
 pub struct MarketTerms {
@@ -19,6 +33,7 @@ pub struct MarketTerms {
     pub can_sell: bool,
     pub can_buy: bool,
     pub trade_value: bool,
+    pub day_old_bids: bool,
 }
 
 #[derive(Debug, Clone)]

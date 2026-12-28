@@ -14,6 +14,7 @@ services:
       - SKINWATCH_SUPABASE_KEY=${SKINWATCH_SUPABASE_KEY}
       - SKINWATCH_OWNER=${SKINWATCH_OWNER}
       - DATABASE_URL=${DATABASE_URL}
+      - SKINWATCH_VIEWER_DIR=/viewer
     healthcheck:
       test: ['CMD-SHELL', "timeout 2 bash -c '</dev/tcp/127.0.0.1/47800'"]
       interval: 15s
@@ -22,6 +23,7 @@ services:
       start_period: 20s
     volumes:
       - data:/data
+      - viewer:/viewer:ro
     networks: [default, supabase]
 
   backup:
@@ -47,3 +49,4 @@ networks:
 volumes:
   data:
   backup:
+  viewer:

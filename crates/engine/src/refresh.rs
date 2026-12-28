@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{Cents, MarketAccess, UnixMs};
 use skinwatch_markets::native::skinport;
-use skinwatch_markets::{FetchContext, Fetched, MarketError};
+use skinwatch_markets::{FetchContext, Fetched, MarketError, Trigger};
 use skinwatch_steam::catalog::Catalog;
 use tokio::time::{sleep, timeout};
 
@@ -28,8 +28,9 @@ const SALES_INTERVAL: i64 = 30 * MINUTE;
 const SALES_SAVE_INTERVAL: i64 = 6 * HOUR;
 const PRICES_SAVE_INTERVAL: i64 = HOUR;
 const SALES_MARKET: &str = "skinport";
+pub const PARTIAL: &str = "Es kam nur ein kleiner Teil der Preise an";
 
-type Row = (
+pub type Row = (
     String,
     Option<Cents>,
     Option<u32>,
@@ -38,11 +39,36 @@ type Row = (
     i64,
 );
 
+pub fn to_row(name: &str, price: &Price, updated_at: UnixMs) -> Row {
+    (
+        name.to_owned(),
+        price.ask_cents,
+        price.ask_count,
+        price.bid_cents,
+        price.bid_count,
+        updated_at - price.fetched_at,
+    )
+}
+
+pub fn from_row(row: Row, updated_at: UnixMs) -> (Arc<str>, Price) {
+    let (name, ask_cents, ask_count, bid_cents, bid_count, age) = row;
+    let price = Price {
+        ask_cents,
+        ask_count,
+        bid_cents,
+        bid_count,
+        fetched_at: updated_at - age,
+    };
+    (name.into(), price)
+}
+
 #[derive(Serialize, Deserialize)]
 struct StoredPrices {
     updated_at: UnixMs,
     rows: Vec<Row>,
     asked: HashMap<String, UnixMs>,
+    #[serde(default)]
+    source: Option<String>,
 }
 
 struct Unsaved {
@@ -50,6 +76,15 @@ struct Unsaved {
     updated_at: UnixMs,
     prices: Arc<Prices>,
     asked: HashMap<String, UnixMs>,
+    source: Option<String>,
+}
+
+pub struct Round {
+    id: String,
+    next: String,
+    unsaved: Option<Unsaved>,
+    priced_at: Option<UnixMs>,
+    points: Vec<Point>,
 }
 
 impl Unsaved {
@@ -61,32 +96,19 @@ impl Unsaved {
             updated_at,
             prices: market.prices.clone(),
             asked: market.asked.clone(),
+            source: market.source.clone(),
         })
     }
 
     fn save(self, connection: &rusqlite::Connection) -> rusqlite::Result<()> {
-        let rows = self.prices.iter().map(|(name, price)| {
-            let age = self.updated_at - price.fetched_at;
-            let Price {
-                ask_cents,
-                ask_count,
-                bid_cents,
-                bid_count,
-                ..
-            } = *price;
-            (
-                name.to_string(),
-                ask_cents,
-                ask_count,
-                bid_cents,
-                bid_count,
-                age,
-            )
-        });
+        let rows = self.prices.iter();
         let stored = StoredPrices {
             updated_at: self.updated_at,
-            rows: rows.collect(),
+            rows: rows
+                .map(|(name, price)| to_row(name, price, self.updated_at))
+                .collect(),
             asked: self.asked,
+            source: self.source,
         };
         db::put(
             connection,
@@ -112,22 +134,9 @@ pub fn load_market(
     market.started_at = updated_at;
     market.saved_at = updated_at;
     market.asked = stored.asked;
-    let prices =
-        stored
-            .rows
-            .into_iter()
-            .map(|(name, ask_cents, ask_count, bid_cents, bid_count, age)| {
-                (
-                    name.into(),
-                    Price {
-                        ask_cents,
-                        ask_count,
-                        bid_cents,
-                        bid_count,
-                        fetched_at: updated_at - age,
-                    },
-                )
-            });
+    market.source = stored.source;
+    let rows = stored.rows.into_iter();
+    let prices = rows.map(|row| from_row(row, updated_at));
     fill_market(state, index, updated_at, prices);
     Ok(())
 }
@@ -150,6 +159,35 @@ pub fn fill_market(
     let market = &mut state.markets[index];
     market.prices = Arc::new(prices);
     market.updated_at = Some(updated_at);
+}
+
+impl State {
+    pub fn finish_round(&mut self, index: usize, priced_at: Option<UnixMs>, now: UnixMs) -> Round {
+        let prices = &self.markets[index].prices;
+        let points = self
+            .tracked()
+            .into_iter()
+            .filter_map(|name| Some((name, prices.get(name)?)))
+            .filter(|(_, price)| Some(price.fetched_at) == priced_at)
+            .map(|(name, price)| Point {
+                name: name.to_owned(),
+                ask_cents: price.ask_cents,
+                bid_cents: price.bid_cents,
+            })
+            .collect();
+        let market = &mut self.markets[index];
+        let save = priced_at.is_some()
+            && (market.asks_per_item() || now - market.saved_at >= PRICES_SAVE_INTERVAL);
+        let round = Round {
+            id: market.info.id.clone(),
+            next: db::json(&(market.schedule, &market.failure)),
+            unsaved: if save { Unsaved::take(market) } else { None },
+            priced_at,
+            points,
+        };
+        self.prices_changed();
+        round
+    }
 }
 
 async fn guarded<T>(
@@ -270,28 +308,18 @@ impl Engine {
         };
         let now = self.now();
         let complete = failure.is_none();
-        let (id, next, unsaved, priced_at, points) = {
+        let round = {
             let mut state = self.state();
             let priced_at = fetched
                 .as_ref()
                 .map(|fetched| state.store_prices(&job, fetched, now));
-            let prices = &state.markets[job.index].prices;
-            let points: Vec<_> = state
-                .tracked()
-                .into_iter()
-                .filter_map(|name| Some((name, prices.get(name)?)))
-                .filter(|(_, price)| Some(price.fetched_at) == priced_at)
-                .map(|(name, price)| Point {
-                    name: name.to_owned(),
-                    ask_cents: price.ask_cents,
-                    bid_cents: price.bid_cents,
-                })
-                .collect();
             let market = &mut state.markets[job.index];
             market.fetching = false;
             market.finished_at = now;
             if fetched.is_some() {
                 market.fetched_at = now;
+            } else if market.trigger == Trigger::UserOnly {
+                job.wanted.iter().for_each(|name| market.leave_open(name));
             }
             let interval = market.pause();
             let is_cut = fetched
@@ -307,33 +335,30 @@ impl Engine {
                 None => Schedule::success(now, interval),
             };
             market.failure = failure;
-            let save = fetched.is_some()
-                && (market.asks_per_item() || now - market.saved_at >= PRICES_SAVE_INTERVAL);
-            let unsaved = if save { Unsaved::take(market) } else { None };
-            let next = db::json(&(market.schedule, &market.failure));
-            let id = market.info.id.clone();
-            state.prices_changed();
-            (id, next, unsaved, priced_at, points)
+            state.finish_round(job.index, priced_at, now)
         };
+        self.save_round(round).await;
+        if complete {
+            self.load_sales(job.index, rates).await;
+        }
+    }
+
+    pub(crate) async fn save_round(&self, round: Round) {
         self.archive_wanted.notify_one();
-        let is_sales_market = id == SALES_MARKET;
         let _ = self
             .db
             .call(move |connection| {
                 let transaction = connection.transaction()?;
-                db::put(&transaction, &format!("next:{id}"), &next)?;
-                if let Some(unsaved) = unsaved {
+                db::put(&transaction, &format!("next:{}", round.id), &round.next)?;
+                if let Some(unsaved) = round.unsaved {
                     unsaved.save(&transaction)?;
                 }
-                if let Some(at) = priced_at {
-                    db::insert_points(&transaction, &id, at, &points)?;
+                if let Some(at) = round.priced_at {
+                    db::insert_points(&transaction, &round.id, at, &round.points)?;
                 }
                 transaction.commit()
             })
             .await;
-        if complete && is_sales_market {
-            self.load_sales(job.index, rates).await;
-        }
     }
 
     async fn request(
@@ -366,10 +391,15 @@ impl Engine {
         };
         let failed = |error: &MarketError| Failure::of_market(error, job.access, key.as_deref());
         match guarded(job.market.fetch(&context)).await? {
-            Ok(fetched) if fetched.quotes.is_empty() && job.wanted.is_empty() => {
-                Err(failed(&MarketError::Empty))
-            }
             Ok(mut fetched) => {
+                let quotes = fetched.quotes.iter();
+                let priced = quotes.filter_map(|quote| Price::new(quote, 0)).count();
+                if priced == 0 && job.wanted.is_empty() {
+                    return Err(failed(&MarketError::Empty));
+                }
+                if self.state().markets[job.index].is_partial(priced, self.now()) {
+                    return Err(Failure::new(PARTIAL));
+                }
                 let failure = fetched.failure.take().map(|error| failed(&error));
                 Ok((fetched, failure))
             }
@@ -382,8 +412,15 @@ impl Engine {
         crate::blocking(move || secrets.get(&key_id)).await?
     }
 
-    async fn load_sales(&self, market: usize, rates: &Rates) {
-        if !self.state().sales_schedule.ready(self.now()) {
+    pub(crate) fn wants_sales(&self, market: usize) -> bool {
+        let state = self.state();
+        state.markets[market].info.id == SALES_MARKET
+            && !state.follows
+            && state.sales_schedule.ready(self.now())
+    }
+
+    pub(crate) async fn load_sales(&self, market: usize, rates: &Rates) {
+        if !self.wants_sales(market) {
             return;
         }
         let result = {
@@ -519,12 +556,20 @@ impl Engine {
     }
 }
 
+pub fn load_account(connection: &rusqlite::Connection, state: &mut State) -> rusqlite::Result<()> {
+    state.settings = db::get(connection, "settings")?.unwrap_or_default();
+    state.account = db::get(connection, "account")?;
+    state.choices = db::get(connection, "enabled")?.unwrap_or_default();
+    state.fees = db::get(connection, "fees")?.unwrap_or_default();
+    state.inventory = db::get(connection, "inventory")?;
+    state.entries = db::entries(connection)?;
+    state.unseen_alerts = db::unseen(connection)?;
+    Ok(())
+}
+
 pub fn load_all(db: &Db, state: &mut State) -> Result<(), EngineError> {
     db.now(|connection| {
-        state.settings = db::get(connection, "settings")?.unwrap_or_default();
-        state.account = db::get(connection, "account")?;
-        state.choices = db::get(connection, "enabled")?.unwrap_or_default();
-        state.fees = db::get(connection, "fees")?.unwrap_or_default();
+        load_account(connection, state)?;
         state.rates = db::get(connection, "rates")?;
         if let Some(rates) = &state.rates {
             state.rates_schedule = Schedule::success(rates.fetched_at, RATES_INTERVAL);
@@ -532,11 +577,8 @@ pub fn load_all(db: &Db, state: &mut State) -> Result<(), EngineError> {
         state.sales = db::get(connection, "sales")?.unwrap_or_default();
         state.sales_schedule = db::get(connection, "next:sales")?.unwrap_or_default();
         state.thinned_at = db::get(connection, "thinned")?.unwrap_or_default();
-        state.inventory = db::get(connection, "inventory")?;
         state.inventory_schedule = db::get(connection, "next:inventory")?.unwrap_or_default();
         state.catalog_schedule = db::get(connection, "next:catalog")?.unwrap_or_default();
-        state.entries = db::entries(connection)?;
-        state.unseen_alerts = db::unseen(connection)?;
         for index in 0..state.markets.len() {
             load_market(connection, state, index)?;
         }

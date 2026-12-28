@@ -1,7 +1,7 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Check } from 'lucide-react'
 import { motion } from 'motion/react'
-import { type ReactNode, type RefObject, useCallback, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useCallback, useState } from 'react'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import { Badge, ItemImage, ItemName, MarketName } from '@/components/ui/Display'
 import { cx } from '@/lib/cx'
@@ -42,7 +42,6 @@ const COVER =
   'after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent'
 
 export function InventoryItems({ page, items, layout, selection, listedNames, warnings, onAmount, openItem }: InventoryItemsProps) {
-  const scroller = useRef<HTMLDivElement>(null)
   const marketIds = useMarketIds()
   const compact = useMedia('(max-width: 959.98px)')
   const [{ width, top }, setBox] = useState({ width: 0, top: 0 })
@@ -51,16 +50,16 @@ export function InventoryItems({ page, items, layout, selection, listedNames, wa
     update()
     const observer = new ResizeObserver(update)
     observer.observe(node)
+    if (node.offsetParent) observer.observe(node.offsetParent)
     return () => observer.disconnect()
   }, [])
   const isTable = layout === 'table'
   const columns = isTable ? 1 : Math.max(1, Math.floor(width / (compact ? CARD_MIN_WIDTH_COMPACT : CARD_MIN_WIDTH)))
-  const scrollMargin = compact ? top : 0
   const virtualizer = useVirtualizer({
     count: width ? Math.ceil(items.length / columns) : 0,
-    getScrollElement: () => (compact ? page.current : scroller.current),
+    getScrollElement: () => page.current,
     estimateSize: () => (isTable && compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT[layout]),
-    scrollMargin,
+    scrollMargin: top,
     overscan: isTable ? 8 : 2,
     paddingEnd: compact ? 128 : 72,
   })
@@ -68,11 +67,10 @@ export function InventoryItems({ page, items, layout, selection, listedNames, wa
 
   return (
     <div
-      ref={scroller}
       role={isTable ? 'table' : undefined}
       aria-label={isTable ? 'Inventar' : undefined}
       aria-rowcount={isTable ? items.length + 1 : undefined}
-      className="min-h-0 flex-1 px-3.5 max-md:px-2.5 desk:overflow-y-auto"
+      className="px-3.5 max-md:px-2.5"
     >
       {isTable && !compact && <TableHead />}
       <div
@@ -97,7 +95,7 @@ export function InventoryItems({ page, items, layout, selection, listedNames, wa
                   width: `${100 / columns}%`,
                   left: `${(column * 100) / columns}%`,
                   height: row.size,
-                  transform: `translateY(${row.start - scrollMargin}px)`,
+                  transform: `translateY(${row.start - top}px)`,
                 }}
               >
                 <Item
@@ -129,7 +127,7 @@ function GridCard({ owned, amount, listed, warning, marketId, onAmount, openItem
         amount ? 'border-accent' : 'border-line hover:border-neutral-600',
       )}
     >
-      <ItemImage src={item.imageUrl} size="large" className="h-30 w-full rounded-none! [&_img]:p-2" />
+      <ItemImage src={item.imageUrl} glow={item.rarityColor} size="large" className="h-30 w-full rounded-none! [&_img]:p-2" />
       <div className="absolute top-2 right-2 flex flex-col items-end gap-1">
         {hold && <OnImage><Badge tone="warn">{hold}</Badge></OnImage>}
         {listed && <OnImage><ListedBadge /></OnImage>}
@@ -174,7 +172,7 @@ function GridCard({ owned, amount, listed, warning, marketId, onAmount, openItem
 
 function TableHead() {
   return (
-    <div className="bg-canvas sticky top-0 z-20 px-1.5">
+    <div className="bg-canvas sticky top-14 z-10 px-1.5">
       <div role="row" aria-rowindex={1} className={cx('label-mono border-line grid h-8 items-center gap-3 border-b', TABLE_COLUMNS)}>
         <span role="columnheader" className="sr-only">
           Auswahl
@@ -205,7 +203,7 @@ function TableRow({ owned, amount, listed, warning, marketId, onAmount, openItem
         <SelectBox owned={owned} amount={amount} onAmount={onAmount} />
       </span>
       <span role="cell" className="flex min-w-0 items-center gap-3">
-        <ItemImage src={item.imageUrl} className="h-10 w-13" />
+        <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-10 w-13" />
         <button
           type="button"
           aria-label={`${item.name} vergleichen`}
@@ -256,7 +254,7 @@ function CompactRow({ owned, amount, listed, warning, marketId, onAmount, openIt
         <SelectBox owned={owned} amount={amount} onAmount={onAmount} />
       </span>
       <span role="cell" className="contents">
-        <ItemImage src={item.imageUrl} className="row-span-2 h-11 w-14 self-start" />
+        <ItemImage src={item.imageUrl} glow={item.rarityColor} className="row-span-2 h-11 w-14 self-start" />
         <button
           type="button"
           aria-label={`${item.name} vergleichen`}

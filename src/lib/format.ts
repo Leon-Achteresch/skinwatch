@@ -10,6 +10,12 @@ export const formatRoundMoney = (cents: number) => (cents >= 10_000 ? roundEuro 
 export const formatSignedMoney = (cents: number) => signedEuro.format(cents / 100)
 export const formatBps = (bps: number) => `${percent.format(bps / 100)} %`
 export const formatCount = (value: number) => count.format(value)
+const trend = new Intl.NumberFormat('de-DE', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' })
+export const formatTrend = (bps: number) => trend.format(bps / 10_000)
+const share = new Intl.NumberFormat('de-DE', { style: 'percent', maximumFractionDigits: 1 })
+export const formatShare = (value: number) => share.format(value)
+const dollar = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD' })
+export const formatDollar = (cents: number) => dollar.format(cents / 100)
 
 export function parseMoney(input: string): number | null {
   const cleaned = input.replace(/[\s€]/g, '')

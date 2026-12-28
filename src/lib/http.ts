@@ -1,6 +1,6 @@
 import type { AppState } from '@/bindings/AppState'
 import type { AppError, Backend, Events, Login } from './api'
-import { type ConnectionStatus, getPlatform } from './platform'
+import type { ConnectionStatus } from './platform'
 import { parseUrl } from './url'
 
 const RETRY_MS = 3_000
@@ -20,33 +20,18 @@ async function request(path: string, body?: unknown): Promise<unknown> {
     })
     data = await response.json()
   } catch {
-    throw {
-      code: 'offline',
-      message: getPlatform().home
-        ? 'Dein Computer ist nicht erreichbar. Ist er an und im selben WLAN?'
-        : 'Der Server ist nicht erreichbar. Prüf dein Internet.',
-    } satisfies AppError
+    throw { code: 'offline', message: 'Der Server ist nicht erreichbar. Prüf dein Internet.' } satisfies AppError
   }
   if (!response.ok) throw data
   return data
 }
 
-export async function pairDevice(code: string, deviceName: string): Promise<void> {
-  await request('/pair', { code, deviceName })
-}
-
-const connected = (): ConnectionStatus => ({ device: 'browser', mode: 'remote', server: getPlatform().server, online: true })
+const session = (mode: ConnectionStatus['mode']): ConnectionStatus => ({ device: 'browser', mode, online: true })
 
 async function logIn({ email, password, deviceName }: Login) {
   await request('/api/login', { email, password, deviceName })
-  return connected()
+  return session('remote')
 }
-
-const hasLogin = () =>
-  request('/api/session').then(
-    () => false,
-    (error: { login?: boolean }) => isSecureContext && error.login === true,
-  )
 
 function openTab(url: string) {
   if (parseUrl(url)?.protocol !== 'https:') {
@@ -74,7 +59,7 @@ export function createHttpBackend(): Backend {
       if ((error as AppError).code === 'unpaired') {
         disconnect()
         source = null
-        emit('unpaired', null)
+        emit('session', session('none'))
       }
       throw error
     }
@@ -117,12 +102,11 @@ export function createHttpBackend(): Backend {
         return openTab(`https://steamcommunity.com/inventory/${steamId}/730/2?l=english&count=2000`) as never
       }
       if (name === 'connection_login') return logIn(args[0] as Login) as never
-      if (name === 'connection_has_login') return hasLogin() as never
       if (name === 'connection_close') {
         await send('/api/logout', {})
         disconnect()
         source = null
-        return connected() as never
+        return session('none') as never
       }
       const result = await send(`/api/${name}`, args[0] ?? {})
       if (name === 'get_state') steamId = (result as AppState).account?.steamId
@@ -133,7 +117,7 @@ export function createHttpBackend(): Backend {
       const set = known ?? new Set()
       set.add(handler as never)
       handlers.set(name, set)
-      if (name !== 'unpaired' && !source) connect()
+      if (name !== 'session' && !source) connect()
       else if (!known) listen(name)
       return () => void set.delete(handler as never)
     },

@@ -3,7 +3,7 @@ use skinwatch_client::ClientError;
 use tauri::AppHandle;
 use tauri_plugin_autostart::ManagerExt;
 
-use crate::service::Service;
+use crate::session::Shell;
 
 pub fn fill_in(app: &AppHandle, settings: Option<&mut Value>) {
     if let Some(settings) = settings.and_then(Value::as_object_mut) {
@@ -14,7 +14,7 @@ pub fn fill_in(app: &AppHandle, settings: Option<&mut Value>) {
 
 pub async fn update_settings(
     app: &AppHandle,
-    service: &Service,
+    shell: &Shell,
     mut args: Value,
 ) -> Result<Value, ClientError> {
     let wanted = args
@@ -26,7 +26,7 @@ pub async fn update_settings(
         Some(false) if autostart.is_enabled().unwrap_or(true) => autostart.disable(),
         _ => Ok(()),
     };
-    let mut saved = service.call("update_settings", args).await?;
+    let mut saved = shell.call("update_settings", args).await?;
     if changed.is_err() {
         return Err(ClientError::new(
             "autostart",

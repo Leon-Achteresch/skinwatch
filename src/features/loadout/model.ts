@@ -1,11 +1,13 @@
 import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import type { Loadout } from '@/bindings/Loadout'
+import type { LoadoutDraft } from '@/bindings/LoadoutDraft'
 import type { LoadoutOption } from '@/bindings/LoadoutOption'
 import type { LoadoutSkin } from '@/bindings/LoadoutSkin'
 import type { LoadoutSlot } from '@/bindings/LoadoutSlot'
 import type { PriceRange } from '@/bindings/PriceRange'
 import type { SkinVariant } from '@/bindings/SkinVariant'
+import type { Team } from '@/bindings/Team'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { rarityName } from '@/features/compare/rarity'
 import { WEARS } from '@/lib/skins'
@@ -18,6 +20,8 @@ export interface Choice {
   buy: PriceRange | null
   owned: boolean
 }
+
+export const draftOf = ({ id, name, budgetCents, slots }: Loadout): LoadoutDraft => ({ id, name, budgetCents, slots })
 
 export function choicesOf({ slots, skins }: Pick<Loadout, 'slots' | 'skins'>, owned: Names): Choice[] {
   return [...new Set(slots.flatMap(({ skin }) => skin ?? []))].map((name) => {
@@ -41,7 +45,47 @@ export function summarize(choices: Choice[]) {
     ownedCents: costOf(owned),
     missingCents: costOf(missing),
     unpriced: missing.filter(({ buy }) => !buy).length,
+    unpricedInAll: choices.filter(({ buy }) => !buy).length,
   }
+}
+
+export const countFilled = (slots: LoadoutSlot[]) => slots.filter(({ skin }) => skin !== null).length
+
+export const priciest = (choices: Choice[]): Choice | undefined =>
+  [...choices].sort((a, b) => (b.buy?.lowCents ?? 0) - (a.buy?.lowCents ?? 0))[0]
+
+export function showpiece(slots: LoadoutSlot[], team: Team, choices: Choice[]): number {
+  const own = slots.map((slot, index) => ({ ...slot, index })).filter((slot) => slot.team === team)
+  const best = priciest(choices.filter(({ item }) => own.some(({ skin }) => skin === item.name)))
+  return own.find(({ skin, group }) => (best ? skin === best.item.name : group === 'rifle'))!.index
+}
+
+const NICE = [1, 1.5, 2, 3, 4, 5, 6, 8, 10]
+const NICE_STEPS = [5, 2, 1]
+const LOWEST_SCALE = 10_000
+const LOWEST_PRICE_STEP = 200
+
+function niceAbove(cents: number): number {
+  const power = 10 ** Math.floor(Math.log10(cents))
+  return NICE.map((factor) => factor * power).find((step) => step >= cents)!
+}
+
+export function budgetScale(missingCents: number, budgetCents: number | null) {
+  const topCents = niceAbove(Math.max(missingCents * 1.5, budgetCents ?? 0, LOWEST_SCALE))
+  const power = 10 ** Math.floor(Math.log10(topCents / 40))
+  const stepCents = NICE_STEPS.map((factor) => factor * power).find((cents) => cents <= topCents / 40)!
+  return { topCents, stepCents }
+}
+
+export function priceSteps(options: LoadoutOption[]): number[] {
+  const prices = options.flatMap(({ lowCents }) => lowCents ?? []).sort((a, b) => a - b)
+  const steps = [0.25, 0.5, 0.75].map((share) => niceAbove(Math.max(prices[Math.floor(prices.length * share)] ?? 0, LOWEST_PRICE_STEP)))
+  return [...new Set(steps)].filter((step) => step < prices.at(-1)!)
+}
+
+export function budgetLeft(budgetCents: number, slots: LoadoutSlot[], choices: Choice[], added: Choice): number {
+  const kept = choices.filter(({ item }) => item.name !== added.item.name && slots.some(({ skin }) => skin === item.name))
+  return budgetCents - summarize([...kept, added]).missingCents
 }
 
 export function counterpart(slots: LoadoutSlot[], index: number, weapon: string | null): number {

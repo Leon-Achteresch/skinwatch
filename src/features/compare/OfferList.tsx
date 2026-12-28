@@ -35,7 +35,7 @@ const TEXTS: Record<OfferMode, { best: string; scale: string; price: string; sup
 const offerKey = (offer: Offer) => `${offer.marketId}:${offer.instant}`
 
 function OfferDetails({ offer, mode }: { offer: Offer; mode: OfferMode }) {
-  const { askCents, priceCents, feeCents, count, fetchedAt } = offer
+  const { askCents, priceCents, feeCents, count, fetchedAt, warnings } = offer
   const { price, supply } = TEXTS[mode]
   const realistic = mode === 'sell' && askCents !== null && askCents - priceCents > Math.max(1, askCents / 100)
   return (
@@ -46,8 +46,8 @@ function OfferDetails({ offer, mode }: { offer: Offer; mode: OfferMode }) {
         </span>
       )}
       {!realistic && `${price} ${formatMoney(priceCents)}, `}
-      Gebühr {formatMoney(feeCents)} · {count === null ? 'Anzahl unbekannt' : `${formatCount(count)} ${supply[count === 1 ? 0 : 1]}`} ·{' '}
-      {formatAgo(fetchedAt)}
+      Gebühr {formatMoney(feeCents)} · {count === null ? 'Anzahl unbekannt' : `${formatCount(count)} ${supply[count === 1 ? 0 : 1]}`}
+      {!warnings.includes('dayOldBid') && ` · ${formatAgo(fetchedAt)}`}
     </>
   )
 }

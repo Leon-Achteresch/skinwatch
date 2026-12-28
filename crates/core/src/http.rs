@@ -41,6 +41,7 @@ impl From<reqwest::Error> for HttpError {
 pub struct Response {
     pub body: Vec<u8>,
     pub last_modified: Option<chrono::DateTime<chrono::Utc>>,
+    pub etag: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -134,6 +135,10 @@ impl Http {
             .get(header::LAST_MODIFIED)
             .and_then(|value| chrono::DateTime::parse_from_rfc2822(value.to_str().ok()?).ok())
             .map(|value| value.to_utc());
+        let etag = response
+            .headers()
+            .get(header::ETAG)
+            .and_then(|value| Some(value.to_str().ok()?.to_owned()));
         let mut body = Vec::new();
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
@@ -146,6 +151,7 @@ impl Http {
         Ok(Response {
             body,
             last_modified,
+            etag,
         })
     }
 }

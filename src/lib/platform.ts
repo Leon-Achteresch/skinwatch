@@ -10,30 +10,20 @@ export const shortcut = (key: string) => (modKey === '⌘' ? `⌘${key}` : `Strg
 
 export interface ConnectionStatus {
   device: 'mac' | 'windows' | 'linux' | 'ios' | 'android' | 'browser'
-  mode: 'local' | 'remote' | 'none'
-  server: string | null
+  mode: 'remote' | 'none'
   online: boolean
 }
 
-const describe = (status: ConnectionStatus) => {
-  const native = status.device !== 'browser'
-  return {
-    ...status,
-    offlineSince: null as number | null,
-    unpaired: false,
-    native,
-    desktop: native && status.device !== 'ios' && status.device !== 'android',
-    local: status.mode === 'local',
-    home: !native && status.server === null,
-    serverName: status.server ?? 'deinem Computer',
-  }
-}
+const describe = ({ device, mode, online }: ConnectionStatus) => ({
+  device,
+  mode,
+  online,
+  offlineSince: null as number | null,
+  native: device !== 'browser',
+  desktop: device === 'mac' || device === 'windows' || device === 'linux',
+})
 
-let current = describe(
-  host === 'http'
-    ? { device: 'browser', mode: 'remote', server: isSecureContext ? location.hostname : null, online: true }
-    : { device: 'mac', mode: 'local', server: null, online: true },
-)
+let current = describe({ device: host === 'http' ? 'browser' : 'mac', mode: 'remote', online: true })
 const listeners = new Set<() => void>()
 
 function update(next: typeof current) {
@@ -68,10 +58,6 @@ export function setConnection(status: ConnectionStatus) {
   stopWaiting()
   update(describe({ ...status, online: true }))
   setOnline(status.online)
-}
-
-export function setUnpaired(unpaired: boolean) {
-  if (unpaired !== current.unpaired) update({ ...current, unpaired })
 }
 
 export const usePlatform = () =>

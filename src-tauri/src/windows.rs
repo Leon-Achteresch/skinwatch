@@ -3,7 +3,8 @@ use std::time::Duration;
 use tauri::webview::WebviewWindowBuilder;
 use tauri::{App, AppHandle, Manager, Window, WindowEvent};
 
-use crate::{Shell, popover};
+use crate::popover;
+use crate::session::Shell;
 
 pub const MAIN: &str = "main";
 pub const POPOVER: &str = "popover";
@@ -49,7 +50,7 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
         }
         WindowEvent::Focused(true) => {
             if let Some(shell) = window.try_state::<Shell>() {
-                shell.service.wake();
+                shell.wake();
             }
         }
         WindowEvent::Focused(false) if window.label() == POPOVER => {

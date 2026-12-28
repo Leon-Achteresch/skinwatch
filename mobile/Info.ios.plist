@@ -8,8 +8,6 @@
 	<array>
 		<string>de</string>
 	</array>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Skinwatch braucht den Zugriff, wenn dein Skinwatch-Server zu Hause im selben Netzwerk läuft.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

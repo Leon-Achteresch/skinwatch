@@ -1,15 +1,18 @@
-import { Bell, Check, ChevronDown, Lock, Trash2, TriangleAlert } from 'lucide-react'
+import { Bell, Check, ChevronDown, Lightbulb, Lock, ReceiptText, Trash2, TrendingDown, TrendingUp, TriangleAlert } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ReactNode, useId, useState } from 'react'
 import type { Offer } from '@/bindings/Offer'
 import type { Plan } from '@/bindings/Plan'
 import type { PlanOptions } from '@/bindings/PlanOptions'
+import type { SkinInsight } from '@/bindings/SkinInsight'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { Button } from '@/components/ui/Button'
 import { MoneyInput, Toggle } from '@/components/ui/Controls'
 import { Badge, ItemImage, ItemName, PriceRange, Skeleton } from '@/components/ui/Display'
 import { AnimatedMoney, ListRow, Reveal } from '@/components/ui/Motion'
 import { lockText } from '@/features/inventory/model'
+import { describeSignal } from '@/features/skin/signal'
+import { useWorthMore } from '@/features/skin/specimen'
 import { cx } from '@/lib/cx'
 import { formatMoney } from '@/lib/format'
 import { WARNING_TEXT, warningTone } from '@/lib/labels'
@@ -17,6 +20,7 @@ import { useStoredInventory } from '@/lib/queries'
 import { REASON_TEXT, useEntryStatus, warningsOf } from './model'
 import { OfferMarkets } from './OfferMarkets'
 import { QuantityInput } from './QuantityInput'
+import { bestTip } from './tips'
 import type { EntryChange } from './useWatchEntries'
 
 const TARGET = {
@@ -34,6 +38,7 @@ export interface PlanContext {
   plan: Plan | undefined
   planPending: boolean
   options: PlanOptions
+  insights: SkinInsight[]
 }
 
 function EntryPrice({ offers, cents, loading, muted }: {
@@ -65,7 +70,7 @@ const Setting = ({ label, hint, children }: { label: string; hint?: string; chil
   </div>
 )
 
-export function EntryRow({ entry, plan, planPending, options, onUpdate, onRemove, openItem }: EntryActions & PlanContext & {
+export function EntryRow({ entry, plan, planPending, options, insights, onUpdate, onRemove, openItem }: EntryActions & PlanContext & {
   entry: WatchEntry
 }) {
   const [open, setOpen] = useState(false)
@@ -76,6 +81,11 @@ export function EntryRow({ entry, plan, planPending, options, onUpdate, onRemove
   const { loading, muted, reason, placed, offers, range, cents, creditCents, units, reached, gapCents } = useEntryStatus(entry, plan, options)
   const inventory = useStoredInventory()
   const lock = entry.side === 'sell' ? lockText(inventory.data?.items, name) : null
+  const copy = entry.side === 'sell' ? inventory.data?.items.find(({ item, floatValue }) => item.name === name && floatValue !== null) : undefined
+  const insight = insights.find(({ item }) => item.name === name)
+  const isSpecial = useWorthMore(copy)
+  const signal = insight && describeSignal(insight.signal, entry.side, isSpecial)
+  const tip = bestTip(insight, entry.side)
   const each = cents / units
   const alerting = entry.alertEnabled && entry.targetCents !== null
   const warnings = warningsOf(offers)
@@ -85,7 +95,7 @@ export function EntryRow({ entry, plan, planPending, options, onUpdate, onRemove
     <ListRow>
       <div className="hover:bg-raised/40 relative grid grid-cols-[64px_minmax(0,1fr)] gap-x-3 px-3 py-3">
         <motion.span initial={false} animate={{ opacity: entry.inPlan ? 1 : 0.5 }}>
-          <ItemImage src={entry.item.imageUrl} className="h-12 w-16" />
+          <ItemImage src={entry.item.imageUrl} glow={entry.item.rarityColor} className="h-12 w-16" />
         </motion.span>
         <div className="min-w-0">
           <div className={cx('flex min-w-0 items-center gap-3', !entry.inPlan && 'text-dim')}>
@@ -149,6 +159,17 @@ export function EntryRow({ entry, plan, planPending, options, onUpdate, onRemove
                 {lock}
               </Badge>
             )}
+            {signal && (signal.mood === 'good' || signal.mood === 'bad') && (
+              <Badge tone={signal.mood === 'good' ? 'accent' : 'warn'} title={signal.text}>
+                {insight!.signal.trendBps! < 0 ? <TrendingDown className="size-3" aria-hidden /> : <TrendingUp className="size-3" aria-hidden />}
+                {signal.title}
+              </Badge>
+            )}
+            {isSpecial && (
+              <Badge tone="warn">
+                <ReceiptText className="size-3" aria-hidden /> Dein Exemplar ist wohl mehr wert
+              </Badge>
+            )}
             {creditCents > 0 && <Badge tone="warn">{formatMoney(creditCents)} bleiben als Guthaben</Badge>}
             {units > 1 && offers.length === 1 && (
               <span className="money text-soft text-[11px]">
@@ -164,6 +185,11 @@ export function EntryRow({ entry, plan, planPending, options, onUpdate, onRemove
               ))}
           </div>
         </div>
+        {tip && (
+          <p className="text-soft money col-start-2 mt-2 flex items-start gap-1.5 text-xs leading-4">
+            <Lightbulb className="text-accent size-3.5 shrink-0" aria-hidden /> {tip}
+          </p>
+        )}
         <div id={settingsId} className="relative z-10 col-span-2">
           <Reveal show={open}>
             <div className="border-line mt-3 border-t pt-2">

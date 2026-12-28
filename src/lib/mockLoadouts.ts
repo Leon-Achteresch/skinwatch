@@ -2,7 +2,7 @@ import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { Loadout } from '@/bindings/Loadout'
 import type { SkinVariant } from '@/bindings/SkinVariant'
 import { place } from '@/features/loadout/model'
-import { emptySlots, fitsSlot } from '@/features/loadout/slots'
+import { emptySlots, fitsSlot, weaponsFor } from '@/features/loadout/slots'
 import type { Commands } from './api'
 import { WEARS } from './skins'
 
@@ -216,6 +216,8 @@ const START: [string, string][] = [
   ['MAC-10', 'MAC-10 | Neon Rider (Factory New)'],
 ]
 
+const WEAPON_CATEGORIES = ['Gewehr', 'Pistole', 'Maschinenpistole', 'Schwere Waffe', 'Ausrüstung']
+
 type LoadoutCommands = 'list_loadouts' | 'save_loadout' | 'remove_loadout' | 'loadout_options'
 type Handlers = { [K in LoadoutCommands]: (args: Commands[K]['args']) => Commands[K]['result'] }
 
@@ -248,7 +250,10 @@ export function mockLoadouts(known: CatalogItem[], variantsOf: (name: string) =>
       return null
     },
     loadout_options: ({ group, weapon }) => {
-      const fitting = known.filter((item) => (['t', 'ct'] as const).some((team) => fitsSlot({ team, group, weapon }, item)))
+      const everyWeapon = weapon === null && weaponsFor(group, 't').length > 0
+      const fitting = known.filter((item) =>
+        everyWeapon ? WEAPON_CATEGORIES.includes(item.category ?? '') : (['t', 'ct'] as const).some((team) => fitsSlot({ team, group, weapon }, item)),
+      )
       const families = new Map(fitting.map((item) => variantsOf(item.name)).map((variants) => [variants[0]!.item.name, variants]))
       return [...families.values()].map((all) => {
         const variants = all.filter(({ edition }) => edition === all[0]!.edition)

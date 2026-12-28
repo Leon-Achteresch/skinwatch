@@ -112,6 +112,10 @@ pub trait Market: Send + Sync {
         false
     }
 
+    fn day_old_bids(&self) -> bool {
+        false
+    }
+
     fn trigger(&self) -> Trigger {
         Trigger::Automatic
     }
@@ -248,29 +252,48 @@ pub(crate) async fn one_by_one(
     urls: impl Fn(&str) -> Vec<String>,
     read: impl Fn(&str, Result<Response, HttpError>) -> Result<Vec<MarketQuote>, MarketError>,
 ) -> Result<Fetched, MarketError> {
+    let requests = |name: &str| urls(name).into_iter().map(|url| (url, None)).collect();
+    ask_each(context, max_requests, pause, requests, read).await
+}
+
+pub(crate) type Request = (String, Option<serde_json::Value>);
+
+pub(crate) async fn ask_each(
+    context: &FetchContext<'_>,
+    max_requests: usize,
+    pause: Duration,
+    requests: impl Fn(&str) -> Vec<Request>,
+    read: impl Fn(&str, Result<Response, HttpError>) -> Result<Vec<MarketQuote>, MarketError>,
+) -> Result<Fetched, MarketError> {
     let wanted = context.wanted;
     let mut fetched = Fetched::default();
-    let mut answered = HashMap::<String, bool>::new();
+    let mut answered = HashMap::<Request, bool>::new();
     let mut last_error = MarketError::Empty;
     let mut finished = wanted.len();
     'names: for (index, name) in wanted.iter().enumerate() {
-        let urls = urls(name);
-        let new = urls.iter().filter(|url| !answered.contains_key(*url));
+        let requests = requests(name);
+        let new = requests
+            .iter()
+            .filter(|request| !answered.contains_key(*request));
         if !answered.is_empty() && answered.len() + new.count() > max_requests {
             finished = index;
             break;
         }
         let mut complete = true;
-        for url in urls {
-            if let Some(answered) = answered.get(&url) {
+        for request in requests {
+            if let Some(answered) = answered.get(&request) {
                 complete &= answered;
                 continue;
             }
             if !answered.is_empty() {
                 tokio::time::sleep(pause).await;
             }
-            let answer = read(name, context.http.get(&url, &[]).await);
-            answered.insert(url, answer.is_ok());
+            let answer = match &request {
+                (url, Some(body)) => context.http.post_json(url, &[], body).await,
+                (url, None) => context.http.get(url, &[]).await,
+            };
+            let answer = read(name, answer);
+            answered.insert(request, answer.is_ok());
             match answer {
                 Ok(quotes) => fetched.quotes.extend(quotes),
                 Err(error) if concerns_one_item(&error) => {

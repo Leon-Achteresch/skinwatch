@@ -58,9 +58,12 @@ pub fn run() {
 fn start(app: &App) -> tauri::Result<()> {
     session::restore(app.handle());
     for config in &app.config().app.windows {
+        let handle = app.handle().clone();
         let _window = WebviewWindowBuilder::from_config(app, config)?
             .initialization_script(PHONE_PAGE)
-            .on_navigation(|url| url.scheme() == "tauri" || cfg!(dev))
+            .on_navigation(move |url| {
+                url.scheme() == "tauri" || cfg!(dev) || handle.state::<Shell>().may_show(url)
+            })
             .build()?;
         #[cfg(target_os = "ios")]
         keyboard::keep_page_above(&_window)?;

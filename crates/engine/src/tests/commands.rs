@@ -33,6 +33,8 @@ fn owned(asset_id: &str, name: &str, quantity: u32, marketable: bool) -> OwnedIt
         tradable_after: None,
         float_value: None,
         paint_seed: Some(661),
+        stickers: Vec::new(),
+        charm: None,
         inspect_url: None,
     }
 }
@@ -498,47 +500,6 @@ async fn the_inventory_belongs_to_the_account_and_counts_marketable_items() {
     assert_eq!(app.engine.get_state().await.unwrap().account, None);
 }
 
-#[tokio::test]
-async fn a_login_can_be_cancelled_and_a_new_one_replaces_the_old() {
-    let dir = tempfile::tempdir().unwrap();
-    let app = open(dir.path(), &[]);
-    let opened = Arc::new(Mutex::new(Vec::new()));
-    let start = || {
-        let (engine, opened) = (app.engine.clone(), opened.clone());
-        tokio::spawn(async move {
-            let browser = move |url: &str| {
-                opened.lock().unwrap().push(url.to_owned());
-                Ok(())
-            };
-            engine.steam_login(browser).await
-        })
-    };
-    let wait_for = async |count| {
-        while opened.lock().unwrap().len() < count {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
-    let first = start();
-    wait_for(1).await;
-    let second = start();
-    assert_eq!(code(first.await.unwrap()), "login_cancelled");
-    wait_for(2).await;
-    app.engine.steam_cancel_login().await.unwrap();
-    assert_eq!(code(second.await.unwrap()), "login_cancelled");
-    assert!(
-        opened
-            .lock()
-            .unwrap()
-            .iter()
-            .all(|url| url.starts_with("https://steamcommunity.com/openid/login?"))
-    );
-    let refused = app
-        .engine
-        .steam_login(|_| Err(EngineError::new("offline", "Kein Browser")))
-        .await;
-    assert_eq!(code(refused), "offline");
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn everything_can_be_called_at_the_same_time() {
     let dir = tempfile::tempdir().unwrap();
@@ -703,6 +664,35 @@ async fn dispatch_knows_every_command_of_the_interface() {
         ),
         ("inventory_page_url", Value::Null, Some("not_found")),
         ("get_widget", Value::Null, None),
+        ("price_demand", Value::Null, None),
+        ("import_account", json!({ "data": {} }), None),
+        ("skin_insights", json!({ "names": [REDLINE] }), None),
+        ("list_bargains", Value::Null, None),
+        ("list_notices", Value::Null, None),
+        ("get_depot", Value::Null, None),
+        (
+            "set_purchase",
+            json!({ "assetId": "1", "purchase": null }),
+            Some("not_found"),
+        ),
+        (
+            "settle_purchase",
+            json!({ "id": 1, "soldCents": 100 }),
+            Some("not_found"),
+        ),
+        ("swap_options", Value::Null, None),
+        (
+            "check_contract",
+            json!({ "picks": [] }),
+            Some("invalid_input"),
+        ),
+        ("build_plan", json!({ "name": REDLINE }), None),
+        ("case_values", Value::Null, None),
+        (
+            "specimen",
+            json!({ "query": { "name": REDLINE, "floatValue": null, "paintSeed": null, "stickers": [], "askSales": false } }),
+            None,
+        ),
     ];
     let names: BTreeSet<_> = calls.iter().map(|(name, ..)| *name).collect();
     assert_eq!(names, COMMANDS.iter().copied().collect());
@@ -744,10 +734,12 @@ async fn dispatch_knows_every_command_of_the_interface() {
     );
 
     let interface = include_str!("../../../../src/lib/api.ts");
+    let answered_outside = ["get_account", "remove_device", "viewer_link"];
     let declared: BTreeSet<_> = interface
         .lines()
         .filter_map(|line| line.trim().split_once(": { args:").map(|(name, _)| name))
-        .filter(|name| !name.starts_with("phone_") && !name.starts_with("connection_"))
+        .filter(|name| !answered_outside.contains(name))
+        .filter(|name| !name.starts_with("connection_") && !name.starts_with("service_"))
         .collect();
     let asked_by_shells = [
         "steam_begin_login",
@@ -755,6 +747,8 @@ async fn dispatch_knows_every_command_of_the_interface() {
         "check_url",
         "inventory_page_url",
         "get_widget",
+        "price_demand",
+        "import_account",
     ];
     let asked_by_the_page = COMMANDS
         .iter()

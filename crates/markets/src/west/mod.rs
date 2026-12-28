@@ -1,7 +1,10 @@
 mod csboard;
 mod dmarket;
+mod pirateswap;
 mod skinbaron;
 mod skinscom;
+mod skinsell;
+mod skinvault;
 mod whitemarket;
 
 use std::sync::Arc;
@@ -20,6 +23,9 @@ pub fn all() -> Vec<SharedMarket> {
         Arc::new(csboard::CsBoard),
         Arc::new(skinscom::SkinsCom),
         Arc::new(skinbaron::SkinBaron),
+        Arc::new(pirateswap::PirateSwap),
+        Arc::new(skinsell::SkinSell),
+        Arc::new(skinvault::SkinVault),
     ]
 }
 
@@ -42,6 +48,17 @@ fn asks(name: &str, phase: Option<&str>, cents: Cents, count: Option<u32>) -> Ve
         quotes.push(MarketQuote::ask(with_phase(name, phase), cents, count));
     }
     quotes
+}
+
+fn trailing_phase(name: &str) -> (&str, Option<&str>) {
+    name.rsplit_once(" - ")
+        .filter(|(_, phase)| PHASES.contains(phase))
+        .map_or((name, None), |(name, phase)| (name, Some(phase)))
+}
+
+fn scripts<'a>(html: &'a str, tag: &'a str) -> impl Iterator<Item = &'a str> {
+    let blocks = html.split(tag).skip(1);
+    blocks.filter_map(|block| Some(block.split_once("</script>")?.0))
 }
 
 fn wanted_only(mut quotes: Vec<MarketQuote>, context: &FetchContext<'_>) -> Vec<MarketQuote> {

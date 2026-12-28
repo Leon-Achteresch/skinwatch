@@ -1,14 +1,21 @@
-import { Rotate3d } from 'lucide-react'
+import { ReceiptText, Rotate3d } from 'lucide-react'
+import { useId, useState } from 'react'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import type { Skin } from '@/bindings/Skin'
 import type { SkinSource } from '@/bindings/SkinSource'
 import type { SkinVariant } from '@/bindings/SkinVariant'
 import { Button } from '@/components/ui/Button'
 import { Badge, Card, ItemImage } from '@/components/ui/Display'
+import { Reveal } from '@/components/ui/Motion'
 import { formatFloat } from '@/features/inventory/model'
+import { Gain, PaidInput } from '@/features/inventory/PaidInput'
+import { type Piece, pieceOf } from '@/features/tryon/model'
 import { formatMoney } from '@/lib/format'
-import { possibleFloats, viewerUrl, wearNamed, WEARS } from '@/lib/skins'
+import { useSpecimen } from '@/lib/insights'
+import { possibleFloats, wearNamed, WEARS } from '@/lib/skins'
 import { patternOf } from './pattern'
+import { specimenQuery } from './specimen'
+import { SpecimenReceipt } from './SpecimenReceipt'
 import { WearScale } from './WearScale'
 
 const short = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
@@ -58,32 +65,91 @@ export function WearCard({ details, current, title, owned }: {
   )
 }
 
-export function OwnedCard({ owned, onOpen }: { owned: InventoryItem[]; onOpen: (url: string) => void }) {
+interface OwnedProps {
+  onView: ((piece: Piece) => void) | null
+  onOpen: (url: string) => void
+}
+
+export const OwnedCard = ({ owned, ...props }: OwnedProps & { owned: InventoryItem[] }) => (
+  <Card>
+    <h3 className="px-4 pt-4 pb-2 font-semibold">{owned.length === 1 ? 'Dein Exemplar' : 'Deine Exemplare'}</h3>
+    <ul className="divide-line divide-y">
+      {owned.map((copy) => (
+        <OwnedRow key={copy.assetId} copy={copy} {...props} />
+      ))}
+    </ul>
+  </Card>
+)
+
+const stickersText = (stickers: InventoryItem['stickers']) => {
+  const scraped = stickers.filter((sticker) => sticker.scraped).length
+  return `${stickers.length} Sticker${scraped ? `, ${scraped} verkratzt` : ''}`
+}
+
+function OwnedRow({ copy, onView, onOpen }: OwnedProps & { copy: InventoryItem }) {
+  const { item, quantity, floatValue, paintSeed, bestSellCents, stickers, marketable } = copy
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const isSpecial = floatValue !== null && marketable
+  const guess = useSpecimen(specimenQuery(copy, false), isSpecial).data
+  const facts = [
+    item.name.includes('StatTrak') && 'StatTrak™',
+    item.name.startsWith('Souvenir') && 'Souvenir',
+    wearNamed(item.name.match(/\(([^()]+)\)$/)?.[1] ?? null)?.name,
+    paintSeed !== null && `Muster ${paintSeed}`,
+  ]
   return (
-    <Card>
-      <h3 className="px-4 pt-4 pb-2 font-semibold">{owned.length === 1 ? 'Dein Exemplar' : 'Deine Exemplare'}</h3>
-      <ul className="divide-line divide-y">
-        {owned.map(({ assetId, item, quantity, floatValue, paintSeed, inspectUrl, bestSellCents }) => (
-          <li key={assetId} className="flex items-center gap-3 px-4 py-2.5">
-            <ItemImage src={item.imageUrl} className="h-11 w-14" />
-            <div className="min-w-0 flex-1">
-              <p className="money font-medium">{floatValue === null ? `${quantity} Stück` : `Float ${formatFloat(floatValue)}`}</p>
-              <p className="text-dim money text-[11px] leading-4">
-                {[item.name.includes('StatTrak') && 'StatTrak™', item.name.startsWith('Souvenir') && 'Souvenir', wearNamed(item.name.match(/\(([^()]+)\)$/)?.[1] ?? null)?.name, paintSeed !== null && `Muster ${paintSeed}`]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-            </div>
-            {bestSellCents !== null && <span className="money font-medium">{formatMoney(bestSellCents)}</span>}
-            {inspectUrl && (
-              <Button className="px-2.5!" aria-label="In 3D ansehen" title="Genau dein Muster in 3D auf Skinport" onClick={() => onOpen(viewerUrl(inspectUrl))}>
-                <Rotate3d className="size-4" aria-hidden /> 3D
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </Card>
+    <li className="px-4 py-2.5">
+      <div className="flex items-center gap-3">
+        <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-11 w-14" />
+        <div className="min-w-0 flex-1">
+          <p className="money font-medium">{floatValue === null ? `${quantity} Stück` : `Float ${formatFloat(floatValue)}`}</p>
+          <p className="text-dim money text-[11px] leading-4">{facts.filter(Boolean).join(' · ')}</p>
+          {stickers.length > 0 && (
+            <p className="text-dim truncate text-[11px] leading-4" title={stickers.map(({ name }) => name).join('\n')}>
+              {stickersText(stickers)}
+            </p>
+          )}
+        </div>
+        {bestSellCents !== null && (
+          <span className="money text-right font-medium">
+            {formatMoney(bestSellCents)}
+            {quantity > 1 && <span className="text-dim block text-[11px] leading-4 font-normal">je Stück</span>}
+          </span>
+        )}
+      </div>
+      {marketable && (
+        <div className="mt-2 flex items-center gap-2">
+          <span className="text-soft">Bezahlt</span>
+          <div className="w-28">
+            <PaidInput owned={copy} />
+          </div>
+          <span className="ml-auto">
+            <Gain owned={copy} />
+          </span>
+        </div>
+      )}
+      {floatValue !== null && (onView || isSpecial) && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {isSpecial && (
+            <Button className="px-3!" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
+              <ReceiptText className="size-3.5" aria-hidden /> {open ? 'Zuklappen' : 'Wert prüfen'}
+            </Button>
+          )}
+          {onView && (
+            <Button className="px-3!" aria-label="In 3D ansehen" title="Genau dein Muster in 3D" onClick={() => onView(pieceOf(item.name, floatValue, paintSeed))}>
+              <Rotate3d className="size-4" aria-hidden /> 3D
+            </Button>
+          )}
+          {guess?.worthMore && !open && <Badge tone="accent">Vermutlich mehr wert</Badge>}
+        </div>
+      )}
+      <Reveal show={open}>
+        <div id={id} className="pt-2.5">
+          <SpecimenReceipt owned={copy} onOpen={onOpen} />
+        </div>
+      </Reveal>
+    </li>
   )
 }
 

@@ -1,0 +1,37 @@
+diff --git a/DepotDownloader/ContentDownloader.cs b/DepotDownloader/ContentDownloader.cs
+index c9a74c7..fb909ea 100644
+--- a/DepotDownloader/ContentDownloader.cs
++++ b/DepotDownloader/ContentDownloader.cs
+@@ -1050,7 +1050,18 @@ namespace DepotDownloader
+             List<DepotManifest.ChunkData> neededChunks;
+             var fi = new FileInfo(fileFinalPath);
+             var fileDidExist = fi.Exists;
+-            if (!fileDidExist)
++            if (ChunkRanges.Value is { } allRanges)
++            {
++                if (!allRanges.TryGetValue(file.FileName.Replace('\\', '/'), out var ranges)) return;
++                var wanted = file.Chunks.Where(c => ranges.Any(r => (long)c.Offset < r[1] && (long)(c.Offset + c.UncompressedLength) > r[0])).ToList();
++                using (var fs = File.Open(fileFinalPath, FileMode.OpenOrCreate, FileAccess.ReadWrite))
++                {
++                    if ((ulong)fs.Length != file.TotalSize) fs.SetLength((long)file.TotalSize);
++                    neededChunks = fileDidExist ? Util.ValidateSteam3FileChecksums(fs, [.. wanted.OrderBy(x => x.Offset)]) : wanted;
++                }
++                if (neededChunks.Count == 0) return;
++            }
++            else if (!fileDidExist)
+             {
+                 Console.WriteLine("Pre-allocating {0}", fileFinalPath);
+ 
+@@ -1377,6 +1388,12 @@ namespace DepotDownloader
+             }
+         }
+ 
++        static readonly Lazy<Dictionary<string, long[][]>> ChunkRanges = new(() =>
++        {
++            var path = Environment.GetEnvironmentVariable("CHUNK_RANGES");
++            return string.IsNullOrEmpty(path) ? null : System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, long[][]>>(File.ReadAllText(path));
++        });
++
+         class ChunkIdComparer : IEqualityComparer<byte[]>
+         {
+             public bool Equals(byte[] x, byte[] y)

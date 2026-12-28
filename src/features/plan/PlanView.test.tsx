@@ -1,9 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Comparison } from '@/bindings/Comparison'
 import type { Plan } from '@/bindings/Plan'
+import type { SkinInsight } from '@/bindings/SkinInsight'
+import type { Specimen } from '@/bindings/Specimen'
+import type { Swap } from '@/bindings/Swap'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { ToastProvider } from '@/components/ui/Overlay'
 import { type Backend, setBackend } from '@/lib/api'
@@ -319,5 +322,30 @@ describe('groupByMarket', () => {
       ['both', 2, ['sell', 'buy']],
       ['only-buys', 4, ['buy']],
     ])
+  })
+
+  it('offers to swap directly when that is cheaper and stays short when it is not', async () => {
+    const { call, user } = renderPlan()
+    const card = await screen.findByRole('region', { name: 'Tauschen statt verkaufen' })
+    expect(card).toHaveTextContent('Du sparst')
+    await user.click(within(card).getByRole('button', { name: /LOOT\.Farm/ }))
+    expect(call).toHaveBeenCalledWith('open_url', { url: 'https://loot.farm/' })
+    cleanup()
+    renderPlan({
+      swap_options: async (_, original) => ((await original()) as Swap[]).map((swap) => ({ ...swap, lossCents: swap.buyCents + 500 })),
+    })
+    expect(await screen.findByText(/Tauschen bei LOOT\.Farm ist geprüft: Es wäre 5,00\s€ schlechter/)).toBeVisible()
+    expect(screen.queryByRole('region', { name: 'Tauschen statt verkaufen' })).toBeNull()
+  })
+
+  it('warns before a special copy is sold for the normal price', async () => {
+    const signal = async (_: never, original: () => Promise<never>) =>
+      ((await original()) as SkinInsight[]).map((insight) => ({ ...insight, signal: { ...insight.signal, advice: 'sellNow', trendBps: 100 } }))
+    renderPlan({ skin_insights: signal })
+    expect((await screen.findAllByText('Sofort verkaufen')).length).toBeGreaterThan(0)
+    cleanup()
+    renderPlan({ skin_insights: signal, specimen: async (_, original) => ({ ...((await original()) as Specimen), worthMore: true }) })
+    const [special] = await screen.findAllByText('Dein Exemplar ist wohl mehr wert')
+    expect(special!.closest('li')).not.toHaveTextContent('Sofort verkaufen')
   })
 })

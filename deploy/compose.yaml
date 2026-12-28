@@ -16,12 +16,14 @@ services:
     mem_limit: 1g
     environment:
       SKINWATCH_PUBLIC_URL: https://${SKINWATCH_HOST:?fehlt}
-      SKINWATCH_SUPABASE_URL: ${SKINWATCH_SUPABASE_URL:-}
-      SKINWATCH_SUPABASE_KEY: ${SKINWATCH_SUPABASE_KEY:-}
-      SKINWATCH_OWNER: ${SKINWATCH_OWNER:-}
+      SKINWATCH_SUPABASE_URL: ${SKINWATCH_SUPABASE_URL:?fehlt}
+      SKINWATCH_SUPABASE_KEY: ${SKINWATCH_SUPABASE_KEY:?fehlt}
+      SKINWATCH_OWNER: ${SKINWATCH_OWNER:?fehlt}
       DATABASE_URL: ${DATABASE_URL:-}
+      SKINWATCH_VIEWER_DIR: /viewer
     volumes:
       - data:/data
+      - viewer:/viewer:ro
 
   backup:
     <<: *common
@@ -79,5 +81,6 @@ configs:
 volumes:
   data:
   backup:
+  viewer:
   caddy_data:
   caddy_config:

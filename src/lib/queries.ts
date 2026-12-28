@@ -4,11 +4,11 @@ import type { PlanOptions } from '@/bindings/PlanOptions'
 import type { SlotGroup } from '@/bindings/SlotGroup'
 import { call, type Commands, errorCode, on } from './api'
 import { acceptAnyPhase } from './labels'
-import type { PhonePairing } from './phone'
 import { host, setOnline } from './platform'
 
 const ANY_ITEM = 'ak-47'
 const SEARCH_LIMIT = 30
+const OLD_INVENTORY_MS = 6 * 3_600_000
 
 export const createQueryClient = () =>
   new QueryClient({
@@ -37,7 +37,21 @@ export const useInventory = (enabled = true) =>
   })
 export const useStoredInventory = () =>
   useQuery({ queryKey: ['inventory', 'stored'], queryFn: () => call('get_inventory') })
+export const useFreshInventory = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['fresh-inventory'],
+    queryFn: async () => {
+      const { fetchedAt } = await call('get_inventory')
+      if (fetchedAt !== null && Date.now() - fetchedAt > OLD_INVENTORY_MS) await call('refresh_inventory').catch(() => null)
+      return null
+    },
+    enabled,
+    staleTime: 15 * 60_000,
+    refetchOnWindowFocus: true,
+  })
+export const useDepot = (enabled = true) => useQuery({ queryKey: ['depot'], queryFn: () => call('get_depot'), enabled })
 export const useAlerts = () => useQuery({ queryKey: ['alerts'], queryFn: () => call('list_alerts') })
+export const useNotices = () => useQuery({ queryKey: ['notices'], queryFn: () => call('list_notices') })
 export const usePlan = (options: PlanOptions) =>
   useQuery({
     queryKey: ['plan', options],
@@ -85,33 +99,33 @@ const useSearchWith = <K extends SearchCommand>(command: K, query: string) =>
 export const useSearch = (query: string) => useSearchWith('search_items', query)
 export const useSkinSearch = (query: string) => useSearchWith('search_skins', query)
 
-export const usePhone = (pairing: PhonePairing | undefined, knownIds: string[]) =>
-  useQuery({
-    queryKey: ['phone'],
-    queryFn: () => call('phone_status'),
-    refetchInterval: ({ state }) =>
-      pairing && Date.now() < pairing.expiresAt && state.data?.devices.every(({ id }) => knownIds.includes(id)) ? 2_000 : false,
-  })
+export const useAccount = () => useQuery({ queryKey: ['account'], queryFn: () => call('get_account') })
+export const useService = () => useQuery({ queryKey: ['service'], queryFn: () => call('service_status') })
 
+const PRICED = ['depot', 'plan', 'comparison', 'skin', 'search', 'loadouts', 'loadout-options', 'insights', 'specimen', 'bargains', 'swaps', 'contract', 'build-plan', 'case-values']
+const LISTED = ['entries', 'plan', 'bargains', 'swaps']
+const OWNED = ['inventory', 'depot', 'insights', 'case-values']
 const RELOADS_ONLY_ON_SUCCESS: (keyof Commands)[] = ['refresh_inventory', 'import_inventory']
 const AFFECTED: Partial<Record<keyof Commands, string[]>> = {
-  add_entry: ['entries', 'plan'],
-  update_entry: ['entries', 'plan'],
-  remove_entry: ['entries', 'plan', 'alerts'],
+  add_entry: LISTED,
+  update_entry: LISTED,
+  remove_entry: [...LISTED, 'alerts'],
   save_loadout: ['loadouts'],
   remove_loadout: ['loadouts'],
-  refresh_inventory: ['inventory'],
-  import_inventory: ['inventory'],
-  steam_login: ['state', 'inventory'],
-  steam_set_profile: ['state', 'inventory'],
-  steam_logout: ['state', 'inventory'],
-  set_market_enabled: ['state', 'plan', 'comparison', 'inventory', 'skin', 'search', 'loadouts', 'loadout-options'],
+  refresh_inventory: OWNED,
+  import_inventory: OWNED,
+  set_purchase: ['inventory', 'depot'],
+  settle_purchase: ['depot'],
+  steam_login: ['state', ...OWNED],
+  steam_set_profile: ['state', ...OWNED],
+  steam_logout: ['state', ...OWNED],
+  set_market_enabled: ['state', 'inventory', ...PRICED],
   set_market_key: ['state'],
-  set_market_fees: ['state', 'plan', 'comparison', 'inventory', 'skin', 'search', 'loadouts', 'loadout-options'],
+  set_market_fees: ['state', 'inventory', ...PRICED],
   update_settings: ['state'],
-  mark_alerts_seen: ['state', 'alerts'],
-  phone_set_enabled: ['phone'],
-  phone_revoke: ['phone'],
+  mark_alerts_seen: ['state', 'alerts', 'notices'],
+  remove_device: ['account'],
+  service_set_active: ['service'],
 }
 
 export function useCommand<K extends keyof Commands>(name: K) {
@@ -153,13 +167,15 @@ export function useLiveUpdates() {
       connection,
       on('state-changed', (state) => client.setQueryData(['state'], state)),
       on('prices-updated', () => {
-        invalidate('plan', 'comparison', 'history', 'search', 'skin', 'loadouts', 'loadout-options')
+        invalidate('history', ...PRICED)
         void client.invalidateQueries({ queryKey: ['inventory'], predicate: ({ state }) => state.status !== 'error' })
       }),
-      on('inventory-updated', () => invalidate('inventory')),
-      on('entries-updated', () => invalidate('entries', 'plan')),
+      on('inventory-updated', () => invalidate(...OWNED)),
+      on('entries-updated', () => invalidate(...LISTED)),
       on('loadouts-updated', () => invalidate('loadouts')),
       on('alert', () => invalidate('alerts', 'state')),
+      on('notice', () => invalidate('notices', 'state')),
+      on('service-changed', () => invalidate('service')),
     ]
     return () => {
       for (const subscription of subscriptions) void subscription.then((stop) => stop())

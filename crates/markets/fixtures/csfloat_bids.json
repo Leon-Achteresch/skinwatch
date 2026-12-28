@@ -1,0 +1,74 @@
+{
+ "AK-47 | Redline (Field-Tested)": {
+  "price": 23.93,
+  "starting_at": {
+   "price": 23.93
+  },
+  "highest_order": {
+   "price": 23.6
+  }
+ },
+ "Fracture Case": {
+  "price": 0.34,
+  "starting_at": {
+   "price": 0.34
+  },
+  "highest_order": {
+   "price": 0.33
+  }
+ },
+ "★ Karambit | Doppler (Factory New)": {
+  "price": 1076.21,
+  "starting_at": {
+   "price": 1076.21,
+   "doppler": {
+    "Phase 2": 1580,
+    "Sapphire": 4082.63,
+    "Phase 3": 1098.75,
+    "Phase 1": 1076.21,
+    "Black Pearl": 7900,
+    "Phase 4": 1150,
+    "Ruby": 7050
+   }
+  },
+  "highest_order": {
+   "price": 1010,
+   "doppler": {
+    "Black Pearl": 6580,
+    "Phase 1": 1040,
+    "Phase 2": 1510,
+    "Phase 3": 1030,
+    "Phase 4": 1010,
+    "Ruby": 6230,
+    "Sapphire": 3640
+   }
+  },
+  "doppler": {
+   "Phase 2": 1580,
+   "Sapphire": 4082.63,
+   "Phase 3": 1098.75,
+   "Phase 1": 1076.21,
+   "Black Pearl": 7900,
+   "Phase 4": 1150,
+   "Ruby": 7050
+  }
+ },
+ "P250 | Sand Dune (Battle-Scarred)": {
+  "price": 0.03,
+  "starting_at": {
+   "price": 0.03
+  },
+  "highest_order": {
+   "price": null
+  }
+ },
+ "AUG | Plague (Well-Worn)": {
+  "price": null,
+  "starting_at": {
+   "price": null
+  },
+  "highest_order": {
+   "price": 0.34
+  }
+ }
+}

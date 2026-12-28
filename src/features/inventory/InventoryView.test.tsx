@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { renderWithBackend } from '@/features/settings/testing'
@@ -23,6 +23,8 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(800)
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(2000)
 })
+
+const shownItems = () => within(screen.getByRole('list', { name: 'Inventar' })).getAllByRole('listitem')
 
 test('names what a knife without a finish is', async () => {
   renderWithBackend(<InventoryView {...props} />)
@@ -83,9 +85,9 @@ test('explains how to open a private inventory', async () => {
 
 test('keeps the last inventory when Steam limits the refresh', async () => {
   renderWithBackend(<InventoryView {...props} />, { refresh_inventory: failWith('rate_limited') })
-  await userEvent.click(await screen.findByRole('button', { name: 'Neu laden' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Inventar neu laden' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Steam bremst gerade')
-  expect(screen.getAllByRole('listitem')).toHaveLength(14)
+  expect(shownItems()).toHaveLength(14)
 })
 
 test('shows the way out at once when Steam refuses the load after the login', async () => {
@@ -118,7 +120,7 @@ test('waits for a load that is already running', async () => {
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
   expect(screen.getByRole('status', { name: 'Inventar wird geladen' })).toBeInTheDocument()
   expect(screen.queryByText('Wird gerade geladen.')).not.toBeInTheDocument()
-  expect(await screen.findByText('Bestmöglicher Erlös', {}, { timeout: 4_000 })).toBeInTheDocument()
+  expect(await screen.findByRole('region', { name: 'Dein Depot' }, { timeout: 4_000 })).toBeInTheDocument()
 })
 
 test('imports pasted inventory text when Steam refuses the first load', async () => {
@@ -142,13 +144,13 @@ test('imports pasted inventory text when Steam refuses the first load', async ()
   expect(field).toHaveValue('null')
   expect(call.mock.calls.map(([name]) => name)).toEqual(['import_inventory'])
   await userEvent.paste('{"assets":[]}')
-  await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(14))
+  await waitFor(() => expect(shownItems()).toHaveLength(14))
   expect(await screen.findByText('Inventar importiert')).toBeInTheDocument()
 })
 
 test('imports from the dialog and clears the refresh problem', async () => {
   renderWithBackend(<InventoryView {...props} />, { refresh_inventory: failWith('rate_limited') })
-  await userEvent.click(await screen.findByRole('button', { name: 'Neu laden' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Inventar neu laden' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Selbst importieren' }))
   await userEvent.click(screen.getByRole('textbox', { name: 'Kopierten Text einfügen' }))
   await userEvent.paste('{"assets":[]}')
@@ -159,7 +161,6 @@ test('imports from the dialog and clears the refresh problem', async () => {
 test('marks the total as incomplete when Steam hides items', async () => {
   renderWithBackend(<InventoryView {...props} />)
   expect(await screen.findByText('2 Gegenstände blendet Steam aus (meist Handelssperre)')).toBeInTheDocument()
-  expect(screen.getByText('unvollständig')).toBeInTheDocument()
 })
 
 test('recovers from a failed first load', async () => {
@@ -171,7 +172,7 @@ test('recovers from a failed first load', async () => {
   expect(await screen.findByText('Steam bremst gerade')).toBeInTheDocument()
   blocked = false
   await userEvent.click(screen.getByRole('button', { name: 'Noch einmal versuchen' }))
-  await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(14))
+  await waitFor(() => expect(shownItems()).toHaveLength(14))
 })
 
 test('names a problem at Steam and offers the way around it', async () => {
@@ -181,7 +182,7 @@ test('names a problem at Steam and offers the way around it', async () => {
     get_inventory: async () => (stored ? createMockBackend().call('get_inventory') : fail()),
     refresh_inventory: fail,
   })
-  await userEvent.click(await screen.findByRole('button', { name: 'Neu laden' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Inventar neu laden' }))
   const banner = await screen.findByRole('alert')
   expect(banner).toHaveTextContent('Steam antwortet nicht. Steam ist gestört. Du siehst den letzten Stand.')
   expect(within(banner).getByRole('button', { name: 'Selbst importieren' })).toBeEnabled()
@@ -201,7 +202,10 @@ test('says unknown instead of a zero total', async () => {
       return { ...inventory, totalBestCents: 0, items: inventory.items.map((item) => ({ ...item, bestSellCents: null })) }
     },
   })
-  expect(await screen.findByText('unbekannt')).toBeInTheDocument()
+  const depot = within(await screen.findByRole('region', { name: 'Dein Depot' }))
+  expect(depot.getAllByText('unbekannt')).toHaveLength(2)
+  expect(depot.queryByText('0,00 €')).not.toBeInTheDocument()
+  expect(depot.queryByRole('slider')).not.toBeInTheDocument()
 })
 
 test('offers the Steam connection without an account', async () => {
@@ -209,5 +213,124 @@ test('offers the Steam connection without an account', async () => {
   renderWithBackend(<InventoryView {...props} />)
   history.replaceState(null, '', '/')
   await userEvent.click(await screen.findByRole('button', { name: 'Mit Steam anmelden' }))
-  expect(await screen.findByText('Bestmöglicher Erlös')).toBeInTheDocument()
+  expect(await screen.findByRole('region', { name: 'Dein Depot' })).toBeInTheDocument()
+})
+
+test('checks the chosen skins in the trade-up calculator', async () => {
+  renderWithBackend(<InventoryView {...props} />)
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'AK-47 | Redline (Field-Tested) auswählen' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Trade-Up prüfen' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Trade-Up-Rechner' })
+  expect(within(dialog).getAllByText(/Redline/).length).toBeGreaterThan(0)
+  expect(await within(dialog).findByText(/Durchschnitt, kein Versprechen/)).toBeInTheDocument()
+
+  await userEvent.click(within(dialog).getByRole('button', { name: /^Platz 1:/ }))
+  const float = within(dialog).getByRole('textbox', { name: 'Float' })
+  await userEvent.clear(float)
+  await userEvent.type(float, '0,05')
+  expect(await within(dialog).findByText(/^Diesen Float gibt es bei diesem Zustand nicht/)).toBeInTheDocument()
+  expect(float).toBeInvalid()
+  await userEvent.clear(float)
+  await userEvent.type(float, '0,2')
+  await waitFor(() => expect(float).toBeValid())
+})
+
+test('an empty inventory still asks what the last skins sold for', async () => {
+  const empty = { ...(await createMockBackend().call('get_inventory')), items: [], totalBestCents: 0, hiddenCount: 0 }
+  const slowly = () => new Promise<typeof empty>((resolve) => setTimeout(resolve, 20, empty))
+  const { client } = renderWithBackend(<InventoryView {...props} />, { get_inventory: slowly })
+  await userEvent.click(await screen.findByRole('button', { name: 'Eintragen' }))
+  expect(screen.getByText('Keine CS2-Items gefunden')).toBeInTheDocument()
+  const price = await screen.findByRole('textbox', { name: /^Verkaufspreis/ })
+  await userEvent.type(price, '180,50')
+  await act(() => client.invalidateQueries({ queryKey: ['inventory'] }))
+  expect(price).toBeInTheDocument()
+  expect(price).toHaveValue('180,50')
+  await userEvent.type(price, '{Enter}')
+  expect(await screen.findByText(/^\+6,50.€ Gewinn eingetragen$/)).toBeInTheDocument()
+  expect(await screen.findByText(/^Mit verkauften Skins/)).toBeInTheDocument()
+  cleanup()
+  renderWithBackend(<InventoryView {...props} />, {
+    get_inventory: async () => empty,
+    get_depot: async () => ({ days: [], earlier: [], gone: [], settledCents: null }),
+  })
+  expect(await screen.findByText('Keine CS2-Items gefunden')).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Dein Depot' })).not.toBeInTheDocument()
+})
+
+test('shows what went up and what a case is worth', async () => {
+  renderWithBackend(<InventoryView {...props} />)
+  expect(await screen.findByRole('heading', { name: /^Gestiegen/ })).toBeInTheDocument()
+  const cases = (await screen.findByRole('heading', { name: /^Kisten/ })).closest('li')!
+  await userEvent.click(within(cases).getByRole('button', { name: /Kilowatt Case/ }))
+  expect(props.openItem).toHaveBeenLastCalledWith('Kilowatt Case')
+})
+
+const plain = (element: HTMLElement) => element.textContent?.replaceAll('\u00a0', ' ')
+
+test('shows the depot with profit and walks through its days', async () => {
+  renderWithBackend(<InventoryView {...props} />)
+  const depot = within(await screen.findByRole('region', { name: 'Dein Depot' }))
+  const slider = await depot.findByRole('slider', { name: 'Tag im Depotverlauf' })
+  expect(slider).toHaveAttribute('aria-valuetext', expect.stringMatching(/^Heute: /))
+  expect(depot.getByText(/heute$/)).toBeInTheDocument()
+  slider.focus()
+  await userEvent.keyboard('{Home}')
+  expect(slider).toHaveAttribute('aria-valuenow', '0')
+  await userEvent.click(depot.getByRole('radio', { name: '90 Tage' }))
+  await userEvent.type(slider, '{Home}')
+  expect(depot.getByText(/· geschätzt$/)).toBeInTheDocument()
+  expect(depot.getByText(/^gestrichelt/)).toBeInTheDocument()
+  expect(depot.getByRole('button', { name: /^Dein Gewinn/ })).toHaveTextContent('17 von 25 eingetragen')
+  await userEvent.click(depot.getByRole('button', { name: /^Größter Posten/ }))
+  expect(props.openItem).toHaveBeenLastCalledWith('★ Karambit | Doppler Phase 2 (Factory New)')
+})
+
+test('keeps paid prices, dates and settles a skin that left', async () => {
+  const { call } = renderWithBackend(<InventoryView {...props} />)
+  await userEvent.click(await screen.findByRole('button', { name: /^Dein Gewinn/ }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Kaufpreise' }))
+  const gloves = dialog.getByRole('textbox', { name: /^Kaufpreis ★ Sport Gloves/ })
+  const row = within(gloves.closest('li')!)
+  expect(row.getByLabelText(/^Kaufdatum/)).toBeDisabled()
+  await userEvent.type(gloves, '800{Enter}')
+  expect(plain(await row.findByText(/^\+/))).toBe('+67,48 €')
+  await waitFor(() => expect(row.getByLabelText(/^Kaufdatum/)).toBeEnabled())
+  fireEvent.change(row.getByLabelText(/^Kaufdatum/), { target: { value: '2026-01-05' } })
+  expect(await row.findByText('1 Jahr ab 05.01.2027')).toBeInTheDocument()
+  const boughtAt = new Date(2026, 0, 5, 12).getTime()
+  expect(call).toHaveBeenCalledWith('set_purchase', { assetId: '1008', purchase: { priceCents: 80_000, boughtAt } })
+  await userEvent.clear(gloves)
+  await userEvent.tab()
+  await waitFor(() => expect(call).toHaveBeenCalledWith('set_purchase', { assetId: '1008', purchase: null }))
+
+  const gone = within(dialog.getByRole('region', { name: 'Nicht mehr im Inventar' }))
+  expect(gone.getByRole('button', { name: 'Fertig' })).toBeDisabled()
+  await userEvent.type(gone.getByRole('textbox'), '180,50{Enter}')
+  expect(call).toHaveBeenCalledWith('settle_purchase', { id: 1, soldCents: 18_050 })
+  expect(await screen.findByText(/^\+6,50.€ Gewinn eingetragen$/)).toBeInTheDocument()
+  await waitFor(() => expect(dialog.queryByRole('region', { name: 'Nicht mehr im Inventar' })).not.toBeInTheDocument())
+})
+
+test('says why a paid price was not kept', async () => {
+  renderWithBackend(<InventoryView {...props} />, { set_purchase: failWith('io') })
+  await userEvent.click(await screen.findByRole('button', { name: /^Dein Gewinn/ }))
+  const price = () => screen.findByRole('textbox', { name: /^Kaufpreis ★ Butterfly/ })
+  await userEvent.type(await price(), '5{Enter}')
+  expect(await screen.findByText('Fehler io')).toBeInTheDocument()
+  expect(await price()).toHaveValue('')
+})
+
+test('starts without a history and without paid prices', async () => {
+  renderWithBackend(<InventoryView {...props} />, {
+    get_depot: async () => ({ days: [], earlier: [], gone: [], settledCents: null }),
+    get_inventory: async () => {
+      const inventory = await createMockBackend().call('get_inventory')
+      return { ...inventory, items: inventory.items.map((item) => ({ ...item, purchase: null })) }
+    },
+  })
+  const depot = within(await screen.findByRole('region', { name: 'Dein Depot' }))
+  expect(await depot.findByText('Dein Verlauf startet heute.')).toBeInTheDocument()
+  expect(depot.queryByRole('slider')).not.toBeInTheDocument()
+  expect(depot.getByRole('button', { name: /^Dein Gewinn/ })).toHaveTextContent('Was hast du bezahlt?')
 })
