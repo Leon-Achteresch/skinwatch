@@ -1030,6 +1030,31 @@ async fn silent_connections_are_closed() {
     assert!(answer.is_empty());
 }
 
+#[tokio::test]
+async fn a_refused_request_keeps_the_connection_or_announces_its_end() {
+    let dir = TempDir::new().unwrap();
+    let setup = start(dir.path(), None).await;
+    let head = |length: usize| {
+        format!(
+            "POST /api/get_state HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\nContent-Length: {length}\r\n\r\n"
+        )
+    };
+    let mut stream = TcpStream::connect(setup.server.address()).await.unwrap();
+    for _ in 0..2 {
+        stream.write_all(head(2).as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        stream.write_all(b"{}").await.unwrap();
+        let mut answer = vec![0; 4096];
+        let read = timeout(Duration::from_secs(2), stream.read(&mut answer));
+        let length = read.await.unwrap().unwrap();
+        let answer = String::from_utf8_lossy(&answer[..length]);
+        assert!(answer.starts_with("HTTP/1.1 401"), "{answer}");
+    }
+    let answer = setup.raw(&head(100_000)).await.to_lowercase();
+    assert!(answer.starts_with("http/1.1 401"), "{answer}");
+    assert!(answer.contains("connection: close"), "{answer}");
+}
+
 const OWNER: &str = "Ich@Example.org";
 const PASSWORD: &str = "sehr-geheim";
 

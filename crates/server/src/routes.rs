@@ -3,11 +3,11 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::{Body, Bytes, to_bytes};
+use axum::body::{Body, Bytes, HttpBody, to_bytes};
 use axum::extract::{FromRequestParts, Path, RawQuery, Request, State};
 use axum::http::header::{
-    CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, HOST, ORIGIN, REFERRER_POLICY,
-    SET_COOKIE, STRICT_TRANSPORT_SECURITY, X_CONTENT_TYPE_OPTIONS,
+    CACHE_CONTROL, CONNECTION, CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, HOST, ORIGIN,
+    REFERRER_POLICY, SET_COOKIE, STRICT_TRANSPORT_SECURITY, X_CONTENT_TYPE_OPTIONS,
 };
 use axum::http::request::Parts;
 use axum::http::uri::Authority;
@@ -33,8 +33,8 @@ const FORWARDED_FOR: &str = "x-forwarded-for";
 const LARGE_COMMANDS: [&str; 2] = ["import_inventory", "import_account"];
 const LARGE_BODY: usize = 6 * 1024 * 1024;
 const SMALL_BODY: usize = 64 * 1024;
-const LOGIN_BODY: usize = 4 * 1024;
-const LOGIN_TIMEOUT: Duration = Duration::from_secs(10);
+const SHORT_BODY: usize = 4 * 1024;
+const SHORT_TIMEOUT: Duration = Duration::from_secs(10);
 const FINISH_LOGIN: &str = "steam_finish_login";
 const STEAM_RETURN: &str = "/steam/return";
 const BODY_TIMEOUT: Duration = Duration::from_secs(60);
@@ -169,11 +169,17 @@ async fn guard(
     next: Next,
 ) -> Response {
     peer.set_signed_in(false);
-    let mut response = match check_source(&shared, &peer, request.method(), request.headers()) {
-        Ok(()) => next.run(request).await,
+    let size = request.body().size_hint().upper();
+    let is_short = size.is_some_and(|size| size <= SHORT_BODY as u64);
+    let mut response = match admit(&shared, &peer, request, is_short).await {
+        Ok(request) => next.run(request).await,
         Err(failure) => failure.into_response(),
     };
+    let leaves_rest = !is_short && response.status().is_client_error();
     let headers = response.headers_mut();
+    if leaves_rest {
+        headers.insert(CONNECTION, HeaderValue::from_static("close"));
+    }
     headers
         .entry(CONTENT_SECURITY_POLICY)
         .or_insert(HeaderValue::from_static(CONTENT_POLICY));
@@ -189,6 +195,20 @@ async fn guard(
         .entry(CACHE_CONTROL)
         .or_insert(HeaderValue::from_static("no-store"));
     response
+}
+
+async fn admit(
+    shared: &Shared,
+    peer: &Peer,
+    request: Request,
+    is_short: bool,
+) -> Result<Request, Failure> {
+    let (parts, mut body) = request.into_parts();
+    if is_short {
+        body = read(body, SHORT_BODY, SHORT_TIMEOUT).await?.into();
+    }
+    check_source(shared, peer, &parts.method, &parts.headers)?;
+    Ok(Request::from_parts(parts, body))
 }
 
 fn check_source(
@@ -364,7 +384,7 @@ async fn login(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Response, Failure> {
-    let bytes = read(body, LOGIN_BODY, LOGIN_TIMEOUT).await?;
+    let bytes = read(body, SHORT_BODY, SHORT_TIMEOUT).await?;
     let request: LoginRequest = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
     if !may_receive_keys(&shared, &peer, &headers) {
         return Err(Failure::new(
