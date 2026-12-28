@@ -18,14 +18,14 @@ export function useKnown(): Known {
   )
 }
 
-export function useEarnBadges(goTo: ViewProps['goTo']) {
+export function useEarnBadges(goTo: ViewProps['goTo'], ready: boolean) {
   const known = useKnown()
   const badges = useProfile().data?.badges
   const { mutate } = useCommand('earn_badges')
   const toast = useToast()
   const asked = useRef(new Set<string>())
   useEffect(() => {
-    if (!badges) return
+    if (!ready || !badges) return
     const ids = earnedNow(known).filter((id) => !(id in badges) && !asked.current.has(id))
     if (!ids.length) return
     const text = ids.length === 1 ? `Abzeichen verdient: ${BADGES.find(({ id }) => id === ids[0])!.name}` : `${ids.length} Abzeichen verdient`
@@ -34,5 +34,5 @@ export function useEarnBadges(goTo: ViewProps['goTo']) {
       mutate({ ids }, { onSuccess: () => toast({ tone: 'info', text, action: { label: 'Ansehen', run: () => goTo('profile') } }) })
     }, SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [badges, known, mutate, toast, goTo])
+  }, [ready, badges, known, mutate, toast, goTo])
 }

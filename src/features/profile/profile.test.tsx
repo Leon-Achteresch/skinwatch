@@ -80,7 +80,7 @@ test('asks once for all new badges together and says so', async () => {
   const goTo = vi.fn()
   const mock = createMockBackend()
   const Earner = () => {
-    useEarnBadges(goTo)
+    useEarnBadges(goTo, true)
     return null
   }
   const { call } = renderWithBackend(<Earner />, { get_profile: async () => ({ ...(await mock.call('get_profile')), badges: {} }) })

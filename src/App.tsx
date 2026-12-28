@@ -100,7 +100,7 @@ export function App() {
     },
     [setViewInHistory],
   )
-  useEarnBadges(goTo)
+  useEarnBadges(goTo, !!state.data?.settings.onboardingDone)
   const theme = useTheme()
   const actions = useMemo<Action[]>(
     () => [
