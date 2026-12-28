@@ -137,3 +137,7 @@ Die meisten Seiten brauchen keinen Schlüssel. Für echte Preise von CS.Money, B
 - `cd viewer3d/viewer && npm test` und `node --test viewer3d/pipeline/lib/lib.test.mjs`
 
 Oberfläche mit Beispieldaten: `npx vite`, dann `http://localhost:1420`. Schalter: `?login`, `?ios`, `?web`, `?windows`, `?offline`, `?empty`, `?onboarding`, `?gast`.
+
+## Lizenz
+
+Skinwatch steht unter der MIT-Lizenz, siehe `LICENSE`. Fremder Code steht in `THIRD-PARTY-NOTICES.md` und `viewer3d/THIRD_PARTY_NOTICES.md`, `viewer3d/pipeline/depotdownloader.patch` steht unter GPL-2.0. Logos und Namen der Marktplätze in `src/assets/markets` gehören den jeweiligen Seiten, Counter-Strike und Steam gehören Valve. Skinwatch hat mit keinem davon etwas zu tun.
