@@ -38,6 +38,7 @@ fn show(page: &UIViewController, file: PathBuf, main: MainThreadMarker) {
         },
     );
     unsafe { sheet.setCompletionWithItemsHandler(RcBlock::as_ptr(&closed)) };
+    sheet.setOverrideUserInterfaceStyle(page.overrideUserInterfaceStyle());
     if let Some(popover) = sheet.popoverPresentationController() {
         popover.setSourceView(page.view().as_deref());
     }
