@@ -67,6 +67,10 @@
 }
 
 @layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-idle) transparent;
+  }
   html,
   body,
   #root {
