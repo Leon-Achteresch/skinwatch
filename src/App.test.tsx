@@ -1,5 +1,5 @@
 import { dehydrate } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { App } from './App'
@@ -9,6 +9,7 @@ import { createMockBackend } from './lib/mock'
 import { setOnline } from './lib/platform'
 
 const offline = () => Promise.reject({ code: 'offline', message: 'Der Server ist nicht erreichbar.' })
+const startAt = (address: string) => history.replaceState(null, '', address)
 const network = (event: 'online' | 'offline') => act(() => void window.dispatchEvent(new Event(event)))
 
 beforeEach(() => {
@@ -18,10 +19,11 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
-  history.replaceState(null, '', '/')
+  startAt('/')
 })
 
 test('keeps the last data while the server is away and reloads everything afterwards', async () => {
+  startAt('/#plan')
   const { call } = renderWithBackend(<App />)
   expect(await screen.findByText('Du zahlst noch')).toBeInTheDocument()
   network('offline')
@@ -62,7 +64,7 @@ const settled = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)
 
 test('goes back through the dialog and then through the views', async () => {
   renderWithBackend(<App />)
-  await screen.findByText('Du zahlst noch')
+  await screen.findByRole('heading', { name: 'Für dich' })
   await goTo('Marktplätze')
   await userEvent.click(await screen.findByRole('button', { name: 'CSFloat' }))
   expect(screen.getByRole('dialog')).toBeInTheDocument()
@@ -72,12 +74,12 @@ test('goes back through the dialog and then through the views', async () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Marktplätze' })).toBeInTheDocument()
   await back()
-  expect(screen.getByRole('heading', { name: 'Tauschplan' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Start' })).toBeInTheDocument()
 })
 
 test('a dialog closed by hand leaves no extra step back and the address keeps the view', async () => {
   renderWithBackend(<App />)
-  await screen.findByText('Du zahlst noch')
+  await screen.findByRole('heading', { name: 'Für dich' })
   await goTo('Marktplätze')
   await userEvent.click(await screen.findByRole('button', { name: 'Skinport' }))
   await settled()
@@ -85,11 +87,11 @@ test('a dialog closed by hand leaves no extra step back and the address keeps th
   await settled()
   expect(location.hash).toBe('#markets')
   await back()
-  expect(screen.getByRole('heading', { name: 'Tauschplan' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Start' })).toBeInTheDocument()
 })
 
 test('starts in the view of the address', async () => {
-  history.replaceState(null, '', '/#alerts')
+  startAt('/#alerts')
   renderWithBackend(<App />)
   expect(await screen.findByRole('heading', { name: 'Alarme' })).toBeInTheDocument()
 })
@@ -108,8 +110,10 @@ test('starts without a connection, still lets you sign out and recovers', async 
   let reachable = false
   const { mock } = renderWithBackend(<App />, { get_state: () => (reachable ? mock.call('get_state') : offline()) })
   expect(await screen.findByRole('alert')).toHaveTextContent('Keine Verbindung')
-  await userEvent.click(screen.getAllByRole('button', { name: 'Einstellungen' })[0]!)
-  expect(await screen.findByRole('button', { name: 'Abmelden' })).toBeEnabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Dein Konto' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Abmelden' }))
+  expect(await screen.findByRole('dialog', { name: /abmelden/i })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Schließen' }))
 
   await userEvent.click(screen.getAllByRole('button', { name: 'Tauschplan' })[0]!)
   reachable = true
@@ -118,11 +122,12 @@ test('starts without a connection, still lets you sign out and recovers', async 
 })
 
 test('starts without a connection with what was known last and says so', async () => {
+  startAt('/#plan')
   const { client } = renderWithBackend(<App />)
   await screen.findByText('Du zahlst noch')
   localStorage.setItem('skinwatch.last', JSON.stringify(dehydrate(client)))
   cleanup()
-  history.replaceState(null, '', '/?offline')
+  startAt('/?offline#plan')
   const later = renderWithBackend(<App />)
   expect(await screen.findByRole('alert')).toHaveTextContent('Keine Verbindung')
   act(() => showLastKnown(later.client))
@@ -132,6 +137,7 @@ test('starts without a connection with what was known last and says so', async (
 })
 
 test('opens a skin as its own page, names the way back and returns to the row', async () => {
+  startAt('/#plan')
   renderWithBackend(<App />)
   const row = (await screen.findAllByRole('button', { name: /^Details zu/ }))[0]!
   await userEvent.click(row)
@@ -147,6 +153,7 @@ test('closes a sheet with a swipe down on a phone', async () => {
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   }))
+  startAt('/#plan')
   renderWithBackend(<App />)
   await userEvent.click((await screen.findAllByRole('button', { name: /^Details zu/ }))[0]!)
   await userEvent.click(await screen.findByRole('button', { name: 'Bild groß ansehen' }))
@@ -169,7 +176,7 @@ test('tells a guest that newer prices come on their own', async () => {
     get_state: async () => ({ ...(await mock.call('get_state')), isOwner: false, lastRefreshAt: Date.now() - 6 * 60_000 }),
     refresh_prices: async () => null,
   })
-  await screen.findByText('Du zahlst noch')
+  await screen.findByRole('heading', { name: 'Für dich' })
   await userEvent.click(screen.getByRole('button', { name: 'Preise aktualisieren' }))
   expect(await screen.findByText('Preise vor 6 Minuten geladen. Neue kommen von selbst.')).toBeInTheDocument()
 })
@@ -180,7 +187,7 @@ test('says that fresh prices are up to date instead of doing nothing visible', a
     get_state: async () => ({ ...(await mock.call('get_state')), lastRefreshAt: loadedAt }),
     refresh_prices: async () => null,
   })
-  await screen.findByText('Du zahlst noch')
+  await screen.findByRole('heading', { name: 'Für dich' })
   const refresh = screen.getByRole('button', { name: 'Preise aktualisieren' })
   await userEvent.click(refresh)
   expect(await screen.findByText('Preise sind aktuell, vor 3 Minuten geladen')).toBeInTheDocument()
@@ -193,4 +200,42 @@ test('says that fresh prices are up to date instead of doing nothing visible', a
   await userEvent.click(refresh)
   await waitFor(() => expect(call).toHaveBeenCalledWith('refresh_prices', undefined))
   expect(screen.queryByText(/^Preise sind aktuell/)).not.toBeInTheDocument()
+})
+
+test('greets on the first screen and leads to the profile', async () => {
+  renderWithBackend(<App />)
+  expect(await screen.findByRole('heading', { name: /^(Noch wach|Guten Morgen|Hallo|Guten Abend), / })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Dein Konto' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Profil' }))
+  expect(await screen.findByRole('heading', { name: 'Deine Vitrine' })).toBeInTheDocument()
+  expect(location.hash).toBe('#profile')
+  expect(document.title).toMatch(/Profil · Skinwatch$/)
+})
+
+test('opens the skin of a tapped message and forgets it in the address', async () => {
+  startAt(`/?item=${encodeURIComponent('AWP | Asiimov (Field-Tested)')}#alerts`)
+  renderWithBackend(<App />)
+  expect(await screen.findByRole('region', { name: /^Skin AWP/ })).toBeInTheDocument()
+  expect(location.search + location.hash).toBe('#alerts')
+  await userEvent.click(screen.getByRole('button', { name: 'Zurück zu Alarme' }))
+  expect(screen.getByRole('heading', { name: 'Alarme' })).toBeInTheDocument()
+})
+
+test('reaches views and settings by typing in the search', async () => {
+  renderWithBackend(<App />)
+  await screen.findByRole('heading', { name: 'Für dich' })
+  await userEvent.keyboard('{Meta>}k{/Meta}')
+  await userEvent.type(await screen.findByRole('combobox', { name: 'Skin suchen' }), 'inven{Enter}')
+  expect(screen.getByRole('heading', { name: 'Inventar' })).toBeInTheDocument()
+  expect(screen.queryByRole('combobox', { name: 'Skin suchen' })).not.toBeInTheDocument()
+})
+
+test('shows what happened behind the bell and jumps on from there', async () => {
+  const { call } = renderWithBackend(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: /^Mitteilungen, \d+ neu$/ }))
+  const panel = await screen.findByRole('dialog', { name: 'Mitteilungen' })
+  await waitFor(() => expect(call).toHaveBeenCalledWith('mark_alerts_seen', undefined))
+  await userEvent.click(within(panel).getByRole('button', { name: 'Schnäppchen' }))
+  expect(screen.queryByRole('dialog', { name: 'Mitteilungen' })).not.toBeInTheDocument()
+  expect(await screen.findByRole('radio', { name: /^Schnäppchen/ })).toBeChecked()
 })

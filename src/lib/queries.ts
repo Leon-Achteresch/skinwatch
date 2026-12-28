@@ -54,11 +54,12 @@ export const useFreshInventory = (enabled: boolean) =>
 export const useDepot = (enabled = true) => useQuery({ queryKey: ['depot'], queryFn: () => call('get_depot'), enabled })
 export const useAlerts = () => useQuery({ queryKey: ['alerts'], queryFn: () => call('list_alerts') })
 export const useNotices = () => useQuery({ queryKey: ['notices'], queryFn: () => call('list_notices') })
-export const usePlan = (options: PlanOptions) =>
+export const usePlan = (options: PlanOptions, enabled = true) =>
   useQuery({
     queryKey: ['plan', options],
     queryFn: () => call('compute_plan', { options }),
     placeholderData: (previous) => previous,
+    enabled,
   })
 export const useLoadouts = () => useQuery({ queryKey: ['loadouts'], queryFn: () => call('list_loadouts') })
 export const useLoadoutOptions = (group: SlotGroup, weapon: string | null) =>

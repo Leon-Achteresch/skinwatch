@@ -14,7 +14,7 @@ export const initialsOf = (name: string) =>
     .map((word) => [...word][0]!.toUpperCase())
     .join('')
 
-export function Avatar({ name, picture, isSkin = false, glow, className }: {
+export function Avatar({ name, picture, isSkin = false, glow, className = 'size-9' }: {
   name: string
   picture: string | null
   isSkin?: boolean
@@ -28,7 +28,7 @@ export function Avatar({ name, picture, isSkin = false, glow, className }: {
     <span
       aria-hidden
       className={cx(
-        'relative isolate flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full [container-type:size]',
+        'relative isolate flex shrink-0 items-center justify-center overflow-hidden rounded-full [container-type:size]',
         shown ? 'bg-raised' : cx(toneOf(name), 'text-white'),
         className,
       )}

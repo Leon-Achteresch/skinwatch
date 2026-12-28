@@ -1,6 +1,6 @@
-import { CloudOff, CornerDownLeft, Search, SearchX, X } from 'lucide-react'
+import { CloudOff, CornerDownLeft, type LucideIcon, Search, SearchX, X } from 'lucide-react'
 import { motion } from 'motion/react'
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { SkinHit } from '@/bindings/SkinHit'
@@ -9,9 +9,10 @@ import { EmptyState, ItemImage, ItemName, Kbd, PriceRange, Skeleton } from '@/co
 import { ActivePill, Spinner } from '@/components/ui/Motion'
 import { Dialog } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
+import { cx } from '@/lib/cx'
 import { useSkinSearch } from '@/lib/queries'
 import { withoutPhase } from '@/lib/skins'
-import { readRecent, rememberItem } from './recent'
+import { readRecent } from './recent'
 
 const MAX_RESULTS = 30
 export const CATALOG_LOADING = { title: 'Die Skin-Liste lädt noch', text: 'Das passiert nur beim ersten Start. Deine Suche läuft gleich von selbst weiter.' }
@@ -25,7 +26,25 @@ function useDebounced<T>(value: T, delay: number): T {
   return settled
 }
 
+export interface Action {
+  label: string
+  words?: string
+  icon: LucideIcon
+  hint?: ReactNode
+  run: () => void
+}
+
+export function matchActions(actions: Action[], term: string): Action[] {
+  const wanted = term.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!wanted.length) return []
+  return actions.filter(({ label, words = '' }) => {
+    const known = `${label} ${words}`.toLowerCase().split(/\s+/)
+    return wanted.every((word) => known.some((candidate) => candidate.startsWith(word)))
+  })
+}
+
 interface PaletteProps {
+  actions: Action[]
   onClose: () => void
   openItem: (name: string) => void
 }
@@ -38,7 +57,7 @@ export function SearchPalette({ open, ...props }: PaletteProps & { open: boolean
   )
 }
 
-function Palette({ onClose, openItem }: PaletteProps) {
+function Palette({ actions, onClose, openItem }: PaletteProps) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const [recent] = useState(() => readRecent().map((item): SkinHit => ({ item, variants: 1, anyPhase: false, lowCents: null, highCents: null })))
@@ -53,17 +72,23 @@ function Palette({ onClose, openItem }: PaletteProps) {
   const failed = searching && !outdated && search.isError
   const results = searching && !failed ? search.data : undefined
   const items = term ? (results ?? []) : recent
-  const index = Math.min(active, items.length - 1)
-  const current = outdated ? undefined : items[index]
+  const matching = matchActions(actions, term)
+  const count = matching.length + items.length
+  const index = Math.min(active, count - 1)
+  const action = matching[index]
+  const current = outdated ? undefined : items[index - matching.length]
 
   const changeQuery = (next: string) => {
     setQuery(next)
     setActive(0)
   }
   const openResult = (item: CatalogItem) => {
-    rememberItem(item)
     flushSync(onClose)
     openItem(item.name)
+  }
+  const start = ({ run }: Action) => {
+    flushSync(onClose)
+    run()
   }
 
   const optionId = (position: number) => `${listId}-${position}`
@@ -71,14 +96,15 @@ function Palette({ onClose, openItem }: PaletteProps) {
     if (event.nativeEvent.isComposing) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      if (!items.length) return
-      const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+      if (!count) return
+      const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + count) % count
       setActive(next)
       document.getElementById(optionId(next))?.scrollIntoView?.({ block: 'nearest' })
     }
-    if (event.key === 'Enter' && current && !event.repeat) {
+    if (event.key === 'Enter' && !event.repeat && (action || current)) {
       event.preventDefault()
-      openResult(current.item)
+      if (action) start(action)
+      else openResult(current!.item)
     }
   }
 
@@ -98,12 +124,12 @@ function Palette({ onClose, openItem }: PaletteProps) {
           type="text"
           role="combobox"
           aria-label="Skin suchen"
-          aria-expanded={items.length > 0}
-          aria-controls={items.length > 0 ? listId : undefined}
-          aria-activedescendant={current ? optionId(index) : undefined}
+          aria-expanded={count > 0}
+          aria-controls={count > 0 ? listId : undefined}
+          aria-activedescendant={action || current ? optionId(index) : undefined}
           aria-autocomplete="list"
           aria-describedby={`${listId}-keys`}
-          placeholder="Skin suchen, z. B. awp asiimov"
+          placeholder="Suchen, z. B. awp asiimov oder Passwort"
           spellCheck={false}
           autoComplete="off"
           value={query}
@@ -125,7 +151,7 @@ function Palette({ onClose, openItem }: PaletteProps) {
         layoutScroll
         className="compact:h-auto compact:min-h-0 compact:flex-1 relative h-[min(400px,calc(88vh-7rem))] overflow-y-auto p-2"
       >
-        {items.length > 0 ? (
+        {count > 0 ? (
           <>
             {!term && <p className="label-mono px-2 pt-1 pb-1.5">Zuletzt angesehen</p>}
             <motion.ul
@@ -135,17 +161,39 @@ function Palette({ onClose, openItem }: PaletteProps) {
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: outdated ? 0.5 : 1, y: 0 }}
             >
-              {items.map((hit, position) => (
-                <ResultRow
-                  key={hit.item.name}
+              {matching.map((match, position) => (
+                <Option
+                  key={match.label}
                   id={optionId(position)}
                   pillId={`${listId}-active`}
-                  hit={hit}
                   active={position === index}
                   onHover={() => setActive(position)}
-                  onOpen={() => openResult(hit.item)}
-                />
+                  onOpen={() => start(match)}
+                  className="h-11"
+                >
+                  <span className="bg-raised text-soft flex size-8 shrink-0 items-center justify-center rounded-lg">
+                    <match.icon className="size-4" aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-medium">{match.label}</span>
+                  {match.hint}
+                </Option>
               ))}
+              {items.map((hit, at) => {
+                const position = matching.length + at
+                return (
+                  <Option
+                    key={hit.item.name}
+                    id={optionId(position)}
+                    pillId={`${listId}-active`}
+                    active={position === index}
+                    onHover={() => setActive(position)}
+                    onOpen={() => openResult(hit.item)}
+                    className="h-16"
+                  >
+                    <Hit hit={hit} />
+                  </Option>
+                )
+              })}
             </motion.ul>
           </>
         ) : failed ? (
@@ -213,16 +261,15 @@ function Palette({ onClose, openItem }: PaletteProps) {
   )
 }
 
-function ResultRow({ id, pillId, hit, active, onHover, onOpen }: {
+function Option({ id, pillId, active, onHover, onOpen, className, children }: {
   id: string
   pillId: string
-  hit: SkinHit
   active: boolean
   onHover: () => void
   onOpen: () => void
+  className: string
+  children: ReactNode
 }) {
-  const { item, variants, anyPhase, lowCents, highCents } = hit
-  const family = variants > 1
   return (
     <li
       id={id}
@@ -231,9 +278,18 @@ function ResultRow({ id, pillId, hit, active, onHover, onOpen }: {
       onMouseMove={active ? undefined : onHover}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onOpen}
-      className="relative isolate flex h-16 items-center gap-3 rounded-lg px-2"
+      className={cx('relative isolate flex items-center gap-3 rounded-lg px-2', className)}
     >
       {active && <ActivePill id={pillId} value={id} radius={8} className="touch:hidden -z-10" />}
+      {children}
+    </li>
+  )
+}
+
+function Hit({ hit: { item, variants, anyPhase, lowCents, highCents } }: { hit: SkinHit }) {
+  const family = variants > 1
+  return (
+    <>
       <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-12 w-16" />
       <span className="min-w-0 flex-1">
         <ItemName item={anyPhase ? { ...item, name: withoutPhase(item.name) } : item} wearless={family} />
@@ -248,6 +304,6 @@ function ResultRow({ id, pillId, hit, active, onHover, onOpen }: {
           )}
         </span>
       )}
-    </li>
+    </>
   )
 }

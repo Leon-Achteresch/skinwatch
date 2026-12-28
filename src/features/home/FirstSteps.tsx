@@ -1,0 +1,107 @@
+import { AtSign, ChevronRight, KeyRound, Link2, type LucideIcon, MonitorDown, Scale, Target, X } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
+import { useState } from 'react'
+import type { ViewProps } from '@/App'
+import { IconButton } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Display'
+import { Ring } from '@/components/ui/Effects'
+import { ListRow, Rise } from '@/components/ui/Motion'
+import { ProfileEditor } from '@/features/profile/ProfileEditor'
+import { useInstall } from '@/lib/install'
+import { useAccount, useAppState, useEntries, useProfile } from '@/lib/queries'
+
+const KEY = 'skinwatch.steps'
+const SHOWN = 3
+
+interface Step {
+  icon: LucideIcon
+  title: string
+  text: string
+  done: boolean
+  run: () => void
+}
+
+export function FirstSteps({ goTo, openSearch }: ViewProps) {
+  const state = useAppState().data
+  const entries = useEntries().data
+  const profile = useProfile().data
+  const account = useAccount().data
+  const { installed, way } = useInstall()
+  const [hidden, setHidden] = useState(() => localStorage.getItem(KEY) !== null)
+  const [editing, setEditing] = useState(false)
+  if (!state || !entries || !profile || !account) return null
+
+  const steps: Step[] = [
+    { icon: Link2, title: 'Steam verbinden', text: 'Zeigt, was dein Inventar wert ist', done: state.account !== null, run: () => goTo('settings', 'steam') },
+    { icon: Scale, title: 'Einen Skin auf die Liste', text: 'Was willst du kaufen oder verkaufen?', done: entries.length > 0, run: openSearch },
+    { icon: Target, title: 'Wunschpreis setzen', text: 'Du bekommst dann eine Mitteilung', done: entries.some(({ targetCents }) => targetCents !== null), run: () => goTo(entries.length ? 'plan' : 'alerts') },
+    { icon: AtSign, title: 'Profil einrichten', text: 'Name, Bild und Lieblingsskin', done: !!profile.name || profile.favorite !== null, run: () => setEditing(true) },
+    ...(account.selfService
+      ? [{ icon: KeyRound, title: 'Konto absichern', text: 'Code, falls du dein Passwort vergisst', done: account.recoveryAt !== null, run: () => goTo('settings', 'security') }]
+      : []),
+    ...(way && !installed ? [{ icon: MonitorDown, title: 'Als App installieren', text: 'Mit eigenem Symbol und Mitteilungen', done: false, run: () => goTo('settings', 'app') }] : []),
+  ]
+  const done = steps.filter((step) => step.done).length
+  const shown = !hidden && done < steps.length
+  const hide = () => {
+    localStorage.setItem(KEY, 'hidden')
+    setHidden(true)
+  }
+  return (
+    <>
+      <AnimatePresence>
+        {shown && (
+          <Rise key="steps" index={2} role="region" aria-label="Erste Schritte" className="max-desk:order-1" exit={{ opacity: 0, scale: 0.96 }}>
+            <Card className="p-1.5">
+              <header className="flex items-center gap-3 px-2.5 pt-2 pb-2.5">
+                <Ring value={done / steps.length} className="size-10">
+                  <span className="money text-[11px] font-semibold">
+                    {done}/{steps.length}
+                  </span>
+                </Ring>
+                <div className="min-w-0 flex-1">
+                  <h2 className="font-semibold">Erste Schritte</h2>
+                  <p className="text-dim text-xs">{steps.length - done === 1 ? 'Nur noch einer' : `Noch ${steps.length - done} bis alles läuft`}</p>
+                </div>
+                <IconButton label="Erste Schritte ausblenden" onClick={hide}>
+                  <X />
+                </IconButton>
+              </header>
+              <ul>
+                <AnimatePresence initial={false}>
+                  {steps
+                    .filter((step) => !step.done)
+                    .slice(0, SHOWN)
+                    .map((step) => (
+                      <StepRow key={step.title} {...step} />
+                    ))}
+                </AnimatePresence>
+              </ul>
+            </Card>
+          </Rise>
+        )}
+      </AnimatePresence>
+      <ProfileEditor open={editing} onClose={() => setEditing(false)} />
+    </>
+  )
+}
+
+const StepRow = ({ icon: Icon, title, text, run }: Step) => (
+  <ListRow>
+    <motion.button
+      type="button"
+      onClick={run}
+      whileTap={{ scale: 0.98 }}
+      className="hover:bg-raised flex min-h-12 w-full items-center gap-3 rounded-xl px-2.5 py-1.5 text-left"
+    >
+      <span className="bg-raised text-soft flex size-8 shrink-0 items-center justify-center rounded-full">
+        <Icon className="size-4" aria-hidden />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium">{title}</span>
+        <span className="text-dim block truncate text-[11px] leading-4">{text}</span>
+      </span>
+      <ChevronRight className="text-dim size-4 shrink-0" aria-hidden />
+    </motion.button>
+  </ListRow>
+)

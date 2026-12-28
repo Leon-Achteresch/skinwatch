@@ -1,10 +1,13 @@
-import { ArrowLeft, Bell, Boxes, Crosshair, RefreshCw, Scale, Search, Settings2, Shirt, Store } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
-import { type ComponentType, type ReactNode, useCallback, useEffect, useState } from 'react'
+import { ArrowDown, ArrowLeft, Bell, BellRing, Boxes, Contrast, Crosshair, Download, Home, KeyRound, LifeBuoy, type LucideIcon, RefreshCw, Scale, Search, Settings2, Shirt, Store, UserRound } from 'lucide-react'
+import { AnimatePresence, motion, useTransform } from 'motion/react'
+import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IconButton } from './components/ui/Button'
 import { Kbd, StatusDot } from './components/ui/Display'
 import { ActivePill, Rise, Spin } from './components/ui/Motion'
 import { AlertsView } from './features/alerts/AlertsView'
+import { NotificationsPanel } from './features/alerts/NotificationsPanel'
+import { HomeView } from './features/home/HomeView'
+import { greeting } from './features/home/greeting'
 import { InventoryView } from './features/inventory/InventoryView'
 import { LoadoutView } from './features/loadout/LoadoutView'
 import { useCopiedLists } from './features/login/useCopiedLists'
@@ -12,7 +15,12 @@ import { MarketsView } from './features/markets/MarketsView'
 import { OfflineBar, OfflineState } from './features/offline/Offline'
 import { Onboarding } from './features/onboarding/Onboarding'
 import { PlanView } from './features/plan/PlanView'
-import { SearchPalette } from './features/search/SearchPalette'
+import { AccountMenu } from './features/profile/AccountMenu'
+import { Avatar } from './features/profile/Avatar'
+import { ProfileView } from './features/profile/ProfileView'
+import { useEarnBadges } from './features/profile/useEarnBadges'
+import { type Me, useMe } from './features/profile/useMe'
+import { type Action, SearchPalette } from './features/search/SearchPalette'
 import { SettingsView } from './features/settings/SettingsView'
 import { RestartButton } from './features/settings/Updates'
 import { SkinPage } from './features/skin/SkinPage'
@@ -22,38 +30,59 @@ import { cx } from './lib/cx'
 import { formatAgo, splitName } from './lib/format'
 import { useViewInHistory } from './lib/navigation'
 import { shortcut, usePlatform } from './lib/platform'
+import { PULL_DISTANCE, usePull } from './lib/pull'
 import { useAppState, useFreshInventory, useLiveUpdates } from './lib/queries'
 import { useRefreshPrices } from './lib/refresh'
+import { setTheme, useTheme } from './lib/theme'
 
 export type View = 'home' | 'plan' | 'loadout' | 'tryon' | 'inventory' | 'alerts' | 'markets' | 'profile' | 'settings'
 export type SettingsSection = 'account' | 'security' | 'steam' | 'notifications' | 'look' | 'app' | 'data' | 'help' | 'operator'
+export type AlertTab = 'goals' | 'bargains' | 'locks'
 
 export interface ViewProps {
   openItem: (name: string) => void
   openSearch: () => void
-  goTo: (view: View, section?: SettingsSection) => void
+  goTo: (view: View, place?: SettingsSection | AlertTab) => void
   section?: SettingsSection
+  tab?: AlertTab
   covered?: boolean
 }
 
-const VIEWS: { id: View; label: string; short?: string; icon: ComponentType; component: ComponentType<ViewProps> }[] = [
+const VIEWS: { id: View; label: string; short?: string; words?: string; icon: LucideIcon; component: ComponentType<ViewProps> }[] = [
+  { id: 'home', label: 'Start', icon: Home, component: HomeView },
   { id: 'plan', label: 'Tauschplan', short: 'Plan', icon: Scale, component: PlanView },
   { id: 'loadout', label: 'Loadout', icon: Crosshair, component: LoadoutView },
-  { id: 'tryon', label: 'Anprobe', icon: Shirt, component: TryOnView },
-  { id: 'inventory', label: 'Inventar', icon: Boxes, component: InventoryView },
-  { id: 'alerts', label: 'Alarme', icon: Bell, component: AlertsView },
-  { id: 'markets', label: 'Marktplätze', short: 'Märkte', icon: Store, component: MarketsView },
+  { id: 'tryon', label: 'Anprobe', words: '3D ansehen', icon: Shirt, component: TryOnView },
+  { id: 'inventory', label: 'Inventar', words: 'Depot Gewinn verkaufen', icon: Boxes, component: InventoryView },
+  { id: 'alerts', label: 'Alarme', words: 'Ziele Schnäppchen Sperren', icon: Bell, component: AlertsView },
+  { id: 'markets', label: 'Marktplätze', words: 'Gebühren Seiten', icon: Store, component: MarketsView },
+  { id: 'profile', label: 'Profil', words: 'Abzeichen Vitrine Name Bild', icon: UserRound, component: ProfileView },
   { id: 'settings', label: 'Einstellungen', icon: Settings2, component: SettingsView },
 ]
 
 const VIEW_IDS = VIEWS.map(({ id }) => id)
-const TABS = VIEWS.filter(({ id }) => id !== 'settings')
+const SIDEBAR = VIEWS.filter(({ id }) => id !== 'profile' && id !== 'settings')
+const TABS = VIEWS.filter(({ id }) => ['home', 'plan', 'loadout', 'inventory', 'profile'].includes(id))
+const PARENT: Partial<Record<View, View>> = { tryon: 'loadout', alerts: 'home', markets: 'profile', settings: 'profile' }
+
+function takeLinkedItem(): string | null {
+  const query = new URLSearchParams(location.search)
+  const item = query.get('item')
+  if (item === null) return null
+  query.delete('item')
+  history.replaceState(history.state, '', `${location.pathname}${query.size ? `?${query}` : ''}${location.hash}`)
+  return item || null
+}
 
 export function App() {
-  const [viewId, setViewInHistory] = useViewInHistory(VIEW_IDS, 'plan')
+  const [viewId, setViewInHistory] = useViewInHistory(VIEW_IDS, 'home')
+  const [place, setPlace] = useState<{ name?: SettingsSection | AlertTab; visit: number }>({ visit: 0 })
   const [skin, setSkin] = useState<{ name: string; id: number } | null>(null)
   const [searching, setSearching] = useState(false)
+  const [notified, setNotified] = useState(false)
+  const main = useRef<HTMLElement>(null)
   const state = useAppState()
+  const me = useMe()
   const { refresh: refreshPrices } = useRefreshPrices()
   const { online } = usePlatform()
   useLiveUpdates()
@@ -62,20 +91,46 @@ export function App() {
 
   const openItem = useCallback((name: string) => setSkin((current) => ({ name, id: (current?.id ?? 0) + 1 })), [])
   const closeItem = () => setSkin(null)
-  const setViewId = useCallback(
-    (id: View) => {
+  const goTo = useCallback<ViewProps['goTo']>(
+    (id, name) => {
       setSkin(null)
+      setNotified(false)
+      setPlace(({ visit }) => ({ name, visit: visit + 1 }))
       setViewInHistory(id)
     },
     [setViewInHistory],
   )
+  useEarnBadges(goTo)
+  const theme = useTheme()
+  const actions = useMemo<Action[]>(
+    () => [
+      ...VIEWS.map(({ id, label, words, icon }, index) => ({ label, words, icon, hint: <Kbd>{shortcut(id === 'settings' ? ',' : String(index + 1))}</Kbd>, run: () => goTo(id) })),
+      { label: 'Preise aktualisieren', words: 'neu laden', icon: RefreshCw, hint: <Kbd>{shortcut('R')}</Kbd>, run: refreshPrices },
+      { label: theme === 'light' ? 'Dunkel anzeigen' : 'Hell anzeigen', words: 'Aussehen Theme Modus hell dunkel', icon: Contrast, run: () => setTheme(theme === 'light' ? 'dark' : 'light') },
+      { label: 'Passwort und Sicherheit', words: 'Geräte Code Konto', icon: KeyRound, run: () => goTo('settings', 'security') },
+      { label: 'Mitteilungen einstellen', words: 'Benachrichtigungen Push', icon: BellRing, run: () => goTo('settings', 'notifications') },
+      { label: 'Daten exportieren', words: 'Konto löschen Datenschutz Export', icon: Download, run: () => goTo('settings', 'data') },
+      { label: 'Hilfe', words: 'Fragen Tastenkürzel Fehler melden', icon: LifeBuoy, run: () => goTo('settings', 'help') },
+    ],
+    [goTo, refreshPrices, theme],
+  )
 
   useEffect(() => {
-    const subscription = on('open-item', (name) => {
-      if (name) openItem(name)
-    })
-    return () => void subscription.then((stop) => stop())
-  }, [openItem])
+    const linked = takeLinkedItem()
+    if (linked) openItem(linked)
+    const subscriptions = [
+      on('open-item', (name) => {
+        if (name) openItem(name)
+      }),
+      on('open-view', (path) => {
+        const [id, name] = path.split('/') as [View, SettingsSection | AlertTab | undefined]
+        if (VIEW_IDS.includes(id)) goTo(id, name)
+      }),
+    ]
+    return () => {
+      for (const subscription of subscriptions) void subscription.then((stop) => stop())
+    }
+  }, [openItem, goTo])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -83,46 +138,58 @@ export function App() {
       const view = VIEWS[Number(event.key) - 1]
       if (event.key === 'k') setSearching(true)
       else if (event.key === 'r') refreshPrices()
-      else if (view) setViewId(view.id)
+      else if (event.key === ',') goTo('settings')
+      else if (view) goTo(view.id)
       else return
       event.preventDefault()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [refreshPrices, setViewId])
+  }, [refreshPrices, goTo])
 
   const data = state.data
+  const unseen = data?.unseenAlerts ?? 0
+  const { component: Current, label } = VIEWS.find((view) => view.id === viewId)!
+  useEffect(() => {
+    document.title = `${unseen ? `(${unseen}) ` : ''}${label} · Skinwatch`
+    void (unseen ? navigator.setAppBadge?.(unseen) : navigator.clearAppBadge?.())?.catch(() => undefined)
+  }, [unseen, label])
+
   if (data && !data.settings.onboardingDone) return <Onboarding state={data} />
 
-  const { component: Current, label } = VIEWS.find((view) => view.id === viewId)!
   const active = data?.markets.filter((market) => market.enabled && market.health !== 'linkOnly') ?? []
   const working = active.filter((market) => market.health === 'ok').length
-
   const unreachable = !data && errorCode(state.error) === 'offline'
   const refreshing = online && data?.refreshing
   const freshness = unreachable ? 'Keine Verbindung' : data?.lastRefreshAt ? `Preise ${formatAgo(data.lastRefreshAt)}` : 'Noch keine Preise'
+  const parent = PARENT[viewId]
+  const greets = viewId === 'home' && !skin
+  const choose = (id: View) => {
+    if (id === viewId && !skin && !place.name) main.current?.scrollTo({ top: 0, behavior: 'smooth' })
+    else goTo(id)
+  }
 
   return (
     <div className="flex h-full flex-col md:grid md:grid-cols-[220px_1fr] md:pt-[env(safe-area-inset-top)]">
-      <aside className="border-line bg-sidebar hidden min-h-0 flex-col overflow-y-auto border-r px-2 pb-3 md:flex [&>*]:shrink-0">
+      <aside className="border-line bg-sidebar relative z-30 hidden min-h-0 flex-col border-r px-2 pb-2 md:flex">
         <div data-tauri-drag-region className="h-11 shrink-0" />
         <motion.button
           type="button"
           onClick={() => setSearching(true)}
           whileTap={{ scale: 0.98 }}
-          className="border-line bg-surface text-dim hover:text-ink mb-3 flex h-8 items-center gap-2 rounded-lg border px-2.5 touch:h-11"
+          className="border-line bg-surface text-dim hover:text-ink mb-3 flex h-8 shrink-0 items-center gap-2 rounded-lg border px-2.5 touch:h-11"
         >
           <Search className="size-3.5" aria-hidden />
           <span className="flex-1 text-left">Skin suchen</span>
           <Kbd>{shortcut('K')}</Kbd>
         </motion.button>
-        <nav aria-label="Hauptnavigation" className="space-y-0.5">
-          {VIEWS.map(({ id, label: text, icon: Icon }) => (
+        <nav aria-label="Hauptnavigation" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
+          {SIDEBAR.map(({ id, label: text, icon: Icon }) => (
             <motion.button
               key={id}
               type="button"
               aria-current={id === viewId ? 'page' : undefined}
-              onClick={() => setViewId(id)}
+              onClick={() => choose(id)}
               whileHover="hover"
               whileTap="press"
               className={cx(
@@ -131,30 +198,35 @@ export function App() {
               )}
             >
               {id === viewId && <ActivePill id="sidebar" value={viewId} radius={8} />}
-              <ViewIcon icon={Icon} />
+              <ViewIcon>
+                <Icon />
+              </ViewIcon>
               <span className="relative flex-1 text-left">{text}</span>
-              <AnimatePresence>
-                {id === 'alerts' && !!data?.unseenAlerts && <Unseen className="relative text-[11px]">{data.unseenAlerts}</Unseen>}
-              </AnimatePresence>
             </motion.button>
           ))}
         </nav>
-        <div className="shrink! grow" />
-        <RestartButton className="mb-2 w-full" />
-        <button type="button" onClick={() => setViewId('markets')} className="hover:bg-surface rounded-lg px-2.5 py-2 text-left">
+        <RestartButton className="mt-2 w-full" />
+        <button type="button" onClick={() => goTo('markets')} className="hover:bg-surface my-1 shrink-0 rounded-lg px-2.5 py-1.5 text-left">
           <span className="flex items-center gap-2">
             <StatusDot tone={!online || unreachable ? 'bad' : refreshing ? 'busy' : working === active.length ? 'good' : 'warn'} />
             <span className="money">{!online || unreachable ? 'Offline' : `${working} von ${active.length} Seiten live`}</span>
           </span>
           <span className="text-dim block pl-3.5 text-[11px] leading-4">{freshness}</span>
         </button>
+        <AccountMenu goTo={goTo} active={viewId === 'profile' || viewId === 'settings'} />
       </aside>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header
           data-tauri-drag-region
           className="border-line flex h-12 shrink-0 items-center gap-2 border-b px-5 max-md:h-auto max-md:gap-0 max-md:pt-[calc(0.375rem+env(safe-area-inset-top))] max-md:pr-2 max-md:pb-1.5 max-md:pl-4"
         >
-          <div className="min-w-0 flex-1">
+          {parent && !skin && (
+            <IconButton label="Zurück" className="-ml-2.5 md:hidden" onClick={() => goTo(parent)}>
+              <ArrowLeft />
+            </IconButton>
+          )}
+          {greets && <MobileGreeting me={me} onClick={() => goTo('profile')} />}
+          <div className={cx('min-w-0 flex-1', greets && 'max-md:sr-only')}>
             {skin ? (
               <Rise key={skin.id} className="flex min-w-0 items-center gap-1.5">
                 <motion.button
@@ -183,36 +255,47 @@ export function App() {
           <IconButton label="Skin suchen" className="md:hidden" onClick={() => setSearching(true)}>
             <Search />
           </IconButton>
-          <IconButton label="Preise aktualisieren" disabled={refreshing} onClick={refreshPrices}>
+          <IconButton label="Preise aktualisieren" disabled={refreshing} className="touch:max-md:hidden" onClick={refreshPrices}>
             <Spin active={refreshing}>
               <RefreshCw />
             </Spin>
           </IconButton>
-          <IconButton
-            label="Einstellungen"
-            aria-current={viewId === 'settings' ? 'page' : undefined}
-            className={cx('md:hidden', viewId === 'settings' && 'text-accent!')}
-            onClick={() => setViewId('settings')}
-          >
-            <Settings2 />
+          <IconButton label={unseen ? `Mitteilungen, ${unseen} neu` : 'Mitteilungen'} className="relative" onClick={() => setNotified(true)}>
+            <motion.span className="flex" key={unseen} animate={unseen ? { rotate: [0, -16, 13, -8, 0] } : undefined} transition={{ duration: 0.6 }}>
+              <Bell />
+            </motion.span>
+            <AnimatePresence>{unseen > 0 && <Unseen count={unseen} />}</AnimatePresence>
           </IconButton>
         </header>
         {!unreachable && <OfflineBar />}
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          <motion.main
-            key={viewId}
-            layoutScroll
-            inert={skin !== null}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="isolate min-h-0 flex-1 overflow-y-auto"
-          >
-            {unreachable && viewId !== 'settings' ? (
-              <OfflineState />
-            ) : (
-              <Current openItem={openItem} openSearch={() => setSearching(true)} goTo={setViewId} covered={skin !== null} />
+          <PullArea busy={refreshing} onPull={refreshPrices}>
+            {(handlers) => (
+              <motion.main
+                ref={main}
+                key={place.name ? `${viewId}-${place.visit}` : viewId}
+                layoutScroll
+                inert={skin !== null}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="isolate min-h-0 flex-1 overflow-y-auto overscroll-none"
+                {...handlers}
+              >
+                {unreachable && viewId !== 'settings' ? (
+                  <OfflineState />
+                ) : (
+                  <Current
+                    openItem={openItem}
+                    openSearch={() => setSearching(true)}
+                    goTo={goTo}
+                    section={viewId === 'settings' ? (place.name as SettingsSection) : undefined}
+                    tab={viewId === 'alerts' ? (place.name as AlertTab) : undefined}
+                    covered={skin !== null}
+                  />
+                )}
+              </motion.main>
             )}
-          </motion.main>
+          </PullArea>
           <AnimatePresence>{skin && <SkinPage key={skin.id} name={skin.name} onClose={closeItem} />}</AnimatePresence>
         </div>
       </div>
@@ -220,56 +303,112 @@ export function App() {
         aria-label="Hauptnavigation"
         className="touch:typing:hidden shrink-0 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] max-[359px]:px-1.5 md:hidden"
       >
-        <div className="border-line bg-surface grid grid-cols-6 rounded-full border p-1 max-[359px]:px-0.5">
-          {TABS.map(({ id, label: text, short = text, icon: Icon }) => (
-            <motion.button
-              key={id}
-              type="button"
-              aria-label={short === text ? undefined : text}
-              aria-current={id === viewId ? 'page' : undefined}
-              onClick={() => setViewId(id)}
-              whileTap="press"
-              className={cx(
-                'relative flex h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] leading-3 font-medium tracking-tight max-[359px]:text-[9.5px] [&_svg]:size-5',
-                id === viewId ? 'text-ink [&_svg]:text-accent' : 'text-soft',
-              )}
-            >
-              {id === viewId && <ActivePill id="tabs" value={viewId} />}
-              <ViewIcon icon={Icon} />
-              <span className="relative">{short}</span>
-              <AnimatePresence>
-                {id === 'alerts' && !!data?.unseenAlerts && (
-                  <Unseen className="absolute top-0.5 left-1/2 ml-1.5 text-[10px]">
-                    {data.unseenAlerts}
-                    <span className="sr-only"> neu</span>
-                  </Unseen>
+        <div className="border-line bg-surface grid grid-cols-5 rounded-full border p-1 max-[359px]:px-0.5">
+          {TABS.map(({ id, label: text, short = text, icon: Icon }) => {
+            const isActive = id === (parent ?? viewId)
+            return (
+              <motion.button
+                key={id}
+                type="button"
+                aria-label={short === text ? undefined : text}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => choose(id)}
+                whileTap="press"
+                className={cx(
+                  'relative flex h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] leading-3 font-medium tracking-tight max-[359px]:text-[9.5px] [&_svg]:size-5',
+                  isActive ? 'text-ink [&_svg]:text-accent' : 'text-soft',
                 )}
-              </AnimatePresence>
-            </motion.button>
-          ))}
+              >
+                {isActive && <ActivePill id="tabs" value={parent ?? viewId} />}
+                <ViewIcon>
+                  {id === 'profile' ? (
+                    <Avatar
+                      name={me.name}
+                      picture={me.picture}
+                      isSkin={me.isSkin}
+                      glow={me.profile?.favorite?.rarityColor}
+                      className={cx('size-5! ring-2', isActive ? 'ring-accent' : 'ring-transparent')}
+                    />
+                  ) : (
+                    <Icon />
+                  )}
+                </ViewIcon>
+                <span className="relative">{short}</span>
+              </motion.button>
+            )
+          })}
         </div>
       </nav>
-      <SearchPalette open={searching} onClose={() => setSearching(false)} openItem={openItem} />
+      <SearchPalette actions={actions} open={searching} onClose={() => setSearching(false)} openItem={openItem} />
+      <NotificationsPanel
+        open={notified}
+        onClose={() => setNotified(false)}
+        openItem={openItem}
+        openSearch={() => setSearching(true)}
+        goTo={goTo}
+      />
     </div>
   )
 }
 
 const WIGGLE = { type: 'spring', visualDuration: 0.25, bounce: 0.5 } as const
 
-const ViewIcon = ({ icon: Icon }: { icon: ComponentType }) => (
+const ViewIcon = ({ children }: { children: ReactNode }) => (
   <motion.span variants={{ hover: { rotate: -10, scale: 1.15 }, press: { rotate: 0, scale: 0.82 } }} transition={WIGGLE} className="relative inline-flex">
-    <Icon />
+    {children}
   </motion.span>
 )
 
-const Unseen = ({ className, children }: { className: string; children: ReactNode }) => (
+const Unseen = ({ count }: { count: number }) => (
   <motion.span
+    aria-hidden
     initial={{ scale: 0 }}
     animate={{ scale: 1 }}
     exit={{ scale: 0 }}
     transition={{ type: 'spring', visualDuration: 0.35, bounce: 0.5 }}
-    className={cx('bg-accent money rounded-full px-1.5 leading-4 font-semibold text-on-accent', className)}
+    className="bg-accent money absolute top-0 right-0 min-w-4 translate-x-1/4 -translate-y-1/4 rounded-full px-1 text-center text-[10px] leading-4 font-semibold text-on-accent touch:translate-x-0 touch:translate-y-0.5"
   >
-    {children}
+    {count > 9 ? '9+' : count}
   </motion.span>
 )
+
+const MobileGreeting = ({ me, onClick }: { me: Me; onClick: () => void }) => (
+  <motion.button type="button" aria-label="Dein Profil" onClick={onClick} whileTap={{ scale: 0.97 }} className="flex min-w-0 flex-1 items-center gap-2.5 text-left md:hidden">
+    <Avatar name={me.name} picture={me.picture} isSkin={me.isSkin} glow={me.profile?.favorite?.rarityColor} className="size-10" />
+    <span className="min-w-0">
+      <span className="text-dim block text-[11px] leading-4">{greeting()}</span>
+      <span className="block truncate text-base leading-5 font-semibold tracking-tight">{me.name}</span>
+    </span>
+  </motion.button>
+)
+
+function PullArea({ busy, onPull, children }: {
+  busy: boolean | undefined
+  onPull: () => void
+  children: (handlers: ReturnType<typeof usePull>['handlers']) => ReactNode
+}) {
+  const { pull, handlers } = usePull(onPull)
+  const y = useTransform(pull, (distance) => distance - 44)
+  const opacity = useTransform(pull, [12, 40], [0, 1])
+  const rotate = useTransform(pull, [PULL_DISTANCE - 14, PULL_DISTANCE], [0, 180])
+  return (
+    <>
+      <motion.span
+        aria-hidden
+        style={{ y, opacity }}
+        className="border-line bg-raised text-accent pointer-events-none absolute top-0 left-1/2 z-10 -ml-4.5 flex size-9 items-center justify-center rounded-full border shadow-lg shadow-black/20"
+      >
+        <Spin active={busy}>
+          {busy ? (
+            <RefreshCw className="size-4" />
+          ) : (
+            <motion.span style={{ rotate }} className="flex">
+              <ArrowDown className="size-4" />
+            </motion.span>
+          )}
+        </Spin>
+      </motion.span>
+      {children(handlers)}
+    </>
+  )
+}

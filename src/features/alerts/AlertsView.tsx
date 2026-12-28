@@ -1,7 +1,7 @@
 import { Bell, LockKeyhole, Plus, Search, Tag, TriangleAlert } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { type ReactNode, useMemo, useState } from 'react'
-import type { ViewProps } from '@/App'
+import type { AlertTab, ViewProps } from '@/App'
 import { Button } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Controls'
 import { Card, EmptyState, Skeleton } from '@/components/ui/Display'
@@ -16,8 +16,6 @@ import { LockCalendar } from './LockCalendar'
 import { lockDays } from './locks'
 import { happeningsOf, hasGoal } from './logic'
 
-type Tab = 'goals' | 'bargains' | 'locks'
-
 const TabLabel = ({ icon, text, count }: { icon: ReactNode; text: string; count: number }) => (
   <span className="flex items-center gap-1.5 [&_svg]:size-3.5 max-[379px]:[&_svg]:hidden">
     {icon}
@@ -31,7 +29,7 @@ const TabLabel = ({ icon, text, count }: { icon: ReactNode; text: string; count:
 )
 
 export function AlertsView(props: ViewProps) {
-  const [tab, setTab] = useState<Tab>('goals')
+  const [tab, setTab] = useState<AlertTab>(props.tab ?? 'goals')
   const goals = useEntries().data?.filter(hasGoal).length ?? 0
   const bargains = useBargains().data?.filter(({ checkFirst }) => !checkFirst).length ?? 0
   const locks = lockDays(useStoredInventory().data?.items ?? []).reduce((sum, { pieces }) => sum + pieces, 0)

@@ -3,6 +3,7 @@ import { useCallback, useId, useState } from 'react'
 import type { useDayPicker } from '@/features/compare/useDayPicker'
 import { formatMoney } from '@/lib/format'
 import type { DepotPoint } from './depot'
+import { dayName } from './useDepotCurve'
 
 const HEIGHT = 156
 const TOP = 58
@@ -11,11 +12,7 @@ const SIDE = 14
 const DRAW = { duration: 0.8, ease: [0.2, 0.8, 0.2, 1] } as const
 const FOLLOW = { type: 'spring', visualDuration: 0.12, bounce: 0 } as const
 
-export function DepotChart({ points, picker, labelOf }: {
-  points: DepotPoint[]
-  picker: ReturnType<typeof useDayPicker>
-  labelOf: (point: DepotPoint) => string
-}) {
+export function DepotChart({ points, picker }: { points: DepotPoint[]; picker: ReturnType<typeof useDayPicker> }) {
   const [width, setWidth] = useState(0)
   const shade = useId()
   const measure = useCallback((node: HTMLElement | null) => {
@@ -43,7 +40,7 @@ export function DepotChart({ points, picker, labelOf }: {
       ref={measure}
       {...picker.slider}
       aria-label="Tag im Depotverlauf"
-      aria-valuetext={`${labelOf(point)}: ${formatMoney(point.cents)}`}
+      aria-valuetext={`${dayName(point)}: ${formatMoney(point.cents)}`}
       className="touch-pan-y"
     >
       {width > 0 && (
@@ -108,10 +105,10 @@ export function DepotChart({ points, picker, labelOf }: {
             transition={FOLLOW}
           />
           <text x={SIDE} y={HEIGHT - 9} className="fill-dim text-[10px]">
-            {labelOf(first)}
+            {dayName(first)}
           </text>
           <text x={width - SIDE} y={HEIGHT - 9} textAnchor="end" className="fill-dim text-[10px]">
-            {labelOf(last)}
+            {dayName(last)}
           </text>
         </svg>
       )}

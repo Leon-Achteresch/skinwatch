@@ -1,19 +1,20 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { RefreshCw } from 'lucide-react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@/components/ui/Overlay'
 import { type Backend, setBackend } from '@/lib/api'
 import { createMockBackend } from '@/lib/mock'
 import { createQueryClient } from '@/lib/queries'
 import { readRecent, rememberItem } from './recent'
-import { SearchPalette } from './SearchPalette'
+import { type Action, matchActions, SearchPalette } from './SearchPalette'
 
 const REDLINE = 'AK-47 | Redline (Field-Tested)'
 const STATTRAK = 'StatTrak™ AK-47 | Redline (Field-Tested)'
 const item = (name: string) => ({ name, imageUrl: null, category: null, rarityColor: null })
 
-function show(failSearch: () => boolean = () => false, mock = createMockBackend()) {
+function show(failSearch: () => boolean = () => false, mock = createMockBackend(), actions: Action[] = []) {
   const calls = vi.fn()
   const backend: Backend = {
     on: mock.on,
@@ -29,7 +30,7 @@ function show(failSearch: () => boolean = () => false, mock = createMockBackend(
   render(
     <QueryClientProvider client={createQueryClient()}>
       <ToastProvider>
-        <SearchPalette open onClose={onClose} openItem={openItem} />
+        <SearchPalette actions={actions} open onClose={onClose} openItem={openItem} />
       </ToastProvider>
     </QueryClientProvider>,
   )
@@ -44,7 +45,7 @@ beforeEach(() => {
 })
 
 describe('SearchPalette', () => {
-  it('opens the chosen item with the keyboard and remembers it', async () => {
+  it('opens the chosen item with the keyboard', async () => {
     const { input, openItem, onClose } = show()
     await userEvent.type(input, 'redline')
     await screen.findByText('2 Treffer')
@@ -53,7 +54,19 @@ describe('SearchPalette', () => {
     await userEvent.keyboard('{Enter}')
     expect(openItem).toHaveBeenCalledWith(STATTRAK)
     expect(onClose).toHaveBeenCalled()
-    expect(readRecent().map(({ name }) => name)).toEqual([STATTRAK])
+  })
+
+  it('puts matching actions before the skins and runs the chosen one', async () => {
+    const run = vi.fn()
+    const redo = { label: 'Preise aktualisieren', words: 'neu laden redline', icon: RefreshCw, run }
+    const { input, openItem, onClose } = show(undefined, undefined, [redo])
+    await userEvent.type(input, 'redline')
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(3))
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Preise aktualisieren')
+    await userEvent.keyboard('{Enter}')
+    expect(run).toHaveBeenCalledOnce()
+    expect(onClose).toHaveBeenCalled()
+    expect(openItem).not.toHaveBeenCalled()
   })
 
   it('waits for the typing to stop before it searches', async () => {
@@ -120,6 +133,23 @@ describe('SearchPalette', () => {
     rememberItem(item(REDLINE))
     show()
     expect(screen.getByRole('option', { name: /Redline/ })).toBeVisible()
+  })
+})
+
+describe('matching actions', () => {
+  const action = (label: string, words?: string): Action => ({ label, words, icon: RefreshCw, run: () => undefined })
+  const actions = [action('Preise aktualisieren', 'neu laden'), action('Passwort und Sicherheit', 'Geräte Konto')]
+  const found = (term: string) => matchActions(actions, term).map(({ label }) => label)
+
+  it('wants every word at the start of a word', () => {
+    expect(found('konto PASS')).toEqual(['Passwort und Sicherheit'])
+    expect(found('neu')).toEqual(['Preise aktualisieren'])
+    expect(found('ort')).toEqual([])
+    expect(found('passwort preise')).toEqual([])
+  })
+
+  it('shows none without a term', () => {
+    expect(found('  ')).toEqual([])
   })
 })
 

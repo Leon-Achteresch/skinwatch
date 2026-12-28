@@ -1,0 +1,94 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, test, vi } from 'vitest'
+import type { AlertEvent } from '@/bindings/AlertEvent'
+import type { Bargain } from '@/bindings/Bargain'
+import type { InventoryItem } from '@/bindings/InventoryItem'
+import type { Plan } from '@/bindings/Plan'
+import type { SkinInsight } from '@/bindings/SkinInsight'
+import { renderWithBackend } from '@/features/settings/testing'
+import { rememberItem } from '@/features/search/recent'
+import { createMockBackend } from '@/lib/mock'
+import { greeting } from './greeting'
+import { tipsOf } from './ForYou'
+import { HomeView } from './HomeView'
+
+const DAY = 86_400_000
+const NOW = new Date(2026, 11, 28, 12).getTime()
+const item = (name: string) => ({ name, imageUrl: null, category: null, rarityColor: null })
+const hit = (name: string, at: number) => ({ item: item(name), marketName: 'Skinport', totalCents: 1_000, at }) as AlertEvent
+const bargain = (name: string, totalCents: number, wanted = false, checkFirst = false) =>
+  ({ item: item(name), offer: { totalCents }, referenceCents: 10_000, wanted, checkFirst, resaleCents: null }) as Bargain
+const owned = (name: string, tradableAfter: number | null = null) =>
+  ({ assetId: name, item: item(name), quantity: 1, marketable: true, tradableAfter, bestSellCents: 2_500, instantSellCents: null, purchase: null }) as InventoryItem
+const insight = (name: string, week: number, month: number) =>
+  ({ item: item(name), signal: { advice: 'normal', trendBps: Math.round((week / month - 1) * 10_000), weekMedianCents: week, monthMedianCents: month } }) as SkinInsight
+const plan = (netCents: number, sides: ('buy' | 'sell')[]) => ({ netCents, steps: sides.map((side) => ({ side, item: item(side) })) }) as Plan
+const nothing = { alerts: [], bargains: [], items: [], insights: [], plan: undefined }
+
+afterEach(() => localStorage.clear())
+
+test('puts the hit first and never names the same skin twice', () => {
+  const tips = tipsOf(
+    {
+      ...nothing,
+      alerts: [hit('AWP | Asiimov (Field-Tested)', NOW - 2 * DAY), hit('★ Butterfly Knife', NOW - DAY)],
+      bargains: [bargain('★ Butterfly Knife', 5_000, true), bargain('AK-47 | Redline (Field-Tested)', 8_000, true), bargain('P250 | Sand Dune', 2_000)],
+      plan: plan(-4_000, ['sell', 'buy']),
+    },
+    NOW,
+  )
+  expect(tips.map(({ key }) => key)).toEqual(['hit', 'plan', 'deal'])
+  expect(tips[0]!.text).toBe('Butterfly Knife auf Skinport')
+  expect(tips[1]).toMatchObject({ item: { name: 'buy' }, leadsTo: 'plan' })
+  expect(tips[2]).toMatchObject({ label: 'Von deiner Kaufliste', title: '20 % günstiger', leadsTo: 'item' })
+})
+
+test('leaves out old hits, doubtful prices and plans without steps', () => {
+  expect(tipsOf({ ...nothing, alerts: [hit('A', NOW - 4 * DAY)], bargains: [bargain('B', 100, false, true)], plan: plan(0, []) }, NOW)).toEqual([])
+})
+
+test('tells which skin opens next and which way the own skins move, four tips at most', () => {
+  const known = {
+    ...nothing,
+    items: [owned('locked', NOW + DAY), owned('riser'), owned('loser')],
+    insights: [insight('riser', 1_200, 1_000), insight('loser', 700, 1_000)],
+  }
+  const tips = tipsOf(known, NOW)
+  expect(tips.map(({ key, leadsTo }) => [key, leadsTo])).toEqual([['lock', 'locks'], ['up', 'item'], ['down', 'item']])
+  expect(tips[0]!.title).not.toContain(',')
+  expect(tipsOf({ ...known, alerts: [hit('A', NOW)], bargains: [bargain('B', 100)] }, NOW).map(({ key }) => key)).toEqual(['hit', 'deal', 'lock', 'up'])
+})
+
+test('greets by the time of day', () => {
+  const at = (hour: number) => greeting(new Date(2026, 11, 28, hour))
+  expect([4, 5, 11, 18].map(at)).toEqual(['Noch wach', 'Guten Morgen', 'Hallo', 'Guten Abend'])
+})
+
+test('shows depot, tips and the skins seen last and leads on', async () => {
+  rememberItem({ ...item('AWP | Asiimov (Field-Tested)'), imageUrl: 'https://pictures.example/awp.png' })
+  const props = { openItem: vi.fn(), openSearch: vi.fn(), goTo: vi.fn() }
+  renderWithBackend(<HomeView {...props} />)
+  expect(await screen.findByRole('heading', { name: 'Für dich' })).toBeInTheDocument()
+  await userEvent.click(within(screen.getByRole('region', { name: 'Zuletzt angesehen' })).getByTitle('AWP | Asiimov (Field-Tested)'))
+  expect(props.openItem).toHaveBeenCalledWith('AWP | Asiimov (Field-Tested)')
+  await userEvent.click(screen.getByRole('button', { name: 'Schnäppchen' }))
+  expect(props.goTo).toHaveBeenCalledWith('alerts', 'bargains')
+})
+
+test('leads a new account through the first steps instead of empty boxes', async () => {
+  const props = { openItem: vi.fn(), openSearch: vi.fn(), goTo: vi.fn() }
+  const mock = createMockBackend()
+  renderWithBackend(<HomeView {...props} />, {
+    get_state: async () => ({ ...(await mock.call('get_state')), account: null, unseenAlerts: 0 }),
+    get_inventory: async () => null as never,
+    list_entries: async () => [],
+    list_alerts: async () => [],
+    list_notices: async () => [],
+    list_bargains: async () => [],
+    get_profile: async () => ({ ...(await mock.call('get_profile')), badges: {} }),
+  })
+  expect(await screen.findByRole('heading', { name: 'Erste Schritte' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Für dich' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Zuletzt passiert' })).not.toBeInTheDocument()
+})

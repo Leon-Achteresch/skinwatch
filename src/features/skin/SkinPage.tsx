@@ -13,6 +13,7 @@ import { PriceHistory } from '@/features/compare/PriceHistory'
 import { marketsByRelevance, rangeOf } from '@/features/compare/ranking'
 import { rarityName } from '@/features/compare/rarity'
 import { ContractDialog } from '@/features/contract/ContractDialog'
+import { rememberItem } from '@/features/search/recent'
 import { type Piece, pieceOf } from '@/features/tryon/model'
 import { call, errorCode, errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
@@ -90,6 +91,9 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
   const ownCopy = ownedHere.find(({ floatValue }) => floatValue !== null)
   const isSpecial = useWorthMore(ownCopy)
   const item = found?.item ?? data?.item ?? ownedHere[0]?.item ?? { name, imageUrl: null, category: null, rarityColor: null }
+  useEffect(() => {
+    if (item.imageUrl) rememberItem(item)
+  }, [item.name, item.imageUrl])
   const current: SkinVariant = found ?? { item, wear: null, edition: 'normal', phase: null, buy: null }
   const siblings = variants.filter(({ edition, phase }) => edition === current.edition && phase === current.phase)
   const solid = Boolean(skin.data?.details) || item.category === 'Messer'

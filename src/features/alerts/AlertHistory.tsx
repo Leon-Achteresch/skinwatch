@@ -58,7 +58,7 @@ export function AlertHistory({ happenings, openItem, goTo }: { happenings: Happe
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="@container flex flex-col gap-4">
       {groupByDay(happenings.slice(0, limit)).map(({ day, happenings: list }) => (
         <div key={day}>
           <h3 className="label-mono mb-2">{dayLabel(list[0]?.at ?? 0)}</h3>
@@ -67,11 +67,7 @@ export function AlertHistory({ happenings, openItem, goTo }: { happenings: Happe
               <AnimatePresence initial={false}>
                 {list.map((happening) => (
                   <ListRow key={happening.key} className="hover:bg-raised/60 first:rounded-t-2xl last:rounded-b-2xl">
-                    {'alert' in happening ? (
-                      <AlertRow alert={happening.alert} isNew={isNew(happening)} openItem={openItem} />
-                    ) : (
-                      <NoticeRow notice={happening.notice} isNew={isNew(happening)} openItem={openItem} goTo={goTo} />
-                    )}
+                    <HappeningRow happening={happening} isNew={isNew(happening)} openItem={openItem} goTo={goTo} />
                   </ListRow>
                 ))}
               </AnimatePresence>
@@ -88,8 +84,11 @@ export function AlertHistory({ happenings, openItem, goTo }: { happenings: Happe
   )
 }
 
+export const HappeningRow = ({ happening, ...props }: { happening: Happening; isNew: boolean } & Pick<ViewProps, 'openItem' | 'goTo'>) =>
+  'alert' in happening ? <AlertRow alert={happening.alert} {...props} /> : <NoticeRow notice={happening.notice} {...props} />
+
 const ROW =
-  'relative grid min-h-16 grid-cols-[56px_minmax(0,1fr)_auto_44px_28px] items-center gap-x-3 px-4 py-2.5 max-desk:grid-cols-[56px_minmax(0,1fr)_auto] max-desk:gap-y-1.5'
+  'relative grid min-h-16 grid-cols-[56px_minmax(0,1fr)_auto_44px_28px] items-center gap-x-3 px-4 py-2.5 @max-2xl:grid-cols-[56px_minmax(0,1fr)_auto] @max-2xl:gap-y-1.5'
 
 const Time = ({ at, className = '' }: { at: number; className?: string }) => (
   <time dateTime={new Date(at).toISOString()} className={`text-dim money text-right text-xs ${className}`}>
@@ -111,20 +110,20 @@ function AlertRow({ alert, isNew, openItem }: { alert: AlertEvent; isNew: boolea
         </button>
         {isNew && <Badge tone="accent">Neu</Badge>}
       </div>
-      <div className="money text-right max-desk:col-span-2 max-desk:col-start-1 max-desk:row-start-2 max-desk:text-left">
+      <div className="money text-right @max-2xl:col-span-2 @max-2xl:col-start-1 @max-2xl:row-start-2 @max-2xl:text-left">
         <p>
           <span className="text-soft">{alert.side === 'sell' ? 'Verkaufen für' : 'Kaufen für'}</span>{' '}
           <span className="text-lg leading-6 font-medium">{formatMoney(alert.totalCents)}</span>
         </p>
-        <p className="text-dim flex items-center justify-end gap-1 text-[11px] leading-4 max-desk:justify-start">
+        <p className="text-dim flex items-center justify-end gap-1 text-[11px] leading-4 @max-2xl:justify-start">
           <MarketMark id={marketIds.get(alert.marketName) ?? ''} name={alert.marketName} className={SMALL_MARK} />
           {alert.marketName}, Ziel {formatMoney(alert.targetCents)}
         </p>
       </div>
-      <Time at={alert.at} className="max-desk:row-start-2" />
+      <Time at={alert.at} className="@max-2xl:row-start-2" />
       <IconButton
         label={`${alert.item.name} auf ${alert.marketName} öffnen`}
-        className="relative z-10 max-desk:col-start-3 max-desk:row-start-1 max-desk:-mr-2 max-desk:justify-self-end"
+        className="relative z-10 @max-2xl:col-start-3 @max-2xl:row-start-1 @max-2xl:-mr-2 @max-2xl:justify-self-end"
         onClick={open}
       >
         <ExternalLink />
@@ -152,10 +151,10 @@ function NoticeRow({ notice, isNew, openItem, goTo }: { notice: Notice; isNew: b
   return (
     <div className={ROW}>
       <NoticePicture notice={notice} className="h-11 w-14" />
-      <div className="desk:col-span-2 flex min-w-0 items-center gap-2">
+      <div className="@2xl:col-span-2 flex min-w-0 items-center gap-2">
         <button type="button" onClick={() => (item ? openItem(item.name) : goTo('inventory'))} className={ROW_BUTTON}>
           <span className="min-w-0">
-            <span className="desk:truncate block font-medium">{title}</span>
+            <span className="@2xl:truncate block font-medium">{title}</span>
             <span className="text-dim money block text-[11px] leading-4" title={text}>
               {text}
             </span>

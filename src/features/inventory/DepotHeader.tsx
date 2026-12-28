@@ -6,17 +6,16 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Controls'
 import { Card, ItemImage } from '@/components/ui/Display'
 import { AnimatedMoney, Reveal, Rise, Spin } from '@/components/ui/Motion'
-import { startOfDay } from '@/features/compare/series'
-import { useDayPicker } from '@/features/compare/useDayPicker'
 import { cx } from '@/lib/cx'
 import { formatAgo, formatCount, formatMoney, formatRoundMoney, formatShare, formatSignedMoney, formatTrend, splitName } from '@/lib/format'
 import { usePlatform } from '@/lib/platform'
 import { useDepot } from '@/lib/queries'
-import { type Balance, balanceOf, DAY, type DepotPoint, depotPoints } from './depot'
+import { type Balance, balanceOf, type DepotPoint } from './depot'
 import { DepotChart } from './DepotChart'
 import { countPieces, hiddenText } from './model'
 import { OwnInventoryButton } from './OwnInventoryButton'
 import { PurchaseDialog } from './PurchaseDialog'
+import { dayName, useDepotCurve } from './useDepotCurve'
 
 const RANGES = [
   { value: '30', label: '30 Tage' },
@@ -26,8 +25,6 @@ const RANGES = [
 type Range = (typeof RANGES)[number]['value']
 
 const NOTEWORTHY_CENTS = 100
-const shortDate = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short' })
-const labelOf = ({ at }: DepotPoint) => (at === startOfDay(Date.now()) ? 'Heute' : shortDate.format(at))
 
 export function DepotHeader({ inventory, reloading, onReload, onImport, openItem }: {
   inventory: Inventory
@@ -42,15 +39,9 @@ export function DepotHeader({ inventory, reloading, onReload, onImport, openItem
   const [range, setRange] = useState<Range>('30')
   const [editing, setEditing] = useState(false)
   const balance = useMemo(() => balanceOf(items), [items])
-  const points = useMemo(() => (depot ? depotPoints(depot, totalBestCents, Date.now()) : []), [depot, totalBestCents])
   const recordedDays = depot?.days.length ?? 0
   const ranges = RANGES.filter((_, index) => index === 0 || recordedDays > Number(RANGES[index - 1]!.value))
-  const since = startOfDay(Date.now()) - Number(range) * DAY
-  const shown = ranges.length > 1 ? points.filter(({ at }) => at >= since) : points
-  const [first, last] = [shown[0]?.at ?? 0, shown.at(-1)?.at ?? 1]
-  const picker = useDayPicker(shown.map(({ at }) => at), (day) => (day - first) / (last - first), 1)
-  const picked = picker.isPicking ? shown[picker.index] : undefined
-  const point = picked ?? points.at(-1)
+  const { shown, picker, picked, point } = useDepotCurve(totalBestCents, ranges.length > 1 ? Number(range) : null)
   const unpriced = countPieces(items.filter((owned) => owned.marketable && owned.bestSellCents === null))
   const isPriced = !items.length || items.some((owned) => owned.bestSellCents !== null)
   const pieces = countPieces(items)
@@ -68,7 +59,7 @@ export function DepotHeader({ inventory, reloading, onReload, onImport, openItem
         <div className="relative flex max-desk:flex-col">
           <div className="relative z-10 flex w-[19rem] shrink-0 flex-col justify-center py-4 pl-5 max-desk:w-full max-desk:pr-5 max-desk:pb-0">
             <p className="label-mono">
-              {picked ? labelOf(picked) : 'Dein Depot'}
+              {picked ? dayName(picked) : 'Dein Depot'}
               {picked?.estimated && ' · geschätzt'}
             </p>
             <p className="money mt-1 text-3xl leading-9 font-semibold tracking-tight">
@@ -89,7 +80,7 @@ export function DepotHeader({ inventory, reloading, onReload, onImport, openItem
             )}
           </div>
           <div className="relative min-w-0 flex-1">
-            {shown.length > 1 && isPriced ? <DepotChart points={shown} picker={picker} labelOf={labelOf} /> : <div className="desk:h-36" />}
+            {shown.length > 1 && isPriced ? <DepotChart points={shown} picker={picker} /> : <div className="desk:h-36" />}
             <div className="desk:right-19 absolute top-3 right-3 flex items-center gap-2 max-desk:top-1">
               {guessed && <span className="text-dim text-[11px]">gestrichelt = geschätzt</span>}
               {ranges.length > 1 && <Segmented label="Zeitraum" value={range} onChange={setRange} options={ranges.map((option) => ({ ...option }))} />}
@@ -148,7 +139,7 @@ function Movements({ point, isToday, started }: { point: DepotPoint | undefined;
   )
 }
 
-function Movement({ cents, label }: { cents: number; label: string }) {
+export function Movement({ cents, label }: { cents: number; label: string }) {
   const Icon = cents > 0 ? ArrowUpRight : cents < 0 ? ArrowDownRight : Minus
   return (
     <span

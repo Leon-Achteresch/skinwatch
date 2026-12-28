@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Offer } from '@/bindings/Offer'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { ToastProvider } from '@/components/ui/Overlay'
+import { readRecent } from '@/features/search/recent'
 import { type Backend, type Commands, setBackend } from '@/lib/api'
 import { createMockBackend } from '@/lib/mock'
 import { createQueryClient } from '@/lib/queries'
@@ -344,6 +345,13 @@ describe('SkinPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Selbst bauen statt kaufen/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Trade-Up-Rechner' })
     expect(await within(dialog).findByText(/Durchschnitt, kein Versprechen/)).toBeVisible()
+  })
+
+  it('remembers the skin for the start page and the search', async () => {
+    localStorage.clear()
+    show(REDLINE)
+    await waitFor(() => expect(readRecent().map(({ name }) => name)).toEqual([REDLINE]))
+    localStorage.clear()
   })
 
   it('gives the focus back when it closes, but only when nothing else took it', async () => {
