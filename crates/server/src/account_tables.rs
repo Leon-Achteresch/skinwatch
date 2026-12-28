@@ -25,7 +25,7 @@ const TABLES: [Table; 10] = [
                 SELECT coalesce(jsonb_agg(to_jsonb(entry) || jsonb_build_object(
                     'created_at', (extract(epoch FROM created_at) * 1000)::bigint
                 ) ORDER BY id), '[]')
-                FROM skinwatch.entries entry
+                FROM entries entry
             )",
     },
     Table {
@@ -42,7 +42,7 @@ const TABLES: [Table; 10] = [
                 SELECT coalesce(jsonb_agg(to_jsonb(alert) || jsonb_build_object(
                     'at', (extract(epoch FROM at) * 1000)::bigint
                 ) ORDER BY id), '[]')
-                FROM skinwatch.alerts alert
+                FROM alerts alert
             )",
     },
     Table {
@@ -58,14 +58,14 @@ const TABLES: [Table; 10] = [
                 SELECT coalesce(jsonb_agg(jsonb_build_object(
                     'id', id, 'name', name, 'budgetCents', budget_cents, 'slots', slots
                 ) ORDER BY id), '[]')
-                FROM skinwatch.loadouts
+                FROM loadouts
             )",
     },
     Table {
         name: "settings",
         key: "name",
         rows: "SELECT key AS name, value FROM jsonb_each(nullif(account -> 'settings', 'null'))",
-        part: "'settings', (SELECT jsonb_object_agg(name, value) FROM skinwatch.settings)",
+        part: "'settings', (SELECT jsonb_object_agg(name, value) FROM settings)",
     },
     Table {
         name: "market_settings",
@@ -77,11 +77,11 @@ const TABLES: [Table; 10] = [
         part: "
             'enabled', (
                 SELECT coalesce(jsonb_object_agg(market, enabled) FILTER (WHERE enabled IS NOT NULL), '{}')
-                FROM skinwatch.market_settings
+                FROM market_settings
             ),
             'fees', (
                 SELECT coalesce(jsonb_object_agg(market, fees) FILTER (WHERE fees IS NOT NULL), '{}')
-                FROM skinwatch.market_settings
+                FROM market_settings
             )",
     },
     Table {
@@ -100,7 +100,7 @@ const TABLES: [Table; 10] = [
                 SELECT jsonb_build_object(
                     'steamId', steam_id, 'name', name, 'avatarUrl', avatar_url, 'verified', verified
                 )
-                FROM skinwatch.steam_account LIMIT 1
+                FROM steam_account LIMIT 1
             )",
     },
     Table {
@@ -126,11 +126,11 @@ const TABLES: [Table; 10] = [
                             SELECT coalesce(jsonb_agg(to_jsonb(item) || jsonb_build_object(
                                 'tradable_after', (extract(epoch FROM tradable_after) * 1000)::bigint
                             ) ORDER BY place), '[]')
-                            FROM skinwatch.inventory item
+                            FROM inventory item
                         )
                     )
                 )
-                FROM skinwatch.steam_account WHERE inventory_at IS NOT NULL LIMIT 1
+                FROM steam_account WHERE inventory_at IS NOT NULL LIMIT 1
             )",
     },
     Table {
@@ -149,7 +149,7 @@ const TABLES: [Table; 10] = [
                     'bought_at', (extract(epoch FROM bought_at) * 1000)::bigint,
                     'sold_at', (extract(epoch FROM sold_at) * 1000)::bigint
                 ) ORDER BY id), '[]')
-                FROM skinwatch.purchases purchase
+                FROM purchases purchase
             )",
     },
     Table {
@@ -167,7 +167,7 @@ const TABLES: [Table; 10] = [
                     'day', day, 'waitCents', wait_cents, 'instantCents', instant_cents,
                     'movedCents', moved_cents, 'pieces', pieces, 'unpriced', unpriced
                 ) ORDER BY day), '[]')
-                FROM skinwatch.depot_days
+                FROM depot_days
             )",
     },
     Table {
@@ -183,36 +183,44 @@ const TABLES: [Table; 10] = [
                 SELECT coalesce(jsonb_agg(to_jsonb(notice) || jsonb_build_object(
                     'at', (extract(epoch FROM at) * 1000)::bigint
                 ) ORDER BY at, key), '[]')
-                FROM skinwatch.notices notice
+                FROM notices notice
             )",
     },
 ];
 
-pub async fn read(client: &Client) -> Result<String, Error> {
+pub async fn read(client: &Client, account: &str) -> Result<String, Error> {
+    let own = TABLES.map(|Table { name, .. }| {
+        format!("{name} AS (SELECT * FROM skinwatch.{name} WHERE account = $1)")
+    });
     let parts = TABLES.map(|table| table.part).join(",");
-    let account = format!("SELECT jsonb_build_object({parts})::text");
-    client.query_one(&account, &[]).await?.try_get(0)
+    let whole = format!(
+        "WITH {} SELECT jsonb_build_object({parts})::text",
+        own.join(",")
+    );
+    client.query_one(&whole, &[&account]).await?.try_get(0)
 }
 
-pub async fn write(client: &mut Client, data: &AccountData) -> Result<(), Error> {
-    let account = json!(data).to_string();
+pub async fn write(client: &mut Client, account: &str, data: &AccountData) -> Result<(), Error> {
+    let data = json!(data).to_string();
     let transaction = client.transaction().await?;
     for Table {
         name, key, rows, ..
     } in &TABLES
     {
         let rows = format!(
-            "SELECT found.* FROM (SELECT $1::text::jsonb AS account) AS whole, LATERAL ({rows}) AS found"
+            "SELECT found.*, $2::text AS account
+             FROM (SELECT $1::text::jsonb AS account) AS whole, LATERAL ({rows}) AS found"
         );
         let changed = format!(
-            "WITH new AS ({rows}) DELETE FROM skinwatch.{name} old WHERE NOT EXISTS (
+            "WITH new AS ({rows}) DELETE FROM skinwatch.{name} old
+             WHERE old.account = $2 AND NOT EXISTS (
                  SELECT 1 FROM new
                  WHERE new.{key} = old.{key} AND ROW(new.*) IS NOT DISTINCT FROM ROW(old.*)
              )"
         );
         let missing = format!("INSERT INTO skinwatch.{name} {rows} ON CONFLICT DO NOTHING");
-        transaction.execute(&changed, &[&account]).await?;
-        transaction.execute(&missing, &[&account]).await?;
+        transaction.execute(&changed, &[&data, &account]).await?;
+        transaction.execute(&missing, &[&data, &account]).await?;
     }
     transaction.commit().await
 }

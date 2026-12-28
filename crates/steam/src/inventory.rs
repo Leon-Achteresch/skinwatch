@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use skinwatch_core::http::{Http, HttpError};
 use skinwatch_core::names::with_phase;
 use skinwatch_core::types::{AppliedSticker, UnixMs};
+use skinwatch_core::unpacked_size;
 
 use crate::SteamError;
 use crate::catalog::Catalog;
@@ -17,10 +18,13 @@ const IMAGE_URL: &str = "https://community.akamai.steamstatic.com/economy/image"
 const PAGE_PAUSE: Duration = Duration::from_secs(20);
 const MAX_PAGES: usize = 100;
 const MAX_EXPORT_BYTES: usize = 32 * 1024 * 1024;
+const MAX_EXPORT_UNPACKED: usize = 150_000_000;
 const MAX_COUNT: u64 = 1_000_000;
 const MAX_PAINT_SEED: u32 = 1_000;
 const MAX_STICKERS: usize = 10;
 const MAX_TITLE: usize = 200;
+const MAX_ICON: usize = 500;
+const MAX_ITEMS: usize = 5_000;
 const INSPECT_URL: &str = "steam://run/730//+csgo_econ_action_preview%20";
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -110,7 +114,9 @@ pub fn parse_export(json: &str, catalog: &Catalog) -> Result<OwnedItems, SteamEr
 
 fn parse_export_at(json: &str, catalog: &Catalog, now: DateTime<Utc>) -> Option<OwnedItems> {
     let json = json.trim_start_matches('\u{feff}');
-    if json.len() > MAX_EXPORT_BYTES || json.trim().is_empty() {
+    let is_too_large =
+        json.len() > MAX_EXPORT_BYTES || unpacked_size(json.as_bytes()) > MAX_EXPORT_UNPACKED;
+    if is_too_large || json.trim().is_empty() {
         return None;
     }
     let mut collector = Collector::new(catalog, now);
@@ -154,8 +160,11 @@ impl<'a> Collector<'a> {
             .filter_map(|row| Some((text(row, "assetid")?, rows(row.get("asset_properties")))))
             .collect();
         let assets = rows(page.get("assets"));
-        let mut readable = assets.is_empty();
+        let mut readable = assets.is_empty() || self.items.len() >= MAX_ITEMS;
         for asset in assets {
+            if self.items.len() >= MAX_ITEMS {
+                break;
+            }
             let Some((item, stackable)) = self.read(asset, &descriptions, &properties) else {
                 continue;
             };
@@ -185,7 +194,8 @@ impl<'a> Collector<'a> {
             number(asset.get("amount")).filter(|amount| (1..=MAX_COUNT).contains(amount))?;
         let description =
             descriptions.get(&(text(asset, "classid")?, text(asset, "instanceid")?))?;
-        let plain_name = text(description, "market_hash_name").filter(|name| !name.is_empty())?;
+        let plain_name = text(description, "market_hash_name")
+            .filter(|name| (1..=MAX_TITLE).contains(&name.len()))?;
         let properties = properties.get(asset_id).copied().unwrap_or_default();
         let float_value = property(properties, 2, "float_value")
             .and_then(|float| float.parse::<f64>().ok())
@@ -351,7 +361,7 @@ fn property<'v>(properties: &'v [Value], id: u64, field: &str) -> Option<&'v str
 }
 
 fn image_url(icon: &str) -> Option<String> {
-    let valid = !icon.is_empty()
+    let valid = (1..=MAX_ICON).contains(&icon.len())
         && icon
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
@@ -600,6 +610,33 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_huge_inventory_short() {
+        let many = |start: u64, count: u64| -> String {
+            let assets: Vec<_> = (start..start + count).map(|id| (id, "2")).collect();
+            page(&assets, json!({"total_inventory_count": 7_000})).to_string()
+        };
+        let pages = [many(0, 3_000), many(3_000, 3_000), many(6_000, 1_000)].concat();
+        let owned = export(&pages).unwrap();
+        assert_eq!((owned.items.len(), owned.hidden_count), (MAX_ITEMS, 2_000));
+    }
+
+    #[test]
+    fn drops_names_and_pictures_that_are_too_long() {
+        let mut page = page(&[(1, "1"), (2, "3")], json!({}));
+        let long = "x".repeat(MAX_TITLE + 1);
+        page["descriptions"][0]["market_hash_name"] = json!(long);
+        page["descriptions"][2]["icon_url"] = json!("x".repeat(MAX_ICON + 1));
+        let owned = export(&page.to_string()).unwrap();
+        assert_eq!((owned.items.len(), owned.hidden_count), (1, 1));
+        assert_eq!(owned.items[0].image_url, None);
+        page["descriptions"][0]["market_hash_name"] = json!(long[1..]);
+        page["descriptions"][2]["icon_url"] = json!("x".repeat(MAX_ICON));
+        let owned = export(&page.to_string()).unwrap();
+        assert_eq!((owned.items.len(), owned.hidden_count), (2, 0));
+        assert!(owned.items[1].image_url.is_some());
+    }
+
+    #[test]
     fn stacks_commodities_and_keeps_medals_single() {
         let owned = export(&page(&[(1, "1"), (2, "2"), (3, "1"), (4, "2")], json!({})).to_string())
             .unwrap();
@@ -690,6 +727,17 @@ mod tests {
         assert_eq!(export(CONTEXT_2).unwrap().items[1].paint_seed, Some(355));
     }
 
+    fn nested(count: usize) -> String {
+        let layers = format!("{}0{},", "{\"\":".repeat(124), "}".repeat(124));
+        format!("{{\"success\":1,\"a\":[{}0]}}", layers.repeat(count))
+    }
+
+    #[test]
+    fn reads_an_export_as_large_as_an_upload_may_be() {
+        assert!(export(&CONTEXT_2.repeat(6 * 1024 * 1024 / CONTEXT_2.len())).is_some());
+        assert!(export(&nested(1_000)).is_some());
+    }
+
     #[test]
     fn rejects_text_that_is_no_cs2_inventory() {
         let foreign = page(&[(1, "1")], json!({}))
@@ -707,6 +755,7 @@ mod tests {
             &format!("{CONTEXT_2} abc"),
             &foreign,
             &" ".repeat(MAX_EXPORT_BYTES + 1),
+            &nested(10_000),
         ] {
             assert!(export(text).is_none(), "{}", &text[..text.len().min(80)]);
         }

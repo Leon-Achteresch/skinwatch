@@ -6,7 +6,6 @@ use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use serde::{Deserialize, Serialize};
-use skinwatch_core::names::market_hash_name;
 use skinwatch_core::types::{Cents, MarketAccess, UnixMs};
 use skinwatch_markets::MarketError;
 
@@ -138,7 +137,8 @@ impl State {
             .ok_or_else(|| EngineError::invalid("Diesen Marktplatz gibt es nicht."))?;
         let market = &self.markets[index];
         let updated_at = given.updated_at.min(now);
-        if market.updated_at.is_some_and(|known| updated_at < known) {
+        let is_older = market.updated_at.is_some_and(|known| updated_at < known);
+        if is_older && !market.asks_per_item() {
             return Ok(None);
         }
         let rows = given.prices.into_iter();
@@ -146,11 +146,7 @@ impl State {
         if market.asks_per_item() {
             let mut prices = (*market.prices).clone();
             for (name, at) in &given.answered {
-                let listed = if market.merges_phases {
-                    market_hash_name(name)
-                } else {
-                    name.clone()
-                };
+                let listed = market.listed(name);
                 if prices
                     .get(&*listed)
                     .is_some_and(|price| price.fetched_at < *at)
@@ -167,7 +163,8 @@ impl State {
                 }
             }
             prices.retain(|_, price| now - price.fetched_at < MAX_AGE);
-            refresh::fill_market(self, index, updated_at, prices.into_iter());
+            let newest = market.updated_at.unwrap_or_default().max(updated_at);
+            refresh::fill_market(self, index, newest, prices.into_iter());
         } else {
             let fresh: Vec<_> = fresh.collect();
             if fresh.is_empty() {
@@ -188,7 +185,7 @@ impl State {
         }
         market.started_at = market.started_at.max(given.checked_at.min(now));
         market.fetched_at = now;
-        market.failure = None;
+        (market.failure, market.unshown) = (None, None);
         market.schedule.failures = 0;
         market.source = Some(from.to_owned());
         Ok(Some((index, updated_at)))
@@ -202,7 +199,10 @@ impl Engine {
         let markets = state.markets.iter().filter(|market| {
             state.is_enabled(market) && market.info.access != MarketAccess::LinkOnly
         });
+        let wanted = state.wanted();
         let markets = markets.map(|market| {
+            let concerns = |name: &String| wanted.contains(name) || market.opened.contains(name);
+            let asked = market.asked.iter().filter(|(name, _)| concerns(name));
             let failed = market.failure.is_some() && !market.fetching;
             let need = Need {
                 checked_at: if failed {
@@ -211,15 +211,15 @@ impl Engine {
                     market.started_at
                 },
                 wished_at: market.wished_at,
-                asked: market.asked.clone(),
+                asked: asked.map(|(name, at)| (name.clone(), *at)).collect(),
                 opened: market.opened.clone(),
             };
             (market.info.id.clone(), need)
         });
         Demand {
             refresh_minutes: state.settings.refresh_minutes,
-            wanted: state.wanted(),
             markets: markets.collect(),
+            wanted,
         }
     }
 
@@ -264,6 +264,7 @@ impl Engine {
         from: &str,
         packed: Vec<u8>,
     ) -> Result<bool, EngineError> {
+        self.only_owner()?;
         let slot = self.contributions.lock().await;
         let given = crate::blocking(move || Contribution::unpack(&packed)).await??;
         let now = self.now();

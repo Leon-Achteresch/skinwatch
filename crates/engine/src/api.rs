@@ -172,7 +172,10 @@ impl Engine {
             }
             "inventory_page_url" => reply(self.inventory_page_url()?.as_str()),
             "get_widget" => reply(self.widget_snapshot().await?),
-            "price_demand" => reply(self.price_demand()),
+            "price_demand" => {
+                self.only_owner()?;
+                reply(self.price_demand())
+            }
             "import_account" => reply(self.import_account(arg(args, "data")?).await?),
             "skin_insights" => reply(self.skin_insights(arg(args, "names")?).await?),
             "list_bargains" => reply(self.list_bargains().await?),

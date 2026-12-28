@@ -8,6 +8,7 @@ use url::Url;
 
 use crate::db::{self, json};
 use crate::depot::Receipts;
+use crate::guest::{INVENTORY_PAUSE, LARGEST_INVENTORY};
 use crate::schedule::{Failure, MINUTE, Schedule};
 use crate::state::{StoredInventory, best_offer, trustworthy_offers};
 use crate::{Engine, EngineError};
@@ -44,6 +45,7 @@ impl Engine {
         if input.is_empty() || input.len() > MAX_PROFILE_INPUT {
             return Err(SteamError::InvalidProfile.into());
         }
+        self.may_ask_outside()?;
         let account = profile::resolve_at(&self.http, &self.steam_url, input).await?;
         self.set_account(SteamAccount {
             verified: false,
@@ -135,7 +137,7 @@ impl Engine {
         };
         let purchases = self.db.call(|connection| db::purchases(connection)).await?;
         let mut receipts = Receipts::new(purchases);
-        crate::blocking(move || {
+        self.compute(move || {
             let items = stored.owned.items.iter().map(|owned| {
                 let comparison = owned
                     .marketable
@@ -197,7 +199,9 @@ impl Engine {
     pub async fn import_inventory(&self, json: &str) -> Result<Inventory, EngineError> {
         let (steam_id, catalog) = self.owner()?;
         let json = json.to_owned();
-        let owned = crate::blocking(move || inventory::parse_export(&json, &catalog)).await??;
+        let owned = self
+            .compute(move || inventory::parse_export(&json, &catalog))
+            .await??;
         self.store_inventory(steam_id, owned).await?;
         self.get_inventory().await
     }
@@ -220,16 +224,21 @@ impl Engine {
             if state.inventory_schedule.failures > 0 && !state.inventory_schedule.ready(now) {
                 return Err(SteamError::RateLimited.into());
             }
+            let repeated = match self.guest {
+                Some(_) => INVENTORY_PAUSE,
+                None => REPEATED_CLICK,
+            };
             if state
                 .inventory
                 .as_ref()
-                .is_some_and(|known| (0..REPEATED_CLICK).contains(&(now - known.fetched_at)))
+                .is_some_and(|known| (0..repeated).contains(&(now - known.fetched_at)))
             {
                 return Ok(());
             }
             state.inventory_schedule
         };
-        let result = inventory::fetch(&self.http, &steam_id, &catalog).await;
+        self.may_ask_outside()?;
+        let result = self.fetch_inventory(&steam_id, &catalog).await;
         let now = self.now();
         let schedule = match result {
             Err(SteamError::RateLimited) => {
@@ -264,6 +273,12 @@ impl Engine {
                 owned: Arc::new(owned),
             };
             let stored = json(&inventory);
+            if self.guest.is_some() && stored.len() > LARGEST_INVENTORY {
+                return Err(EngineError::new(
+                    "too_large",
+                    "Dieses Inventar ist zu groß für Skinwatch.",
+                ));
+            }
             self.db
                 .call(move |connection| db::put(connection, "inventory", &stored))
                 .await?;
@@ -276,7 +291,7 @@ impl Engine {
     }
 
     pub(crate) async fn inventory_loop(&self) {
-        let due = {
+        let due = self.guest.is_none() && {
             let state = self.state();
             state.account.is_some() && state.inventory_schedule.ready(self.now())
         };

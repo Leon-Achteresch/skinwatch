@@ -39,4 +39,4 @@ export function keepLastKnown(client: QueryClient) {
   })
 }
 
-export const forgetLastKnown = () => localStorage.removeItem(KEY)
+const forgetLastKnown = () => localStorage.removeItem(KEY)

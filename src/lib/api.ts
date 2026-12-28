@@ -121,6 +121,7 @@ export interface Commands {
   service_set_active: { args: { active: boolean }; result: ServiceStatus }
   connection_status: { args: undefined; result: ConnectionStatus }
   connection_login: { args: Login; result: ConnectionStatus }
+  connection_register: { args: Login; result: ConnectionStatus }
   connection_copied: { args: undefined; result: CopiedLists | null }
   connection_close: { args: undefined; result: ConnectionStatus }
 }

@@ -17,22 +17,26 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
-use futures::Stream;
+use futures::{Stream, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use skinwatch_core::now_ms;
+use skinwatch_core::{now_ms, unpacked_size};
 use skinwatch_engine::EngineError;
+use tokio::sync::OwnedSemaphorePermit;
 use url::{Host, Url};
 
-use crate::devices::{Device, SESSION_DAYS};
+use crate::devices::{Account, Device, SESSION_DAYS};
 use crate::login::Refusal;
 use crate::{Peer, Shared, viewer};
 
 const COOKIE_NAME: &str = "skinwatch_session";
+const MOST_COOKIES: usize = 4;
 const FORWARDED_FOR: &str = "x-forwarded-for";
 const LARGE_COMMANDS: [&str; 2] = ["import_inventory", "import_account"];
 const LARGE_BODY: usize = 6 * 1024 * 1024;
+const LARGE_UNPACKED: usize = 150_000_000;
 const SMALL_BODY: usize = 64 * 1024;
+const SMALL_UNPACKED: usize = 500_000;
 const SHORT_BODY: usize = 4 * 1024;
 const SHORT_TIMEOUT: Duration = Duration::from_secs(10);
 const FINISH_LOGIN: &str = "steam_finish_login";
@@ -60,6 +64,7 @@ pub fn router(shared: Arc<Shared>) -> Router {
     Router::new()
         .route("/api/session", get(session))
         .route("/api/login", post(login))
+        .route("/api/register", post(register))
         .route("/api/events", get(events))
         .route("/api/logout", post(logout))
         .route("/api/contribute", post(contribute))
@@ -130,6 +135,26 @@ impl From<Refusal> for Failure {
                 "login_unavailable",
                 "Die Anmeldung antwortet gerade nicht. Versuch es gleich noch einmal.",
             ),
+            Refusal::InvalidEmail => Self::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_email",
+                "Diese E-Mail-Adresse geht nicht. Prüf, ob du dich vertippt hast.",
+            ),
+            Refusal::WeakPassword => Self::new(
+                StatusCode::BAD_REQUEST,
+                "weak_password",
+                "Nimm ein Passwort mit mindestens 8 Zeichen, das nicht leicht zu erraten ist.",
+            ),
+            Refusal::Taken => Self::new(
+                StatusCode::CONFLICT,
+                "account_exists",
+                "Mit dieser E-Mail gibt es schon ein Konto. Melde dich an.",
+            ),
+            Refusal::Closed => Self::new(
+                StatusCode::FORBIDDEN,
+                "registration_closed",
+                "Gerade sind keine neuen Konten möglich. Versuch es später noch einmal.",
+            ),
         }
     }
 }
@@ -138,7 +163,7 @@ impl From<EngineError> for Failure {
     fn from(error: EngineError) -> Self {
         let status = match error.code {
             "invalid_input" => StatusCode::BAD_REQUEST,
-            "unsupported" => StatusCode::FORBIDDEN,
+            "unsupported" | "owner_only" | "registration_closed" => StatusCode::FORBIDDEN,
             "not_found" => StatusCode::NOT_FOUND,
             "busy" => StatusCode::CONFLICT,
             "internal" => StatusCode::INTERNAL_SERVER_ERROR,
@@ -168,7 +193,7 @@ async fn guard(
     request: Request,
     next: Next,
 ) -> Response {
-    peer.set_signed_in(false);
+    peer.forget();
     let size = request.body().size_hint().upper();
     let is_short = size.is_some_and(|size| size <= SHORT_BODY as u64);
     let mut response = match admit(&shared, &peer, request, is_short).await {
@@ -291,6 +316,7 @@ fn tokens(headers: &HeaderMap) -> impl Iterator<Item = &str> {
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
         .filter_map(|pair| pair.trim().strip_prefix(COOKIE_NAME)?.strip_prefix('='))
+        .take(MOST_COOKIES)
 }
 
 struct Session {
@@ -315,7 +341,7 @@ impl FromRequestParts<Arc<Shared>> for Session {
         let (token, device) = tokens(&parts.headers)
             .find_map(|token| Some((token, devices.authenticate(token, now_ms())?)))
             .ok_or_else(Failure::signed_out)?;
-        peer.set_signed_in(true);
+        peer.welcome(&device);
         Ok(Self {
             token: token.into(),
             device,
@@ -349,17 +375,21 @@ fn with_session(shared: &Shared, token: &str, device: Device) -> Response {
 async fn read(body: Body, limit: usize, timeout: Duration) -> Result<Bytes, Failure> {
     match tokio::time::timeout(timeout, to_bytes(body, limit)).await {
         Ok(Ok(bytes)) => Ok(bytes),
-        Ok(Err(_)) => Err(Failure::new(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "too_large",
-            "Die Daten sind zu groß.",
-        )),
+        Ok(Err(_)) => Err(too_large()),
         Err(_) => Err(Failure::new(
             StatusCode::REQUEST_TIMEOUT,
             "timeout",
             "Die Übertragung hat zu lange gedauert.",
         )),
     }
+}
+
+fn too_large() -> Failure {
+    Failure::new(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "too_large",
+        "Die Daten sind zu groß.",
+    )
 }
 
 fn unreadable() -> Failure {
@@ -378,31 +408,69 @@ struct LoginRequest {
     device_name: String,
 }
 
-async fn login(
-    State(shared): State<Arc<Shared>>,
-    Extension(peer): Extension<Peer>,
-    headers: HeaderMap,
+async fn read_login(
+    shared: &Shared,
+    peer: &Peer,
+    headers: &HeaderMap,
     body: Body,
-) -> Result<Response, Failure> {
+) -> Result<(IpAddr, LoginRequest), Failure> {
     let bytes = read(body, SHORT_BODY, SHORT_TIMEOUT).await?;
-    let request: LoginRequest = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
-    if !may_receive_keys(&shared, &peer, &headers) {
+    let request = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
+    if !may_receive_keys(shared, peer, headers) {
         return Err(Failure::new(
             StatusCode::FORBIDDEN,
             "insecure",
             "Anmelden geht nur über eine https-Adresse.",
         ));
     }
-    let from = client_address(&shared, &peer, &headers);
-    shared
+    Ok((client_address(shared, peer, headers), request))
+}
+
+async fn sign_in(
+    shared: &Shared,
+    account: Option<Account>,
+    device_name: &str,
+) -> Result<Response, Failure> {
+    if let Some(guest) = &account {
+        shared.backend.listen(Some(guest.id.clone())).await?;
+    }
+    let (token, device) = shared
+        .devices()
+        .add(device_name, account, now_ms())
+        .map_err(|_| Failure::internal())?;
+    shared.stopping.send_modify(|_| {});
+    Ok(with_session(shared, &token, device))
+}
+
+async fn login(
+    State(shared): State<Arc<Shared>>,
+    Extension(peer): Extension<Peer>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, Failure> {
+    let (from, request) = read_login(&shared, &peer, &headers, body).await?;
+    let account = shared
         .login
         .check(from, &request.email, &request.password, now_ms())
         .await?;
-    let (token, device) = shared
-        .devices()
-        .add(&request.device_name, now_ms())
-        .map_err(|_| Failure::internal())?;
-    Ok(with_session(&shared, &token, device))
+    sign_in(&shared, account, &request.device_name).await
+}
+
+async fn register(
+    State(shared): State<Arc<Shared>>,
+    Extension(peer): Extension<Peer>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, Failure> {
+    let (from, request) = read_login(&shared, &peer, &headers, body).await?;
+    if !shared.backend.has_room() {
+        return Err(Refusal::Closed.into());
+    }
+    let account = shared
+        .login
+        .register(from, &request.email, &request.password, now_ms())
+        .await?;
+    sign_in(&shared, Some(account), &request.device_name).await
 }
 
 fn is_private(ip: IpAddr) -> bool {
@@ -426,7 +494,7 @@ async fn session(State(shared): State<Arc<Shared>>, session: Session) -> Respons
 
 async fn logout(State(shared): State<Arc<Shared>>, session: Session) -> Result<Response, Failure> {
     shared
-        .revoke(&session.device.id)
+        .revoke(&session.device, &session.device.id)
         .map_err(|_| Failure::internal())?;
     Ok(([(SET_COOKIE, cookie(&shared, "", 0))], Json(Value::Null)).into_response())
 }
@@ -436,12 +504,24 @@ async fn contribute(
     session: Session,
     body: Body,
 ) -> Result<Json<Value>, Failure> {
+    if session.device.account.is_some() {
+        return Err(EngineError::new(
+            "owner_only",
+            "Preise nimmt Skinwatch nur von Geräten des Betreibers an.",
+        )
+        .into());
+    }
     let packed = read(body, LARGE_BODY, BODY_TIMEOUT).await?;
     let work = shared.backend.contribute(session.device.id, packed.into());
-    let taken = tokio::spawn(work)
-        .await
-        .map_err(|_| Failure::internal())??;
-    Ok(Json(json!({ "taken": taken })))
+    Ok(Json(json!({ "taken": finish(work).await? })))
+}
+
+fn keep_until_sent(response: Response, turn: Arc<OwnedSemaphorePermit>) -> Response {
+    response.map(|body| {
+        Body::from_stream(body.into_data_stream().inspect(move |_| {
+            let _ = &turn;
+        }))
+    })
 }
 
 async fn command(
@@ -450,20 +530,51 @@ async fn command(
     Path(command): Path<String>,
     headers: HeaderMap,
     body: Body,
-) -> Result<Json<Value>, Failure> {
-    if command == "set_market_key" && !may_receive_keys(&shared, &session.peer, &headers) {
+) -> Result<Response, Failure> {
+    let turn = shared.turn(&session.device).await.map(Arc::new);
+    let answer = run(&shared, session, command, &headers, body, turn.clone()).await?;
+    let response = Json(answer).into_response();
+    Ok(match turn {
+        Some(turn) => keep_until_sent(response, turn),
+        None => response,
+    })
+}
+
+async fn run(
+    shared: &Shared,
+    session: Session,
+    command: String,
+    headers: &HeaderMap,
+    body: Body,
+    turn: Option<Arc<OwnedSemaphorePermit>>,
+) -> Result<Value, Failure> {
+    if command == "set_market_key" && !may_receive_keys(shared, &session.peer, headers) {
         return Err(EngineError::new(
             "unsupported",
             "API-Schlüssel gibst du nur am Computer oder über eine https-Adresse ein.",
         )
         .into());
     }
-    let limit = if LARGE_COMMANDS.contains(&&*command) {
-        LARGE_BODY
-    } else {
-        SMALL_BODY
+    let is_large = LARGE_COMMANDS.contains(&&*command);
+    let upload = match is_large {
+        true => shared.upload(&session.device).await,
+        false => None,
     };
-    let bytes = read(body, limit, BODY_TIMEOUT).await?;
+    let (size, unpacked) = match is_large {
+        true => (LARGE_BODY, LARGE_UNPACKED),
+        false => (SMALL_BODY, SMALL_UNPACKED),
+    };
+    let bytes = read(body, size, BODY_TIMEOUT).await?;
+    if unpacked_size(&bytes) > unpacked {
+        return Err(too_large());
+    }
+    let unpacking = match upload {
+        Some(_) => shared.unpack().await,
+        None => None,
+    };
+    if shared.devices().get(&session.device.id).is_none() {
+        return Err(Failure::signed_out());
+    }
     let mut args = if bytes.is_empty() {
         Value::Object(serde_json::Map::new())
     } else {
@@ -473,33 +584,44 @@ async fn command(
             .ok_or_else(unreadable)?
     };
     match command.as_str() {
-        "get_account" => return Ok(Json(account(&shared, &session.device))),
+        "get_account" => return Ok(account(shared, &session.device)),
         "remove_device" => {
             let id = args["id"].as_str().ok_or_else(unreadable)?;
-            shared.revoke(id).map_err(|_| Failure::internal())?;
-            return Ok(Json(account(&shared, &session.device)));
+            shared
+                .revoke(&session.device, id)
+                .map_err(|_| Failure::internal())?;
+            return Ok(account(shared, &session.device));
         }
         FINISH_LOGIN => return Err(Failure::not_found()),
         "viewer_link" => {
-            let url = viewer::link(&shared, &session.device.id).ok_or_else(|| {
+            let url = viewer::link(shared, &session.device.id).ok_or_else(|| {
                 Failure::new(
                     StatusCode::NOT_FOUND,
                     "viewer_unavailable",
                     "Die 3D-Ansicht ist auf diesem Server nicht eingerichtet.",
                 )
             })?;
-            return Ok(Json(json!({ "url": url })));
+            return Ok(json!({ "url": url }));
         }
         "steam_begin_login" => {
             args = json!({ "returnUrl": format!("{}{STEAM_RETURN}", shared.url()) });
         }
         _ => {}
     }
-    Ok(Json(dispatch(&shared, command, args).await?))
+    let guest = session.device.guest().map(str::to_owned);
+    let work = shared.backend.dispatch(guest, command, args);
+    finish(async move {
+        let answer = work.await;
+        drop((turn, upload, unpacking));
+        answer
+    })
+    .await
 }
 
-async fn dispatch(shared: &Shared, command: String, args: Value) -> Result<Value, Failure> {
-    Ok(tokio::spawn(shared.backend.dispatch(command, args))
+async fn finish<T: Send + 'static>(
+    work: impl Future<Output = Result<T, EngineError>> + Send + 'static,
+) -> Result<T, Failure> {
+    Ok(tokio::spawn(work)
         .await
         .map_err(|_| Failure::internal())??)
 }
@@ -508,23 +630,30 @@ fn account(shared: &Shared, current: &Device) -> Value {
     let devices = shared.devices().list(now_ms());
     let devices: Vec<Value> = devices
         .into_iter()
+        .filter(|device| device.guest() == current.guest())
         .map(|device| {
-            let mut shown = json!(device);
-            shown["current"] = json!(device.id == current.id);
+            let is_current = device.id == current.id;
+            let mut shown = json!(Device {
+                account: None,
+                ..device
+            });
+            shown["current"] = json!(is_current);
             shown
         })
         .collect();
-    json!({ "email": shared.login.owner(), "url": shared.url(), "devices": devices })
+    let account = current.account.as_ref();
+    let email = account.map_or(shared.login.owner(), |account| &account.email);
+    json!({ "email": email, "url": shared.url(), "devices": devices })
 }
 
 async fn steam_return(
     State(shared): State<Arc<Shared>>,
     RawQuery(query): RawQuery,
 ) -> impl IntoResponse {
-    let args = json!({ "query": query.unwrap_or_default() });
-    let finished = dispatch(&shared, FINISH_LOGIN.into(), args).await;
+    let work = shared.backend.finish_steam_login(query.unwrap_or_default());
+    let finished = finish(work).await;
     let (status, title, text) = match finished {
-        Ok(_) => (
+        Ok(()) => (
             StatusCode::OK,
             "Fertig",
             "Du bist bei Steam angemeldet. Geh jetzt zurück zu Skinwatch.",
@@ -556,9 +685,10 @@ async fn steam_return(
 async fn events(
     State(shared): State<Arc<Shared>>,
     Session { device, peer, .. }: Session,
-) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    let closed = shared.open_stream(&device.id, peer);
-    let received = shared.events.subscribe();
+) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Failure> {
+    let guest = device.guest().map(str::to_owned);
+    let received = shared.backend.listen(guest).await?;
+    let closed = shared.open_stream(&device, peer);
     let mut changes = shared.stopping.subscribe();
     changes.mark_changed();
     let stream = futures::stream::unfold(
@@ -569,7 +699,7 @@ async fn events(
                 tokio::select! {
                     biased;
                     _ = changes.changed() => {
-                        if *changes.borrow() || !shared.devices().contains(id) {
+                        if *changes.borrow() || shared.devices().get(id).is_none() {
                             return None;
                         }
                     }
@@ -583,7 +713,7 @@ async fn events(
             }
         },
     );
-    Sse::new(stream).keep_alive(KeepAlive::new().interval(HEARTBEAT))
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(HEARTBEAT)))
 }
 
 async fn manifest() -> Response {

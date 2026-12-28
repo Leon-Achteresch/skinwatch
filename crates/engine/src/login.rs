@@ -42,6 +42,14 @@ impl Login {
         self.remote = remote;
     }
 
+    fn expects(&self, query: &str) -> bool {
+        let remote = self.remote.as_ref().filter(|remote| !remote.is_expired());
+        remote.is_some_and(|remote| match &remote.progress {
+            Progress::Open(request) => request.answer(query).is_some(),
+            _ => false,
+        })
+    }
+
     fn progress(&self, id: &str) -> Option<&RemoteLogin> {
         self.remote.as_ref().filter(|remote| remote.id == id)
     }
@@ -74,7 +82,12 @@ impl Engine {
         Ok(())
     }
 
+    pub fn expects_login(&self, query: &str) -> bool {
+        self.login.borrow().expects(query)
+    }
+
     pub async fn steam_begin_login(&self, return_url: &str) -> Result<LoginStart, EngineError> {
+        self.may_ask_outside()?;
         let (request, id) = LoginRequest::new(return_url)
             .zip(random_id())
             .ok_or_else(EngineError::internal)?;

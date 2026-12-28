@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use skinwatch_core::types::{
     Cents, DepotDay, FeeProfile, LoadoutDraft, Settings, SteamAccount, UnixMs,
 };
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 use crate::contribute::is_name;
 use crate::db::{self, Db, json};
@@ -19,6 +19,7 @@ use crate::{Engine, EngineError, EngineEvent, commands, loadouts, refresh};
 
 const STORED: &str = "account_stored";
 const NEXT_TRY: Duration = Duration::from_secs(60);
+const BETWEEN_SAVES: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredAlert {
@@ -278,6 +279,7 @@ impl AccountData {
 
 impl Engine {
     pub async fn import_account(&self, data: AccountData) -> Result<Adopted, EngineError> {
+        self.only_owner()?;
         let (mut data, missed) = data.without_invalid(self.now());
         {
             let state = self.state();
@@ -333,7 +335,13 @@ impl Engine {
         let mut restored = false;
         let mut lost = false;
         loop {
-            match self.sync_account(archive.as_ref(), &mut restored).await {
+            let turn = match &self.guest {
+                Some(guest) => guest.main.visits.saves.acquire().await.ok(),
+                None => None,
+            };
+            let synced = self.sync_account(archive.as_ref(), &mut restored).await;
+            drop(turn);
+            match synced {
                 Err(error) if !lost => {
                     eprintln!("Konto: noch nicht in Postgres. {}", error.message);
                     lost = true;
@@ -344,8 +352,19 @@ impl Engine {
                 }
                 _ => {}
             }
+            if self.guest.is_some() {
+                sleep(BETWEEN_SAVES).await;
+            }
             let _ = timeout(NEXT_TRY, self.account_wanted.notified()).await;
         }
+    }
+
+    pub async fn save_account(&self) -> Result<(), EngineError> {
+        let (Some(archive), Some(guest)) = (&self.accounts, &self.guest) else {
+            return Ok(());
+        };
+        let _turn = guest.main.visits.saves.acquire().await;
+        self.sync_account(archive.as_ref(), &mut false).await
     }
 
     async fn sync_account(

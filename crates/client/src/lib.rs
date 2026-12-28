@@ -91,9 +91,28 @@ pub async fn login(
     password: &str,
     device_name: &str,
 ) -> Result<Connection, ClientError> {
+    enter("/api/login", server, email, password, device_name).await
+}
+
+pub async fn register(
+    server: &str,
+    email: &str,
+    password: &str,
+    device_name: &str,
+) -> Result<Connection, ClientError> {
+    enter("/api/register", server, email, password, device_name).await
+}
+
+async fn enter(
+    path: &str,
+    server: &str,
+    email: &str,
+    password: &str,
+    device_name: &str,
+) -> Result<Connection, ClientError> {
     let server = link::parse_server(server)?;
     let body = json!({ "email": email, "password": password, "deviceName": device_name });
-    let response = send(post(&http()?, &server, "/api/login").json(&body)).await?;
+    let response = send(post(&http()?, &server, path).json(&body)).await?;
     let token = session_token(response.headers());
     answer(response).await.map_err(|error| match &*error.code {
         "unpaired" => ClientError::unexpected(),

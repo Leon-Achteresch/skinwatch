@@ -71,13 +71,19 @@ async fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, ClientEr
     let shell = app.state::<Shell>();
     match name {
         "connection_status" => Ok(shell.status()),
-        "connection_login" => {
+        "connection_login" | "connection_register" => {
             let server: String = arg(&args, "server")?;
             let email: String = arg(&args, "email")?;
             let password: String = arg(&args, "password")?;
             let device_name: String = arg(&args, "deviceName")?;
-            let login = skinwatch_client::login(&server, &email, &password, &device_name);
-            session::open(app, login).await
+            let entering = async {
+                if name == "connection_register" {
+                    skinwatch_client::register(&server, &email, &password, &device_name).await
+                } else {
+                    skinwatch_client::login(&server, &email, &password, &device_name).await
+                }
+            };
+            session::open(app, entering).await
         }
         "connection_copied" => Ok(json!(shell.take_copied().await?)),
         "connection_close" => session::close(app).await,
@@ -163,6 +169,7 @@ mod tests {
             "service_status",
             "service_set_active",
             "connection_login",
+            "connection_register",
             "connection_copied",
             "connection_close",
             "steam_begin_login",

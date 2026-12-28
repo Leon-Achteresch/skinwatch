@@ -21,12 +21,13 @@ const PAID: [string, number, number | null][] = [
 const dayText = (at: number) => new Intl.DateTimeFormat('sv-SE').format(at)
 const height = (daysAgo: number) => 1 - daysAgo * 0.0016 + Math.sin(daysAgo / 2.7) * 0.011
 
-export function mockDepot({ now, inventory, byName, totals, changed }: {
+export function mockDepot({ now, inventory, byName, totals, changed, empty }: {
   now: number
   inventory: InventoryItem[]
   byName: (name: string) => CatalogItem
   totals: () => { waitCents: number; instantCents: number; pieces: number }
   changed: () => void
+  empty: boolean
 }): {
   commands: { [K in DepotCommands]: (args: Commands[K]['args']) => Commands[K]['result'] }
   purchaseOf: (assetId: string) => Purchase | null
@@ -34,7 +35,7 @@ export function mockDepot({ now, inventory, byName, totals, changed }: {
 } {
   const quantityOf = (assetId: string) => inventory.find((owned) => owned.assetId === assetId)?.quantity ?? 1
   const purchases = new Map<string, Purchase>(
-    PAID.map(([assetId, priceCents, daysAgo]) => [
+    (empty ? [] : PAID).map(([assetId, priceCents, daysAgo]) => [
       assetId,
       { priceCents, quantity: quantityOf(assetId), boughtAt: daysAgo === null ? null : now - daysAgo * DAY },
     ]),
@@ -89,6 +90,7 @@ export function mockDepot({ now, inventory, byName, totals, changed }: {
   return {
     commands: {
       get_depot: () => {
+        if (empty) return { days: [], earlier: [], gone: [], settledCents: null }
         const { waitCents } = totals()
         const earlier = [{ daysAgo: 45, cents: Math.round(waitCents * 0.76) }, { daysAgo: 15, cents: Math.round(waitCents * 0.8) }]
         return { days: recorded(), earlier, gone, settledCents }
@@ -109,7 +111,7 @@ export function mockDepot({ now, inventory, byName, totals, changed }: {
         changed()
         return null
       },
-      list_notices: () => structuredClone(notices),
+      list_notices: () => (empty ? [] : structuredClone(notices)),
     },
     purchaseOf: (assetId) => purchases.get(assetId) ?? null,
     markSeen: () => {

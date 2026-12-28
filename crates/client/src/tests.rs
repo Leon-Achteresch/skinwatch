@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use futures::future::{BoxFuture, FutureExt};
 use serde_json::{Value, json};
 use skinwatch_engine::EngineError;
-use skinwatch_server::{Backend, LoginConfig, Server, ServerConfig, ServerEvent};
+use skinwatch_server::{Answer, Backend, LoginConfig, Server, ServerConfig, ServerEvent};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast;
@@ -23,14 +23,23 @@ struct Commands {
     waits: AtomicUsize,
 }
 
-struct Shared(Arc<Commands>);
+struct Shared(Arc<Commands>, broadcast::Sender<ServerEvent>);
 
 impl Backend for Shared {
-    fn dispatch(
-        &self,
-        command: String,
-        args: Value,
-    ) -> BoxFuture<'static, Result<Value, EngineError>> {
+    fn has_room(&self) -> bool {
+        true
+    }
+
+    fn listen(&self, _guest: Option<String>) -> Answer<broadcast::Receiver<ServerEvent>> {
+        let events = self.1.subscribe();
+        async move { Ok(events) }.boxed()
+    }
+
+    fn finish_steam_login(&self, _query: String) -> Answer<()> {
+        async move { Ok(()) }.boxed()
+    }
+
+    fn dispatch(&self, _guest: Option<String>, command: String, args: Value) -> Answer<Value> {
         let commands = Arc::clone(&self.0);
         async move {
             match command.as_str() {
@@ -51,12 +60,12 @@ impl Backend for Shared {
         .boxed()
     }
 
-    fn contribute(
-        &self,
-        _from: String,
-        packed: Vec<u8>,
-    ) -> BoxFuture<'static, Result<bool, EngineError>> {
+    fn contribute(&self, _from: String, packed: Vec<u8>) -> Answer<bool> {
         async move { Ok(packed == b"neu") }.boxed()
+    }
+
+    fn close(&self, _guest: String) -> BoxFuture<'static, ()> {
+        async {}.boxed()
     }
 }
 
@@ -81,6 +90,11 @@ async fn start(dir: &tempfile::TempDir, port: u16) -> Running {
         )
         .mount(&supabase)
         .await;
+    let user = json!({ "id": "00000000-0000-4000-8000-000000000002", "email": "neu@example.org" });
+    Mock::given(path("/auth/v1/signup"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "user": user })))
+        .mount(&supabase)
+        .await;
     let events = broadcast::Sender::new(16);
     let config = ServerConfig {
         bind: SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
@@ -94,9 +108,8 @@ async fn start(dir: &tempfile::TempDir, port: u16) -> Running {
             owner: EMAIL.into(),
         },
     };
-    let server = Server::start(config, Shared(Arc::default()), events.clone())
-        .await
-        .unwrap();
+    let backend = Shared(Arc::default(), events.clone());
+    let server = Server::start(config, backend).await.unwrap();
     Running {
         server,
         events,
@@ -185,6 +198,19 @@ async fn signs_in_calls_delivers_listens_and_logs_out_at_the_real_server() {
         "unpaired"
     );
     client.logout().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_new_account_is_connected_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let running = start(&dir, 0).await;
+    let server = format!("http://{}", running.server.address());
+    let entering = register(&server, "neu@example.org", "ein gutes Passwort", "Mac");
+    let client = Client::new(entering.await.unwrap()).unwrap();
+    let account = client.call("get_account", json!({})).await.unwrap();
+    assert_eq!(account["email"], "neu@example.org");
+    let taken = register(&server, EMAIL, "ein gutes Passwort", "Mac").await;
+    assert_eq!(taken.unwrap_err().code, "account_exists");
 }
 
 #[tokio::test]

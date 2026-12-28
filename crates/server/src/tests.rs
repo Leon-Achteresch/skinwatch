@@ -1,5 +1,6 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -24,40 +25,61 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::login::{TRIES_FOR_ALL, TRIES_PER_ADDRESS};
 use crate::routes::{CONTENT_POLICY, RETURN_POLICY, RETURN_STYLE};
 use crate::{
-    Asset, Backend, LoginConfig, MAX_CONNECTIONS, MAX_STREAMS_PER_DEVICE, Server, ServerConfig,
+    Answer, Asset, Backend, LoginConfig, MAX_CONNECTIONS, MAX_STREAMS, Server, ServerConfig,
     ServerError, ServerEvent,
 };
 
+mod accounts;
 mod viewer;
 
 type Log<T> = Arc<Mutex<Vec<T>>>;
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Fake {
     finished: Log<(String, Value)>,
     delivered: Log<(String, usize)>,
+    asked_by: Log<Option<String>>,
+    closed: Log<String>,
+    events: broadcast::Sender<ServerEvent>,
+    events_of_guests: broadcast::Sender<ServerEvent>,
+    is_full: Arc<AtomicBool>,
+}
+
+impl Default for Fake {
+    fn default() -> Self {
+        Self {
+            finished: Log::default(),
+            delivered: Log::default(),
+            asked_by: Log::default(),
+            closed: Log::default(),
+            events: broadcast::Sender::new(4),
+            events_of_guests: broadcast::Sender::new(4),
+            is_full: Arc::default(),
+        }
+    }
 }
 
 impl Backend for Fake {
-    fn dispatch(
-        &self,
-        command: String,
-        args: Value,
-    ) -> BoxFuture<'static, Result<Value, EngineError>> {
+    fn has_room(&self) -> bool {
+        !self.is_full.load(Ordering::Relaxed)
+    }
+
+    fn listen(&self, guest: Option<String>) -> Answer<broadcast::Receiver<ServerEvent>> {
+        let events = match guest {
+            Some(_) => &self.events_of_guests,
+            None => &self.events,
+        };
+        let events = events.subscribe();
+        async move { Ok(events) }.boxed()
+    }
+
+    fn dispatch(&self, guest: Option<String>, command: String, args: Value) -> Answer<Value> {
         let finished = Arc::clone(&self.finished);
+        self.asked_by.lock().unwrap().push(guest);
         async move {
             match command.as_str() {
                 "fail" => return Err(EngineError::new("invalid_input", "Das passt nicht.")),
                 "crash" => panic!("kaputt"),
-                "steam_finish_login" => {
-                    let query = args["query"].as_str().unwrap();
-                    let code = match query {
-                        "state=gut" => return Ok(Value::Null),
-                        "state=abbruch" => "login_cancelled",
-                        _ => "login_rejected",
-                    };
-                    return Err(EngineError::new(code, "Das hat nicht geklappt."));
-                }
                 "slow" => tokio::time::sleep(Duration::from_millis(200)).await,
                 _ => {}
             }
@@ -67,11 +89,19 @@ impl Backend for Fake {
         .boxed()
     }
 
-    fn contribute(
-        &self,
-        from: String,
-        packed: Vec<u8>,
-    ) -> BoxFuture<'static, Result<bool, EngineError>> {
+    fn finish_steam_login(&self, query: String) -> Answer<()> {
+        async move {
+            let code = match &*query {
+                "state=gut" => return Ok(()),
+                "state=abbruch" => "login_cancelled",
+                _ => "login_rejected",
+            };
+            Err(EngineError::new(code, "Das hat nicht geklappt."))
+        }
+        .boxed()
+    }
+
+    fn contribute(&self, from: String, packed: Vec<u8>) -> Answer<bool> {
         let delivered = Arc::clone(&self.delivered);
         async move {
             if packed.is_empty() {
@@ -81,6 +111,11 @@ impl Backend for Fake {
             Ok(true)
         }
         .boxed()
+    }
+
+    fn close(&self, guest: String) -> BoxFuture<'static, ()> {
+        self.closed.lock().unwrap().push(guest);
+        async {}.boxed()
     }
 }
 
@@ -114,7 +149,6 @@ async fn start_with(
     supabase: &str,
 ) -> Setup {
     let backend = Fake::default();
-    let (events, _) = broadcast::channel(4);
     let asked_assets = Log::default();
     let asked = Arc::clone(&asked_assets);
     let config = ServerConfig {
@@ -130,21 +164,19 @@ async fn start_with(
                 _ => return None,
             };
             Some(Asset {
-                bytes: path.as_bytes().to_vec(),
+                bytes: path.as_bytes().to_vec().into(),
                 mime: mime.into(),
             })
         }),
         viewer_dir: Some(data_dir.join("3d")),
         login: accounts(supabase),
     };
-    let server = Server::start(config, backend.clone(), events.clone())
-        .await
-        .unwrap();
+    let server = Server::start(config, backend.clone()).await.unwrap();
     let base = format!("http://{}", server.address());
     Setup {
         server,
+        events: backend.events.clone(),
         backend,
-        events,
         asked_assets,
         client: Client::new(),
         base,
@@ -721,7 +753,7 @@ async fn a_public_address_with_a_path_is_refused() {
             viewer_dir: None,
             login: accounts("http://127.0.0.1:9"),
         };
-        let started = Server::start(config, Fake::default(), broadcast::channel(1).0).await;
+        let started = Server::start(config, Fake::default()).await;
         assert!(matches!(started, Err(ServerError::PublicUrl)));
     }
 }
@@ -977,7 +1009,7 @@ async fn a_device_keeps_only_its_newest_streams() {
     let (busy, other) = (setup.sign_in().await, setup.sign_in().await);
     let mut untouched = setup.stream(&other).await;
     let mut streams = Vec::new();
-    for _ in 0..=MAX_STREAMS_PER_DEVICE {
+    for _ in 0..=MAX_STREAMS {
         streams.push(setup.stream(&busy).await);
     }
     assert_eq!(next(&mut streams[0]).await, None);
@@ -1057,6 +1089,8 @@ async fn a_refused_request_keeps_the_connection_or_announces_its_end() {
 
 const OWNER: &str = "Ich@Example.org";
 const PASSWORD: &str = "sehr-geheim";
+const OWNER_ID: &str = "00000000-0000-4000-8000-000000000001";
+const GUEST_ID: &str = "00000000-0000-4000-8000-000000000002";
 
 async fn supabase() -> MockServer {
     let supabase = MockServer::start().await;
@@ -1066,13 +1100,13 @@ async fn supabase() -> MockServer {
         .with_priority(9)
         .mount(&supabase)
         .await;
-    for (typed, email) in [
-        ("ich@example.org", "ich@example.org"),
-        ("fremd@example.org", "fremd@example.org"),
-        (OWNER, "fremd@example.org"),
+    for (typed, id, email) in [
+        ("ich@example.org", OWNER_ID, "ich@example.org"),
+        ("gast@example.org", GUEST_ID, "gast@example.org"),
+        ("ohne-konto@example.org", "1", "ohne-konto@example.org"),
     ] {
         let user =
-            json!({ "id": "1", "email": email, "email_confirmed_at": "2026-12-01T00:00:00Z" });
+            json!({ "id": id, "email": email, "email_confirmed_at": "2026-12-01T00:00:00Z" });
         Mock::given(method("POST"))
             .and(path("/auth/v1/token"))
             .and(query_param("grant_type", "password"))
@@ -1141,7 +1175,7 @@ async fn a_session_shows_no_token_and_outlives_supabase() {
 }
 
 #[tokio::test]
-async fn wrong_unknown_and_foreign_accounts_get_the_same_answer() {
+async fn wrong_and_unknown_logins_get_the_same_answer() {
     let dir = TempDir::new().unwrap();
     let supabase = supabase().await;
     let setup = start_with_login(dir.path(), None, &supabase.uri()).await;
@@ -1149,8 +1183,7 @@ async fn wrong_unknown_and_foreign_accounts_get_the_same_answer() {
     for (email, password) in [
         ("ich@example.org", "falsch"),
         ("niemand@example.org", PASSWORD),
-        ("fremd@example.org", PASSWORD),
-        (OWNER, PASSWORD),
+        ("gast@example.org", "falsch"),
     ] {
         let answer = setup.log_in(email, password).await;
         assert!(!answer.headers().contains_key("set-cookie"));
@@ -1159,6 +1192,8 @@ async fn wrong_unknown_and_foreign_accounts_get_the_same_answer() {
     assert_eq!(answers[0].0, StatusCode::FORBIDDEN);
     assert!(answers[0].1.contains("invalid_login"));
     assert!(answers.iter().all(|answer| *answer == answers[0]));
+    let answer = setup.log_in("ohne-konto@example.org", PASSWORD).await;
+    expect_error(answer, StatusCode::FAILED_DEPENDENCY, "login_unavailable").await;
     assert!(setup.server.devices().is_empty());
 }
 

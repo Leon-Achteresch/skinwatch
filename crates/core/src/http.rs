@@ -105,6 +105,20 @@ impl Http {
         self.send(request).await
     }
 
+    pub async fn exchange_json(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &serde_json::Value,
+    ) -> Result<(u16, Vec<u8>), HttpError> {
+        let mut request = self.client.post(url).json(body);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let response = request.send().await?;
+        Ok((response.status().as_u16(), self.body(response).await?))
+    }
+
     pub async fn get_json<T: DeserializeOwned>(
         &self,
         url: &str,
@@ -139,6 +153,14 @@ impl Http {
             .headers()
             .get(header::ETAG)
             .and_then(|value| Some(value.to_str().ok()?.to_owned()));
+        Ok(Response {
+            body: self.body(response).await?,
+            last_modified,
+            etag,
+        })
+    }
+
+    async fn body(&self, response: reqwest::Response) -> Result<Vec<u8>, HttpError> {
         let mut body = Vec::new();
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
@@ -148,11 +170,7 @@ impl Http {
             }
             body.extend_from_slice(&chunk);
         }
-        Ok(Response {
-            body,
-            last_modified,
-            etag,
-        })
+        Ok(body)
     }
 }
 

@@ -10,12 +10,22 @@ use skinwatch_core::types::UnixMs;
 use tokio::time::{Instant, sleep_until};
 use url::Url;
 
+use crate::devices::Account;
+
+const SIGN_IN: &str = "/auth/v1/token?grant_type=password";
+const SIGN_UP: &str = "/auth/v1/signup";
 const ANSWER_LIMIT: Duration = Duration::from_secs(10);
 const MAX_ANSWER_BYTES: usize = 256 * 1024;
 const REFUSAL_TAKES: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 1_000 });
-const WINDOW_MS: UnixMs = 15 * 60 * 1000;
+const TRY_WINDOW: UnixMs = 15 * 60 * 1000;
+const DAY: UnixMs = 24 * 60 * 60 * 1000;
+const LONGEST_EMAIL: usize = 254;
+const SHORTEST_PASSWORD: usize = 8;
+const LONGEST_PASSWORD_BYTES: usize = 72;
 pub const TRIES_PER_ADDRESS: usize = 5;
 pub const TRIES_FOR_ALL: usize = 300;
+pub const NEW_PER_ADDRESS: usize = 3;
+pub const NEW_FOR_ALL: usize = 50;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct LoginConfig {
@@ -38,6 +48,10 @@ pub enum Refusal {
     TooMany,
     Unavailable,
     Offline,
+    InvalidEmail,
+    WeakPassword,
+    Taken,
+    Closed,
 }
 
 #[derive(Deserialize)]
@@ -47,31 +61,88 @@ struct Answer {
 
 #[derive(Deserialize)]
 struct User {
+    #[serde(default)]
+    id: String,
     email: String,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Problem {
+    error_code: String,
+}
+
+struct Limit {
+    window: UnixMs,
+    per_address: usize,
+    for_all: usize,
+    used: Mutex<Vec<(UnixMs, IpAddr)>>,
+}
+
+impl Limit {
+    fn new(window: UnixMs, per_address: usize, for_all: usize) -> Self {
+        Self {
+            window,
+            per_address,
+            for_all,
+            used: Mutex::default(),
+        }
+    }
+
+    fn used(&self) -> MutexGuard<'_, Vec<(UnixMs, IpAddr)>> {
+        self.used.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn take(&self, from: IpAddr, now: UnixMs) -> bool {
+        let mut used = self.used();
+        used.retain(|(at, _)| (0..self.window).contains(&(now - at)));
+        let own = used.iter().filter(|(_, address)| *address == from).count();
+        let allowed = own < self.per_address && used.len() < self.for_all;
+        if allowed {
+            used.push((now, from));
+        }
+        allowed
+    }
+
+    fn give_back(&self, from: IpAddr, now: UnixMs) {
+        let mut used = self.used();
+        if let Some(index) = used.iter().position(|taken| *taken == (now, from)) {
+            used.remove(index);
+        }
+    }
+
+    fn forget(&self, from: IpAddr) {
+        self.used().retain(|(_, address)| *address != from);
+    }
+}
+
 pub struct Login {
-    endpoint: String,
+    base: String,
     key: String,
     owner: String,
     http: Http,
-    tries: Mutex<Vec<(UnixMs, IpAddr)>>,
+    tries: Limit,
+    created: Limit,
 }
 
 impl Login {
     pub fn new(config: LoginConfig) -> Self {
-        let base = config.supabase_url.as_str().trim_end_matches('/');
         Self {
-            endpoint: format!("{base}/auth/v1/token?grant_type=password"),
+            base: config.supabase_url.as_str().trim_end_matches('/').into(),
             key: config.supabase_key,
             owner: config.owner,
             http: Http::new(ANSWER_LIMIT, MAX_ANSWER_BYTES),
-            tries: Mutex::default(),
+            tries: Limit::new(TRY_WINDOW, TRIES_PER_ADDRESS, TRIES_FOR_ALL),
+            created: Limit::new(DAY, NEW_PER_ADDRESS, NEW_FOR_ALL),
         }
     }
 
     pub fn owner(&self) -> &str {
         &self.owner
+    }
+
+    fn is_owner(&self, email: &str) -> bool {
+        email.eq_ignore_ascii_case(&self.owner)
     }
 
     pub async fn check(
@@ -80,79 +151,146 @@ impl Login {
         email: &str,
         password: &str,
         now: UnixMs,
-    ) -> Result<(), Refusal> {
+    ) -> Result<Option<Account>, Refusal> {
         let from = network(from);
-        if !self.count(from, now) {
+        if !self.tries.take(from, now) {
             return Err(Refusal::TooMany);
         }
         let refused_at = Instant::now() + REFUSAL_TAKES;
-        let result = self.ask(email.trim(), password).await;
-        if result == Err(Refusal::Wrong) {
-            sleep_until(refused_at).await;
-        }
-        let mut tries = self.tries();
-        match result {
-            Ok(()) => tries.retain(|(_, address)| *address != from),
-            Err(Refusal::Offline) => {
-                if let Some(index) = tries.iter().position(|attempt| *attempt == (now, from)) {
-                    tries.remove(index);
-                }
-            }
+        let result = if email.contains(char::is_control) {
+            Err(Refusal::Wrong)
+        } else {
+            let answer = self.ask(SIGN_IN, email.trim(), password).await;
+            answer.and_then(|user| user.map_err(|_| Refusal::Wrong))
+        };
+        match &result {
+            Ok(user) if self.is_owner(&user.email) => self.tries.forget(from),
+            Ok(_) | Err(Refusal::Offline) => self.tries.give_back(from, now),
+            Err(Refusal::Wrong) => sleep_until(refused_at).await,
             Err(_) => {}
+        }
+        self.account(result?)
+    }
+
+    pub async fn register(
+        &self,
+        from: IpAddr,
+        email: &str,
+        password: &str,
+        now: UnixMs,
+    ) -> Result<Account, Refusal> {
+        let email = email.trim();
+        if !is_email(email) {
+            return Err(Refusal::InvalidEmail);
+        }
+        if password.chars().count() < SHORTEST_PASSWORD || password.len() > LONGEST_PASSWORD_BYTES {
+            return Err(Refusal::WeakPassword);
+        }
+        let from = network(from);
+        if !self.tries.take(from, now) {
+            return Err(Refusal::TooMany);
+        }
+        if !self.created.take(from, now) {
+            return Err(Refusal::Closed);
+        }
+        let refused_at = Instant::now() + REFUSAL_TAKES;
+        let result = if self.is_owner(email) {
+            Err(Refusal::Taken)
+        } else {
+            self.sign_up(email, password).await
+        };
+        if result.is_err() {
+            self.created.give_back(from, now);
+        }
+        match &result {
+            Err(Refusal::Taken) => sleep_until(refused_at).await,
+            Err(Refusal::Offline) => self.tries.give_back(from, now),
+            _ => {}
         }
         result
     }
 
-    async fn ask(&self, email: &str, password: &str) -> Result<(), Refusal> {
-        if email.contains(char::is_control) {
-            return Err(Refusal::Wrong);
+    async fn sign_up(&self, email: &str, password: &str) -> Result<Account, Refusal> {
+        let answer = self.ask(SIGN_UP, email, password).await?;
+        let user = answer.map_err(|code| match code.as_str() {
+            "user_already_exists" | "email_exists" => Refusal::Taken,
+            "weak_password" => Refusal::WeakPassword,
+            "validation_failed" | "email_address_invalid" => Refusal::InvalidEmail,
+            "signup_disabled" | "email_provider_disabled" => Refusal::Closed,
+            _ => {
+                eprintln!("Registrieren: Supabase lehnt ab: {code:?}");
+                Refusal::Unavailable
+            }
+        })?;
+        self.account(user)?.ok_or(Refusal::Taken)
+    }
+
+    fn account(&self, user: User) -> Result<Option<Account>, Refusal> {
+        if self.is_owner(&user.email) {
+            Ok(None)
+        } else if is_uuid(&user.id) {
+            Ok(Some(Account {
+                id: user.id,
+                email: user.email,
+            }))
+        } else {
+            eprintln!("Anmeldung: Supabase nennt kein Konto.");
+            Err(Refusal::Unavailable)
         }
+    }
+
+    async fn ask(
+        &self,
+        path: &str,
+        email: &str,
+        password: &str,
+    ) -> Result<Result<User, String>, Refusal> {
         let answer = self
             .http
-            .post_json(
-                &self.endpoint,
+            .exchange_json(
+                &format!("{}{path}", self.base),
                 &[("apikey", &self.key)],
                 &json!({ "email": email, "password": password }),
             )
             .await;
-        let answer = match answer {
-            Ok(answer) => answer,
-            Err(HttpError::Status(400 | 422)) => return Err(Refusal::Wrong),
-            Err(error) => {
-                eprintln!("Anmeldung: Supabase ist nicht nutzbar: {error}");
-                return Err(match error {
-                    HttpError::Timeout | HttpError::Network(_) | HttpError::Status(502..=504) => {
-                        Refusal::Offline
-                    }
-                    _ => Refusal::Unavailable,
-                });
+        let error = match answer {
+            Ok((200, body)) => match serde_json::from_slice(&body) {
+                Ok(Answer { user }) => return Ok(Ok(user)),
+                Err(_) => HttpError::Decode("kein Konto".into()),
+            },
+            Ok((400 | 422, body)) => {
+                let problem: Problem = serde_json::from_slice(&body).unwrap_or_default();
+                return Ok(Err(problem.error_code));
             }
+            Ok((status, _)) => HttpError::Status(status),
+            Err(error) => error,
         };
-        let Ok(Answer { user }) = serde_json::from_slice(&answer.body) else {
-            eprintln!("Anmeldung: Supabase antwortet anders als erwartet.");
-            return Err(Refusal::Unavailable);
-        };
-        if user.email.eq_ignore_ascii_case(&self.owner) {
-            Ok(())
-        } else {
-            Err(Refusal::Wrong)
-        }
+        eprintln!("Anmeldung: Supabase ist nicht nutzbar: {error}");
+        Err(match error {
+            HttpError::Timeout | HttpError::Network(_) | HttpError::Status(502..=504) => {
+                Refusal::Offline
+            }
+            _ => Refusal::Unavailable,
+        })
     }
+}
 
-    fn tries(&self) -> MutexGuard<'_, Vec<(UnixMs, IpAddr)>> {
-        self.tries.lock().unwrap_or_else(PoisonError::into_inner)
-    }
+fn is_email(email: &str) -> bool {
+    let has_both = email.split_once('@').is_some_and(|(name, host)| {
+        !name.is_empty()
+            && !host.contains('@')
+            && host.split('.').count() > 1
+            && host.split('.').all(|part| !part.is_empty())
+    });
+    has_both && email.len() <= LONGEST_EMAIL && email.bytes().all(|byte| byte.is_ascii_graphic())
+}
 
-    fn count(&self, from: IpAddr, now: UnixMs) -> bool {
-        let mut tries = self.tries();
-        tries.retain(|(at, _)| (0..WINDOW_MS).contains(&(now - at)));
-        let own = tries.iter().filter(|(_, address)| *address == from).count();
-        let allowed = own < TRIES_PER_ADDRESS && tries.len() < TRIES_FOR_ALL;
-        if allowed {
-            tries.push((now, from));
-        }
-        allowed
-    }
+fn is_uuid(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(place, byte)| match place {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => matches!(byte, b'0'..=b'9' | b'a'..=b'f'),
+        })
 }
 
 fn network(address: IpAddr) -> IpAddr {
@@ -182,19 +320,42 @@ mod tests {
 
     #[test]
     fn tries_are_limited_per_address_and_for_all_together() {
-        let login = login();
+        let Login { tries, .. } = login();
         for _ in 0..TRIES_PER_ADDRESS {
-            assert!(login.count(address(1), 0));
+            assert!(tries.take(address(1), 0));
         }
-        assert!(!login.count(address(1), WINDOW_MS - 1));
-        assert!(login.count(address(2), WINDOW_MS - 1));
-        assert!(login.count(address(1), WINDOW_MS));
+        assert!(!tries.take(address(1), TRY_WINDOW - 1));
+        assert!(tries.take(address(2), TRY_WINDOW - 1));
+        assert!(tries.take(address(1), TRY_WINDOW));
 
         for number in 0..u32::try_from(TRIES_FOR_ALL).unwrap() {
-            login.count(Ipv4Addr::from(number).into(), WINDOW_MS);
+            tries.take(Ipv4Addr::from(number).into(), TRY_WINDOW);
         }
-        assert!(!login.count(address(99), WINDOW_MS));
-        assert!(login.count(address(99), 2 * WINDOW_MS));
+        assert!(!tries.take(address(99), TRY_WINDOW));
+        assert!(tries.take(address(99), 2 * TRY_WINDOW));
+    }
+
+    #[test]
+    fn only_plain_addresses_are_emails_and_only_uuids_are_accounts() {
+        for email in ["a@b.de", "a.b+c@mail.example.org"] {
+            assert!(is_email(email), "{email}");
+        }
+        let long = format!("{}@b.de", "a".repeat(250));
+        let wrong = [
+            "", "a", "a@b", "@b.de", "a@.de", "a@b.", "a@b@c.de", "a b@c.de", "ä@b.de", "a\0@b.de",
+        ];
+        for email in wrong.into_iter().chain([&*long]) {
+            assert!(!is_email(email), "{email}");
+        }
+        assert!(is_uuid("0a1b2c3d-0000-4000-8000-00000000000f"));
+        for id in [
+            "",
+            "owner",
+            "../../etc",
+            "0a1b2c3d-0000-4000-8000-00000000000G",
+        ] {
+            assert!(!is_uuid(id), "{id}");
+        }
     }
 
     #[test]

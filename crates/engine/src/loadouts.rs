@@ -177,7 +177,7 @@ impl Engine {
         let loadouts = self.db.call(|connection| db::loadouts(connection)).await?;
         let now = self.now();
         let view = self.state().view();
-        crate::blocking(move || {
+        self.compute(move || {
             loadouts
                 .into_iter()
                 .map(|loadout| view.priced(loadout, now))
@@ -213,7 +213,7 @@ impl Engine {
             slots: draft.slots,
             skins: Vec::new(),
         };
-        crate::blocking(move || view.priced(loadout, now)).await
+        self.compute(move || view.priced(loadout, now)).await
     }
 
     pub async fn remove_loadout(&self, id: i64) -> Result<(), EngineError> {
@@ -235,6 +235,7 @@ impl Engine {
     ) -> Result<Vec<LoadoutOption>, EngineError> {
         let now = self.now();
         let view = self.state().view();
-        crate::blocking(move || view.options(group, weapon.as_deref(), now)).await
+        self.compute(move || view.options(group, weapon.as_deref(), now))
+            .await
     }
 }

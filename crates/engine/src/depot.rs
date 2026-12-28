@@ -14,9 +14,10 @@ use tokio::time::{sleep, timeout};
 
 use crate::commands::valid_target;
 use crate::db::{self, json};
+use crate::guest::MOST_PURCHASES;
 use crate::schedule::{DAY, HOUR};
 use crate::state::{View, best_offer};
-use crate::{Engine, EngineError, EngineEvent, blocking};
+use crate::{Engine, EngineError, EngineEvent};
 
 const RECORD_EVERY: Duration = Duration::from_secs(10 * 60);
 const BUNDLE: Duration = Duration::from_secs(3);
@@ -206,12 +207,14 @@ impl View {
 impl Engine {
     pub(crate) async fn depot_loop(&self) {
         loop {
+            let turn = self.background().await;
             if let Err(error) = self.record_depot().await {
                 eprintln!("Depot nicht festgehalten: {}", error.message);
             }
             if let Err(error) = self.check_notices().await {
                 eprintln!("Mitteilungen nicht geprüft: {}", error.message);
             }
+            drop(turn);
             let _ = timeout(RECORD_EVERY, self.depot_wanted.notified()).await;
             sleep(BUNDLE).await;
         }
@@ -226,7 +229,9 @@ impl Engine {
         let Some(stored) = stored else {
             return Ok(());
         };
-        let basket = blocking(move || view.basket(&stored.owned.items, now)).await?;
+        let basket = self
+            .compute(move || view.basket(&stored.owned.items, now))
+            .await?;
         let today = german_day(now).to_string();
         let _write = self.write.lock().await;
         let record = move |connection: &mut rusqlite::Connection| {
@@ -273,7 +278,10 @@ impl Engine {
             (state.view(), state.inventory.clone(), wishes)
         };
         let mut found = match stored {
-            Some(stored) => blocking(move || opened_locks(&stored.owned.items, &view, now)).await?,
+            Some(stored) => {
+                self.compute(move || opened_locks(&stored.owned.items, &view, now))
+                    .await?
+            }
             None => Vec::new(),
         };
         if !unlimited.is_empty() {
@@ -383,6 +391,20 @@ impl Engine {
         })
     }
 
+    async fn has_room_for_purchase(&self) -> Result<(), EngineError> {
+        if self.guest.is_none() {
+            return Ok(());
+        }
+        let known = self.db.call(|connection| db::purchases(connection)).await?;
+        if known.len() < MOST_PURCHASES {
+            Ok(())
+        } else {
+            Err(EngineError::invalid(
+                "Mehr Einkäufe kann Skinwatch nicht speichern.",
+            ))
+        }
+    }
+
     pub async fn set_purchase(
         &self,
         asset_id: String,
@@ -402,6 +424,9 @@ impl Engine {
         }
         {
             let _write = self.write.lock().await;
+            if purchase.is_some() {
+                self.has_room_for_purchase().await?;
+            }
             let stored = self.state().inventory.clone();
             let inventory = stored.map(|stored| stored.owned);
             let items = inventory.as_ref().map_or(&[][..], |owned| &owned.items);
@@ -475,6 +500,9 @@ impl Engine {
         let now = self.now();
         {
             let _write = self.write.lock().await;
+            if sold_cents.is_some() {
+                self.has_room_for_purchase().await?;
+            }
             let stored = self.state().inventory.clone();
             let settle = move |connection: &mut rusqlite::Connection| {
                 let transaction = connection.transaction()?;

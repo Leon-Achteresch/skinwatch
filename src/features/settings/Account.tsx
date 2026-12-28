@@ -7,7 +7,7 @@ import { Dialog, DialogHeader, useToast } from '@/components/ui/Overlay'
 import { type Device, errorMessage } from '@/lib/api'
 import { formatAgo, formatSince } from '@/lib/format'
 import { setConnection, usePlatform } from '@/lib/platform'
-import { useAccount, useCommand } from '@/lib/queries'
+import { belongsToOwner, useAccount, useAppState, useCommand } from '@/lib/queries'
 import { Row } from './Row'
 
 export function Account() {
@@ -39,6 +39,7 @@ export function Account() {
 
 function SignOut() {
   const { device, desktop } = usePlatform()
+  const isOwner = belongsToOwner(useAppState().data)
   const [confirming, setConfirming] = useState(false)
   const close = useCommand('connection_close')
   const toast = useToast()
@@ -55,7 +56,7 @@ function SignOut() {
         <div className="space-y-5 p-4">
           <p className="text-soft">
             Deine Listen bleiben in deinem Konto.
-            {desktop && ` Dieser ${device === 'mac' ? 'Mac' : 'Computer'} liefert dann keine Preise mehr.`}
+            {desktop && isOwner && ` Dieser ${device === 'mac' ? 'Mac' : 'Computer'} liefert dann keine Preise mehr.`}
           </p>
           <div className="flex justify-end gap-2 max-md:flex-col-reverse">
             <Button disabled={close.isPending} onClick={() => setConfirming(false)}>

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{Cents, MarketAccess, UnixMs};
 use skinwatch_markets::native::skinport;
-use skinwatch_markets::{FetchContext, Fetched, MarketError, Trigger};
+use skinwatch_markets::{FetchContext, Fetched, MarketError, Trigger, concerns_one_item};
 use skinwatch_steam::catalog::Catalog;
 use tokio::time::{sleep, timeout};
 
@@ -147,14 +147,7 @@ pub fn fill_market(
     updated_at: UnixMs,
     prices: impl Iterator<Item = (Arc<str>, Price)>,
 ) {
-    let prices = prices.map(|(name, price)| {
-        let known = state.names.get(&name).cloned();
-        let name = known.unwrap_or_else(|| {
-            state.names.insert(name.clone());
-            name
-        });
-        (name, price)
-    });
+    let prices = prices.map(|(name, price)| (state.known_name(&name), price));
     let prices = prices.collect();
     let market = &mut state.markets[index];
     market.prices = Arc::new(prices);
@@ -180,7 +173,10 @@ impl State {
             && (market.asks_per_item() || now - market.saved_at >= PRICES_SAVE_INTERVAL);
         let round = Round {
             id: market.info.id.clone(),
-            next: db::json(&(market.schedule, &market.failure)),
+            next: db::json(&(
+                market.schedule,
+                market.unshown.as_ref().or(market.failure.as_ref()),
+            )),
             unsaved: if save { Unsaved::take(market) } else { None },
             priced_at,
             points,
@@ -303,11 +299,12 @@ impl Engine {
 
     async fn fetch(&self, job: Job, rates: &Rates) {
         let (fetched, failure) = match self.request(&job, rates).await {
-            Ok((fetched, failure)) => (Some(fetched), failure),
+            Ok(answer) => answer,
             Err(failure) => (None, Some(failure)),
         };
         let now = self.now();
         let complete = failure.is_none();
+        let is_unanswered = fetched.is_none() && complete;
         let round = {
             let mut state = self.state();
             let priced_at = fetched
@@ -318,23 +315,31 @@ impl Engine {
             market.finished_at = now;
             if fetched.is_some() {
                 market.fetched_at = now;
-            } else if market.trigger == Trigger::UserOnly {
+            } else if market.trigger == Trigger::UserOnly && !job.for_guests {
                 job.wanted.iter().for_each(|name| market.leave_open(name));
+            }
+            if is_unanswered {
+                let asked = job.wanted.iter().map(|name| (name.clone(), now));
+                market.unanswered.retain(|_, at| now - *at < DAY);
+                market.unanswered.extend(asked);
             }
             let interval = market.pause();
             let is_cut = fetched
                 .as_ref()
                 .is_some_and(|fetched| !fetched.not_asked.is_empty());
             market.schedule = match &failure {
-                Some(failure) => {
-                    market.queue.clear();
-                    market.schedule.failure(now, interval, failure)
-                }
+                Some(failure) => market.schedule.failure(now, interval, failure),
+                None if is_unanswered => market.schedule,
                 None if is_cut => Schedule::success(now, market.min_interval),
                 None if market.asks_per_item() => Schedule::success(now, 0),
                 None => Schedule::success(now, interval),
             };
-            market.failure = failure;
+            let lost = failure.is_some() && market.give_up_queue(now);
+            if failure.is_some() && job.for_guests && !lost {
+                market.unshown = failure;
+            } else if !is_unanswered {
+                (market.failure, market.unshown) = (failure, None);
+            }
             state.finish_round(job.index, priced_at, now)
         };
         self.save_round(round).await;
@@ -365,7 +370,7 @@ impl Engine {
         &self,
         job: &Job,
         rates: &Rates,
-    ) -> Result<(Fetched, Option<Failure>), Failure> {
+    ) -> Result<(Option<Fetched>, Option<Failure>), Failure> {
         sleep(job.wait).await;
         let _permit = self.requests.acquire().await;
         let key = match job.key_id.clone() {
@@ -401,8 +406,9 @@ impl Engine {
                     return Err(Failure::new(PARTIAL));
                 }
                 let failure = fetched.failure.take().map(|error| failed(&error));
-                Ok((fetched, failure))
+                Ok((Some(fetched), failure))
             }
+            Err(error) if job.for_guests && concerns_one_item(&error) => Ok((None, None)),
             Err(error) => Err(failed(&error)),
         }
     }
@@ -539,6 +545,9 @@ impl Engine {
     }
 
     pub(crate) async fn save_all(&self) {
+        if self.guest.is_some() {
+            return;
+        }
         let unsaved: Vec<_> = self
             .state()
             .markets

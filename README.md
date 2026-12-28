@@ -34,9 +34,9 @@ Die App braucht einen Server. Setz seine Adresse vor jeden Baubefehl, sonst frag
 3. Entwickeln: `npx tauri dev`
 4. App mit Widget bauen: `APPLE_SIGNING_IDENTITY="Apple Development" npx tauri build --bundles app`
 
-Die App liegt danach in `target/release/bundle/macos/Skinwatch.app`. Beim ersten Start meldest du dich an. Listen, Alarme, Loadouts und Inventar, die schon auf diesem Mac liegen, kommen dabei in dein Konto. Gelöscht wird nichts.
+Die App liegt danach in `target/release/bundle/macos/Skinwatch.app`. Beim ersten Start meldest du dich an. Listen, Alarme, Loadouts und Inventar, die schon auf diesem Mac liegen, kommen dabei in das Konto des Betreibers. Gelöscht wird nichts.
 
-Solange die Mac-App läuft, holt sie selbst Preise und liefert sie an den Server. So kommen auch Seiten herein, die den Server abweisen. Pausieren kannst du das unter Einstellungen, Dienst.
+Solange die Mac-App läuft und der Betreiber angemeldet ist, holt sie selbst Preise und liefert sie an den Server. So kommen auch Seiten herein, die den Server abweisen. Pausieren kannst du das unter Einstellungen, Dienst.
 
 ## Server einrichten
 
@@ -59,22 +59,25 @@ Jeden Tag prüft der Server die Datenbank und legt eine Kopie an (1 = Montag bis
 - Eine zurückgeholte Kopie ersetzt beim nächsten Start auch den Stand in Postgres.
 - Ohne `DATABASE_URL` gilt: Sind deine Listen plötzlich leer, war die Datenbank beschädigt und der Server hat neu begonnen. Die letzte gute Kopie heißt dann `vor-schaden`: `docker compose run --rm backup restore vor-schaden`, davor den Server stoppen, danach starten. Mit Postgres kommen die Listen von selbst zurück.
 - Die Kopien liegen auf derselben Festplatte und enthalten weder API-Schlüssel noch Geräte.
+- In den Kopien stehen nur die Listen des Betreibers. Die Listen aller anderen Konten sichert Postgres, ohne `DATABASE_URL` gibt es davon keine Kopie.
 
 ## Supabase vorbereiten
 
-Supabase prüft deine Anmeldung und speichert dein Konto und die Preise.
+Supabase prüft die Anmeldung und speichert die Konten und die Preise.
 
 | Variable | Inhalt |
 |---|---|
 | `SKINWATCH_SUPABASE_URL` | Adresse von Supabase, im selben Docker-Netz zum Beispiel `http://supabase-envoy:8000` |
 | `SKINWATCH_SUPABASE_KEY` | der anon-Schlüssel |
-| `SKINWATCH_OWNER` | E-Mail des einzigen Kontos, das hineindarf |
+| `SKINWATCH_OWNER` | E-Mail des Betreibers, dieses Konto verwaltet den Server |
 | `DATABASE_URL` | `postgres://skinwatch:PASSWORT@supabase-db:5432/postgres` |
 
 Fehlt eine der ersten drei, startet der Server nicht und sagt warum. `DATABASE_URL` ist freiwillig: Ohne sie liegt alles nur in der SQLite-Datei des Servers.
 
-1. In Supabase Studio dein Konto mit E-Mail und Passwort anlegen.
-2. Danach neue Anmeldungen sperren: `GOTRUE_DISABLE_SIGNUP=true`. Beides muss fertig sein, bevor du `SKINWATCH_OWNER` setzt. E-Mails werden nicht bestätigt, sonst könnte sich ein Fremder mit deiner Adresse zuerst anmelden.
+1. In Supabase Studio dein Konto mit E-Mail und Passwort anlegen. Mach das vor Schritt 2: E-Mails werden nicht bestätigt, sonst könnte sich ein Fremder mit deiner Adresse zuerst registrieren.
+2. Festlegen, wer hineindarf. `GOTRUE_MAILER_AUTOCONFIRM=true` muss in beiden Fällen gesetzt sein.
+   - **Jeder darf sich registrieren:** `GOTRUE_DISABLE_SIGNUP=false`
+   - **Niemand Neues:** `GOTRUE_DISABLE_SIGNUP=true`. Konten, die es schon gibt, bleiben.
 3. Für die Datenbank eine eigene Rolle anlegen, das Schema `skinwatch` legt der Server selbst an:
    ```sql
    create role skinwatch login password 'PASSWORT';
@@ -89,6 +92,25 @@ Fehlt eine der ersten drei, startet der Server nicht und sagt warum. `DATABASE_U
 - Die SQLite-Datei des Servers ist dann nur ein Zwischenspeicher. Ist sie weg, holt der Server beim Start alles aus Postgres zurück.
 - API-Schlüssel, die Steam-Sitzung und die Zugangsschlüssel der Geräte kommen nie nach Postgres.
 - Die Preise brauchen rund 2 GB im Jahr. Ist Postgres weg, läuft Skinwatch weiter und trägt alles nach, sobald es wieder da ist.
+
+## Konten
+
+| | Betreiber | Alle anderen |
+|---|---|---|
+| Eigene Listen, Alarme, Loadouts, Inventar | ja | ja |
+| Preise sehen, Seiten und Gebühren für sich einstellen | ja | ja |
+| API-Schlüssel, Abstand beim Laden | ja | nein |
+| Eigene Geräte liefern Preise | ja | nein, sonst könnte jeder falsche Preise einschleusen |
+
+- Ein Konto sieht nie die Daten eines anderen. Fragt der Server eine Seite einzeln pro Skin, sieht ein Konto dort nur Preise ab dem Moment, in dem es sich den Skin gemerkt hat. Sonst würde es verraten, was andere beobachten.
+- Grenzen: 100 Konten und 3 neue Konten pro Tag und Internetanschluss. Alle außer dem Betreiber haben höchstens 300 Einträge, 2.000 Einkäufe, 20 Geräte und ein Inventar bis 1,5 MB, das reicht für 1.000 Waffen mit Stickern.
+- Ein vergessenes Passwort setzt du in Supabase Studio neu, denn der Server verschickt keine E-Mails.
+- Ein Konto löschst du von Hand:
+  1. den Nutzer in Supabase Studio löschen, seine ID vorher merken
+  2. den Server stoppen
+  3. im Volume `data` den Ordner `accounts/ID` löschen und seine Geräte aus `devices.json` nehmen
+  4. in Postgres im Schema `skinwatch` alle Zeilen löschen, bei denen `account` diese ID ist
+  5. den Server starten
 
 ## 3D-Ansicht
 
@@ -113,4 +135,4 @@ Die meisten Seiten brauchen keinen Schlüssel. Für echte Preise von CS.Money, B
 - `widget/test.sh`
 - `cd viewer3d/viewer && npm test` und `node --test viewer3d/pipeline/lib/lib.test.mjs`
 
-Oberfläche mit Beispieldaten: `npx vite`, dann `http://localhost:1420`. Schalter: `?login`, `?ios`, `?web`, `?windows`, `?offline`, `?empty`, `?onboarding`.
+Oberfläche mit Beispieldaten: `npx vite`, dann `http://localhost:1420`. Schalter: `?login`, `?ios`, `?web`, `?windows`, `?offline`, `?empty`, `?onboarding`, `?gast`.

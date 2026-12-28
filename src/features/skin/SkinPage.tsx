@@ -19,7 +19,7 @@ import { cx } from '@/lib/cx'
 import { splitName } from '@/lib/format'
 import { useCaseValues, useInsight } from '@/lib/insights'
 import { openLayer } from '@/lib/navigation'
-import { useAppState, useCommand, useComparison, useEntries, useSkin, useStoredInventory } from '@/lib/queries'
+import { belongsToOwner, useAppState, useCommand, useComparison, useEntries, useSkin, useStoredInventory } from '@/lib/queries'
 import { ImageViewer } from './ImageViewer'
 import { CaseCard } from './CaseCard'
 import { EditionPicker, PhasePicker, WearPicker } from './Pickers'
@@ -365,9 +365,11 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
                         title={side === 'sell' ? 'Kein Verkaufspreis bekannt' : 'Kein Kaufpreis bekannt'}
                         text="Keine deiner Seiten hat gerade einen Preis für diesen Skin."
                       >
-                        <Button busy={refresh.isPending || state.data?.refreshing} onClick={() => refresh.mutate(undefined, { onError: showError })}>
-                          Preise neu laden
-                        </Button>
+                        {belongsToOwner(state.data) && (
+                          <Button busy={refresh.isPending || state.data?.refreshing} onClick={() => refresh.mutate(undefined, { onError: showError })}>
+                            Preise neu laden
+                          </Button>
+                        )}
                       </EmptyState>
                     )
                   ) : comparison.isError ? (

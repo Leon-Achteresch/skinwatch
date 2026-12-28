@@ -1,3 +1,4 @@
+mod accounts;
 mod devices;
 mod files;
 mod login;
@@ -6,19 +7,21 @@ mod routes;
 mod tests;
 mod viewer;
 
+use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::pin::pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+pub use accounts::{Accounts, Archives};
+use axum::body::Bytes;
 use axum::{Extension, Router};
 use devices::Devices;
-pub use devices::{Device, random_hex};
+pub use devices::{Account, Device, random_hex};
 pub use files::{create_private_dir, write_private};
-use futures::future::{BoxFuture, FutureExt};
+use futures::future::BoxFuture;
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
@@ -26,53 +29,33 @@ use login::Login;
 pub use login::LoginConfig;
 use serde_json::Value;
 use skinwatch_core::now_ms;
-use skinwatch_engine::{Engine, EngineError};
+use skinwatch_engine::EngineError;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{broadcast, oneshot, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, oneshot, watch};
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use url::Url;
 
-const MAX_CONNECTIONS: usize = 128;
-const MAX_STREAMS_PER_DEVICE: usize = 8;
+const MAX_CONNECTIONS: usize = if cfg!(test) { 40 } else { 512 };
+const CONNECTIONS_OF_GUESTS: usize = MAX_CONNECTIONS / 4 * 3;
+const MAX_STREAMS: usize = 8;
+const REQUESTS_PER_GUEST: usize = 8;
+const LARGE_UPLOADS_OF_GUESTS: usize = 4;
 const HEADER_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 15 });
 const STOP_GRACE: Duration = Duration::from_secs(3);
 
+pub type Answer<T> = BoxFuture<'static, Result<T, EngineError>>;
+
 pub trait Backend: Send + Sync + 'static {
-    fn dispatch(
-        &self,
-        command: String,
-        args: Value,
-    ) -> BoxFuture<'static, Result<Value, EngineError>>;
-
-    fn contribute(
-        &self,
-        from: String,
-        packed: Vec<u8>,
-    ) -> BoxFuture<'static, Result<bool, EngineError>>;
-}
-
-impl Backend for Arc<Engine> {
-    fn dispatch(
-        &self,
-        command: String,
-        args: Value,
-    ) -> BoxFuture<'static, Result<Value, EngineError>> {
-        let engine = Arc::clone(self);
-        async move { Engine::dispatch(&engine, &command, args).await }.boxed()
-    }
-
-    fn contribute(
-        &self,
-        from: String,
-        packed: Vec<u8>,
-    ) -> BoxFuture<'static, Result<bool, EngineError>> {
-        let engine = Arc::clone(self);
-        async move { Engine::contribute(&engine, &from, packed).await }.boxed()
-    }
+    fn has_room(&self) -> bool;
+    fn listen(&self, guest: Option<String>) -> Answer<broadcast::Receiver<ServerEvent>>;
+    fn dispatch(&self, guest: Option<String>, command: String, args: Value) -> Answer<Value>;
+    fn contribute(&self, from: String, packed: Vec<u8>) -> Answer<bool>;
+    fn finish_steam_login(&self, query: String) -> Answer<()>;
+    fn close(&self, guest: String) -> BoxFuture<'static, ()>;
 }
 
 pub struct Asset {
-    pub bytes: Vec<u8>,
+    pub bytes: Bytes,
     pub mime: String,
 }
 
@@ -105,24 +88,45 @@ pub enum ServerError {
     PublicUrl,
 }
 
+#[derive(Clone, Default)]
+enum Visitor {
+    #[default]
+    Stranger,
+    Guest(String),
+    Owner,
+}
+
 #[derive(Clone)]
 struct Peer {
     ip: IpAddr,
-    signed_in: Arc<AtomicBool>,
+    visitor: Arc<Mutex<Visitor>>,
 }
 
 impl Peer {
-    fn set_signed_in(&self, signed_in: bool) {
-        self.signed_in.store(signed_in, Ordering::Relaxed);
+    fn lock(&self) -> MutexGuard<'_, Visitor> {
+        self.visitor.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn is_signed_in(&self) -> bool {
-        self.signed_in.load(Ordering::Relaxed)
+    fn forget(&self) {
+        *self.lock() = Visitor::Stranger;
+    }
+
+    fn welcome(&self, device: &Device) {
+        *self.lock() = match device.guest() {
+            Some(guest) => Visitor::Guest(guest.into()),
+            None => Visitor::Owner,
+        };
     }
 }
 
+#[derive(Clone)]
+struct Turns {
+    requests: Arc<Semaphore>,
+    uploads: Arc<Semaphore>,
+}
+
 struct Stream {
-    device: String,
+    listener: String,
     peer: Peer,
     open: oneshot::Sender<()>,
 }
@@ -133,10 +137,12 @@ struct Shared {
     assets: Assets,
     viewer_dir: Option<PathBuf>,
     backend: Box<dyn Backend>,
-    events: broadcast::Sender<ServerEvent>,
     devices: Mutex<Devices>,
     login: Login,
     streams: Mutex<Vec<Stream>>,
+    turns: Mutex<HashMap<String, Turns>>,
+    uploads: Arc<Semaphore>,
+    unpacking: Arc<Semaphore>,
     stopping: watch::Sender<bool>,
 }
 
@@ -145,24 +151,61 @@ impl Shared {
         self.devices.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn revoke(&self, id: &str) -> io::Result<bool> {
-        let removed = self.devices().remove(id);
+    fn revoke(&self, by: &Device, id: &str) -> io::Result<()> {
+        let (removed, is_gone) = {
+            let mut devices = self.devices();
+            let is_own = devices
+                .get(id)
+                .is_some_and(|device| device.guest() == by.guest());
+            if !is_own {
+                return Ok(());
+            }
+            (devices.remove(id), !devices.has(by.guest()))
+        };
         self.stopping.send_modify(|_| {});
+        if let Some(guest) = by.guest().filter(|_| is_gone) {
+            tokio::spawn(self.backend.close(guest.into()));
+        }
         removed
     }
 
-    fn open_stream(&self, device: &str, peer: Peer) -> oneshot::Receiver<()> {
+    fn turns(&self, device: &Device) -> Option<Turns> {
+        let guest = device.guest()?;
+        let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = turns.entry(guest.into()).or_insert_with(|| Turns {
+            requests: Arc::new(Semaphore::new(REQUESTS_PER_GUEST)),
+            uploads: Arc::new(Semaphore::new(1)),
+        });
+        Some(known.clone())
+    }
+
+    async fn turn(&self, device: &Device) -> Option<OwnedSemaphorePermit> {
+        self.turns(device)?.requests.acquire_owned().await.ok()
+    }
+
+    async fn upload(&self, device: &Device) -> Option<[OwnedSemaphorePermit; 2]> {
+        let own = self.turns(device)?.uploads.acquire_owned().await.ok()?;
+        let shared = Arc::clone(&self.uploads).acquire_owned().await.ok()?;
+        Some([own, shared])
+    }
+
+    async fn unpack(&self) -> Option<OwnedSemaphorePermit> {
+        Arc::clone(&self.unpacking).acquire_owned().await.ok()
+    }
+
+    fn open_stream(&self, device: &Device, peer: Peer) -> oneshot::Receiver<()> {
+        let listener = device.guest().unwrap_or(&device.id);
         let (open, closed) = oneshot::channel();
         let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
         streams.retain(|stream| !stream.open.is_closed());
         let same: Vec<usize> = (0..streams.len())
-            .filter(|index| streams[*index].device == device)
+            .filter(|index| streams[*index].listener == listener)
             .collect();
-        if same.len() >= MAX_STREAMS_PER_DEVICE {
-            streams.remove(same[0]).peer.set_signed_in(false);
+        if same.len() >= MAX_STREAMS {
+            streams.remove(same[0]).peer.forget();
         }
         streams.push(Stream {
-            device: device.into(),
+            listener: listener.into(),
             peer,
             open,
         });
@@ -189,11 +232,7 @@ pub struct Server {
 }
 
 impl Server {
-    pub async fn start(
-        config: ServerConfig,
-        backend: impl Backend,
-        events: broadcast::Sender<ServerEvent>,
-    ) -> Result<Self, ServerError> {
+    pub async fn start(config: ServerConfig, backend: impl Backend) -> Result<Self, ServerError> {
         if config
             .public_url
             .as_ref()
@@ -210,10 +249,12 @@ impl Server {
             assets: config.assets,
             viewer_dir: config.viewer_dir,
             backend: Box::new(backend),
-            events,
             devices: Mutex::new(devices),
             login: Login::new(config.login),
             streams: Mutex::default(),
+            turns: Mutex::default(),
+            uploads: Arc::new(Semaphore::new(LARGE_UPLOADS_OF_GUESTS)),
+            unpacking: Arc::new(Semaphore::new(1)),
             stopping: watch::Sender::new(false),
         });
         let task = tokio::spawn(accept(
@@ -257,6 +298,25 @@ async fn stopped(mut stopping: watch::Receiver<bool>) {
     let _ = stopping.wait_for(|stopping| *stopping).await;
 }
 
+fn weakest(visitors: &[Visitor]) -> Option<usize> {
+    let mut guests: HashMap<&str, usize> = HashMap::new();
+    for visitor in visitors {
+        if let Visitor::Guest(guest) = visitor {
+            *guests.entry(guest).or_default() += 1;
+        }
+    }
+    let stranger = visitors
+        .iter()
+        .position(|visitor| matches!(visitor, Visitor::Stranger));
+    if stranger.is_some() && guests.values().sum::<usize>() <= CONNECTIONS_OF_GUESTS {
+        return stranger;
+    }
+    let (busiest, _) = guests.into_iter().max_by_key(|(_, open)| *open)?;
+    visitors
+        .iter()
+        .position(|visitor| matches!(visitor, Visitor::Guest(guest) if guest == busiest))
+}
+
 async fn accept(listener: TcpListener, app: Router, stopping: watch::Receiver<bool>) {
     let mut stop = pin!(stopped(stopping.clone()));
     let mut connections = JoinSet::new();
@@ -269,14 +329,15 @@ async fn accept(listener: TcpListener, app: Router, stopping: watch::Receiver<bo
                 Ok((stream, address)) => {
                     open.retain(|(task, _)| !task.is_finished());
                     if open.len() >= MAX_CONNECTIONS {
-                        let Some(oldest) = open.iter().position(|(_, peer)| !peer.is_signed_in()) else {
+                        let visitors: Vec<_> = open.iter().map(|(_, peer)| peer.lock().clone()).collect();
+                        let Some(weakest) = weakest(&visitors) else {
                             continue;
                         };
-                        open.remove(oldest).0.abort();
+                        open.remove(weakest).0.abort();
                     }
                     let peer = Peer {
                         ip: address.ip().to_canonical(),
-                        signed_in: Arc::default(),
+                        visitor: Arc::default(),
                     };
                     let app = app.clone().layer(Extension(peer.clone()));
                     open.push((connections.spawn(serve(stream, app, stopping.clone())), peer));

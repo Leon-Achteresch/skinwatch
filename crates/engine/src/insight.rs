@@ -19,7 +19,7 @@ use skinwatch_steam::catalog::Family;
 
 use crate::schedule::MINUTE;
 use crate::state::{Entry, View, best_offer};
-use crate::{Engine, EngineError, blocking};
+use crate::{Engine, EngineError};
 
 const MOST_NAMES: usize = 300;
 const MOST_BARGAINS: usize = 300;
@@ -438,7 +438,7 @@ impl Engine {
             let limits = wishes.filter_map(|wish| Some((wish.name.clone(), wish.target_cents?)));
             (state.view(), limits.collect())
         };
-        blocking(move || {
+        self.compute(move || {
             let market = Market {
                 usd,
                 trend_bps: view.market_trend(),
@@ -465,7 +465,7 @@ impl Engine {
             *cache = BargainCache {
                 revision,
                 at: now,
-                found: blocking(move || view.bargains(now)).await?,
+                found: self.compute(move || view.bargains(now)).await?,
             };
         }
         let wanted: HashSet<_> = self
@@ -489,7 +489,7 @@ impl Engine {
         let wishes = self.names_on(Side::Buy).into_iter();
         let wishes: Vec<_> = wishes.map(|entry| entry.name).collect();
         let view = self.state().view();
-        blocking(move || view.swaps(&given, &wishes, now)).await
+        self.compute(move || view.swaps(&given, &wishes, now)).await
     }
 
     pub async fn check_contract(&self, picks: Vec<ContractPick>) -> Result<Contract, EngineError> {
@@ -498,13 +498,13 @@ impl Engine {
         }
         let now = self.now();
         let view = self.state().view();
-        blocking(move || view.contract(&picks, now)).await?
+        self.compute(move || view.contract(&picks, now)).await?
     }
 
     pub async fn build_plan(&self, name: String) -> Result<Option<BuildPlan>, EngineError> {
         let now = self.now();
         let view = self.state().view();
-        blocking(move || view.build_plan(&name, now)).await
+        self.compute(move || view.build_plan(&name, now)).await
     }
 
     pub async fn case_values(&self) -> Result<Vec<CaseValue>, EngineError> {
@@ -518,7 +518,7 @@ impl Engine {
             *cases.entry(name).or_default() += quantity;
         }
         let view = self.state().view();
-        blocking(move || {
+        self.compute(move || {
             let mut found: Vec<CaseValue> = cases
                 .into_iter()
                 .map(|(name, quantity)| (view.item(&name), quantity))

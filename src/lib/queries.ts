@@ -1,5 +1,6 @@
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
+import type { AppState } from '@/bindings/AppState'
 import type { PlanOptions } from '@/bindings/PlanOptions'
 import type { SlotGroup } from '@/bindings/SlotGroup'
 import { call, type Commands, errorCode, on } from './api'
@@ -19,6 +20,7 @@ export const createQueryClient = () =>
   })
 
 export const useAppState = () => useQuery({ queryKey: ['state'], queryFn: () => call('get_state') })
+export const belongsToOwner = (state?: AppState) => state !== undefined && state.isOwner !== false
 export function useMarketIds(): ReadonlyMap<string, string> {
   const markets = useAppState().data?.markets
   return useMemo(() => new Map(markets?.map(({ info }) => [info.name, info.id])), [markets])

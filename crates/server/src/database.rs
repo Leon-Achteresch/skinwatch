@@ -14,6 +14,7 @@ use tokio_postgres::{Client, Config, Error, NoTls};
 
 use crate::account_tables;
 
+pub const OWNER: &str = "owner";
 const CONNECT_LIMIT: Duration = Duration::from_secs(5);
 const SETUP_LIMIT: Duration = Duration::from_secs(30);
 const WRITE_LIMIT: Duration = Duration::from_secs(90);
@@ -21,7 +22,7 @@ const MIGRATION_LOCK: i64 = 0x736b_696e_7761;
 
 const SESSION: &str = "SET timezone TO 'UTC'; SET statement_timeout TO '60s'";
 
-const MIGRATIONS: [&str; 2] = [
+const MIGRATIONS: [&str; 3] = [
     "
     CREATE TABLE skinwatch.items (
         id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -151,6 +152,36 @@ const MIGRATIONS: [&str; 2] = [
         at timestamptz NOT NULL,
         seen boolean NOT NULL
     );
+",
+    "
+    ALTER TABLE skinwatch.alerts DROP CONSTRAINT alerts_entry_id_fkey;
+    ALTER TABLE skinwatch.entries DROP CONSTRAINT entries_side_name_key;
+    DROP INDEX skinwatch.alerts_by_entry;
+    DO $$
+    DECLARE
+        part record;
+    BEGIN
+        FOR part IN SELECT * FROM (VALUES
+            ('entries', 'id'), ('alerts', 'id'), ('loadouts', 'id'), ('settings', 'name'),
+            ('market_settings', 'market'), ('steam_account', 'steam_id'), ('inventory', 'place'),
+            ('purchases', 'id'), ('depot_days', 'day'), ('notices', 'key')
+        ) AS known (name, key) LOOP
+            EXECUTE format(
+                'ALTER TABLE skinwatch.%I ADD COLUMN account text NOT NULL DEFAULT %L',
+                part.name, 'owner'
+            );
+            EXECUTE format(
+                'ALTER TABLE skinwatch.%I ALTER COLUMN account DROP DEFAULT,
+                    DROP CONSTRAINT %I, ADD PRIMARY KEY (account, %I)',
+                part.name, part.name || '_pkey', part.key
+            );
+        END LOOP;
+    END
+    $$;
+    ALTER TABLE skinwatch.entries ADD UNIQUE (account, side, name);
+    ALTER TABLE skinwatch.alerts ADD FOREIGN KEY (account, entry_id)
+        REFERENCES skinwatch.entries (account, id) ON DELETE CASCADE;
+    CREATE INDEX alerts_by_entry ON skinwatch.alerts (account, entry_id);
 ",
 ];
 
@@ -538,12 +569,28 @@ impl PriceArchive for PriceDatabase {
     }
 }
 
+pub struct AccountDatabase {
+    database: Arc<PriceDatabase>,
+    account: String,
+}
+
+impl AccountDatabase {
+    pub fn new(database: &Arc<PriceDatabase>, account: &str) -> Self {
+        Self {
+            database: Arc::clone(database),
+            account: account.into(),
+        }
+    }
+}
+
 #[async_trait]
-impl AccountArchive for PriceDatabase {
+impl AccountArchive for AccountDatabase {
     async fn load(&self) -> Result<Option<AccountData>, EngineError> {
-        let client = self.reader().await?;
-        let account = account_tables::read(&client).await.map_err(failed)?;
-        let data: AccountData = serde_json::from_str(&account).map_err(|error| {
+        let client = self.database.reader().await?;
+        let data = account_tables::read(&client, &self.account)
+            .await
+            .map_err(failed)?;
+        let data: AccountData = serde_json::from_str(&data).map_err(|error| {
             EngineError::new(
                 "archive",
                 format!("Die Kontodaten sind nicht lesbar: {error}"),
@@ -553,9 +600,10 @@ impl AccountArchive for PriceDatabase {
     }
 
     async fn save(&self, data: &AccountData) -> Result<(), EngineError> {
-        let mut writer = self.writer.lock().await;
-        let mut client = self.writer(&mut writer).await?;
-        let result = timeout(WRITE_LIMIT, account_tables::write(&mut client, data))
+        let mut writer = self.database.writer.lock().await;
+        let mut client = self.database.writer(&mut writer).await?;
+        let written = account_tables::write(&mut client, &self.account, data);
+        let result = timeout(WRITE_LIMIT, written)
             .await
             .map_err(|_| too_slow())?;
         *writer = Some(client);
@@ -654,7 +702,7 @@ mod tests {
         assert!(connected.await.iter().all(Result::is_ok));
         assert_eq!(
             number(&client, "SELECT count(*) FROM skinwatch.migrations").await,
-            2
+            3
         );
         let open = "SELECT count(*) FROM pg_class c, unnest(ARRAY['anon', 'authenticated', 'service_role']) AS role
             WHERE c.relnamespace = 'skinwatch'::regnamespace AND (
@@ -913,16 +961,21 @@ mod tests {
         data
     }
 
+    fn account_of(config: &Config, account: &str) -> AccountDatabase {
+        AccountDatabase::new(&Arc::new(open(config)), account)
+    }
+
     #[tokio::test]
     async fn the_account_lies_in_tables_and_comes_back_unchanged() {
         let Some((config, client)) = empty_database().await else {
             return;
         };
-        let database = open(&config);
+        let database = account_of(&config, OWNER);
         assert!(database.load().await.unwrap().is_none());
         let mut data = account();
         database.save(&data).await.unwrap();
-        assert_eq!(open(&config).load().await.unwrap().unwrap(), data);
+        let reopened = account_of(&config, OWNER);
+        assert_eq!(reopened.load().await.unwrap().unwrap(), data);
 
         let untouched = "SELECT xmin::text::bigint FROM skinwatch.entries WHERE id = 7";
         let before = number(&client, untouched).await;
@@ -944,6 +997,90 @@ mod tests {
         }
         database.save(&AccountData::default()).await.unwrap();
         assert!(database.load().await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn accounts_with_the_same_numbers_never_mix() {
+        let Some((config, client)) = empty_database().await else {
+            return;
+        };
+        let owner = account_of(&config, OWNER);
+        let guest = account_of(&config, "0a1b2c3d-0000-4000-8000-00000000000f");
+        let mut data = account();
+        owner.save(&data).await.unwrap();
+        assert!(guest.load().await.unwrap().is_none());
+
+        data.entries[0].quantity = 5;
+        data.loadouts[0].name = "Blau".into();
+        data.settings = None;
+        data.alerts.clear();
+        guest.save(&data).await.unwrap();
+        assert_eq!(owner.load().await.unwrap().unwrap(), account());
+        assert_eq!(guest.load().await.unwrap().unwrap(), data);
+
+        guest.save(&AccountData::default()).await.unwrap();
+        assert!(guest.load().await.unwrap().is_none());
+        assert_eq!(owner.load().await.unwrap().unwrap(), account());
+        let rows = "SELECT count(*) FROM skinwatch.entries WHERE account <> 'owner'";
+        assert_eq!(number(&client, rows).await, 0);
+    }
+
+    #[tokio::test]
+    async fn what_an_older_server_stored_belongs_to_the_owner() {
+        let Some((config, client)) = empty_database().await else {
+            return;
+        };
+        client
+            .batch_execute(
+                "CREATE SCHEMA skinwatch;
+                 CREATE TABLE skinwatch.migrations (version integer PRIMARY KEY);
+                 INSERT INTO skinwatch.migrations VALUES (1), (2)",
+            )
+            .await
+            .unwrap();
+        for migration in &MIGRATIONS[..2] {
+            client.batch_execute(migration).await.unwrap();
+        }
+        client
+            .batch_execute(
+                "INSERT INTO skinwatch.entries VALUES
+                    (3, 'buy', 'A', 1, 1000, true, false, true, to_timestamp(1)),
+                    (7, 'sell', 'A', 2, NULL, false, true, false, to_timestamp(2));
+                 INSERT INTO skinwatch.alerts VALUES
+                    (5, 3, 'Skinport', 990, 1000, 'https://skinport.com/', to_timestamp(3), false);
+                 INSERT INTO skinwatch.loadouts VALUES (2, 'Rot', 50000, '[]');
+                 INSERT INTO skinwatch.market_settings VALUES ('csfloat', false, NULL);
+                 INSERT INTO skinwatch.steam_account VALUES
+                    ('76561198000000001', 'Ich', NULL, true, to_timestamp(4), 1);
+                 INSERT INTO skinwatch.inventory VALUES
+                    (1, '9', 'Kiste', NULL, 1, true, true, NULL, NULL, NULL, '[]', NULL, NULL);
+                 INSERT INTO skinwatch.purchases VALUES (1, 'Kiste', NULL, NULL, 1, 30, NULL, NULL, NULL);
+                 INSERT INTO skinwatch.depot_days VALUES ('2026-12-27', 10, 8, NULL, 1, 0);
+                 INSERT INTO skinwatch.notices VALUES
+                    ('a', 'bargain', 'T', 'X', NULL, to_timestamp(5), true)",
+            )
+            .await
+            .unwrap();
+        let owner = account_of(&config, OWNER);
+        let mut kept = owner.load().await.unwrap().unwrap();
+        let counts = [
+            kept.entries.len(),
+            kept.alerts.len(),
+            kept.loadouts.len(),
+            kept.enabled.len(),
+            kept.inventory.as_ref().unwrap().owned.items.len(),
+            kept.purchases.len(),
+            kept.depot_days.len(),
+            kept.notices.len(),
+        ];
+        assert_eq!(counts, [2, 1, 1, 1, 1, 1, 1, 1]);
+        assert_eq!(kept.steam.as_ref().unwrap().name, "Ich");
+        assert!(account_of(&config, "x").load().await.unwrap().is_none());
+
+        kept.entries.remove(0);
+        kept.alerts.clear();
+        owner.save(&kept).await.unwrap();
+        assert_eq!(owner.load().await.unwrap().unwrap(), kept);
     }
 
     async fn forward(port: u16, to: (String, u16)) -> (u16, JoinHandle<()>) {

@@ -12,8 +12,9 @@ import { KeySection } from './KeySection'
 import { germanyLabel, HEALTH, KINDS, tradeLabel } from './labels'
 import { statusDetail, useMarketToggle } from './MarketRow'
 
-export function MarketPanel({ market, refreshing, onClose }: {
+export function MarketPanel({ market, isOwner, refreshing, onClose }: {
   market: MarketStatus | null
+  isOwner: boolean
   refreshing: boolean
   onClose: () => void
 }) {
@@ -31,8 +32,8 @@ export function MarketPanel({ market, refreshing, onClose }: {
             onClose={onClose}
           />
           <div key={market.info.id} className="divide-line min-h-0 flex-1 divide-y overflow-y-auto">
-            <StatusSection market={market} refreshing={refreshing} />
-            {(market.info.access === 'requiresKey' || market.info.access === 'optionalKey') && <KeySection market={market} />}
+            <StatusSection market={market} isOwner={isOwner} refreshing={refreshing} />
+            {isOwner && (market.info.access === 'requiresKey' || market.info.access === 'optionalKey') && <KeySection market={market} />}
             <FeeEditor market={market} />
           </div>
         </div>
@@ -41,7 +42,7 @@ export function MarketPanel({ market, refreshing, onClose }: {
   )
 }
 
-function StatusSection({ market, refreshing }: { market: MarketStatus; refreshing: boolean }) {
+function StatusSection({ market, isOwner, refreshing }: { market: MarketStatus; isOwner: boolean; refreshing: boolean }) {
   const { info } = market
   const health = HEALTH[market.health]
   const detail = statusDetail(market)
@@ -70,7 +71,7 @@ function StatusSection({ market, refreshing }: { market: MarketStatus; refreshin
       </div>
       {info.note && <p className="text-soft select-text">{info.note}</p>}
       <div className="flex gap-2">
-        {HEALTH[market.health].group === 'problem' && (
+        {isOwner && HEALTH[market.health].group === 'problem' && (
           <Button variant="primary" busy={refreshing || refresh.isPending} onClick={() => refresh.mutate(undefined)}>
             Neu laden
           </Button>

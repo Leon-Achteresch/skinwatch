@@ -13,6 +13,7 @@ const WIDGET_BUNDLE: Duration = Duration::from_secs(2);
 const WIDGET_AGE: i64 = 30 * MINUTE;
 const WIDGET_ROWS: usize = 5;
 const PLAN_AGE: i64 = 5 * MINUTE;
+const PLANS_KEPT: usize = 8;
 
 #[derive(Default)]
 pub struct PlanCache {
@@ -23,6 +24,12 @@ pub struct PlanCache {
 impl Engine {
     pub(crate) async fn publish(&self) {
         let dirty = std::mem::take(&mut self.state().dirty);
+        if dirty.prices || dirty.state || dirty.entries {
+            self.offered.send_replace(());
+        }
+        if dirty.entries {
+            self.pass_wishes();
+        }
         if dirty.prices {
             self.check_alerts().await;
         }
@@ -137,7 +144,7 @@ impl Engine {
             state.unseen_alerts = unseen;
             state.dirty.state = true;
         }
-        self.save_all().await;
+        self.prices().save_all().await;
         if notify {
             fired
                 .into_iter()
@@ -164,11 +171,15 @@ impl Engine {
             }
             (state.view(), state.entries.clone())
         };
-        let (options, plan) = crate::blocking(move || {
-            let plan = view.plan(&entries, &options, now);
-            (options, plan)
-        })
-        .await?;
+        let (options, plan) = self
+            .compute(move || {
+                let plan = view.plan(&entries, &options, now);
+                (options, plan)
+            })
+            .await?;
+        if cache.plans.len() >= PLANS_KEPT {
+            cache.plans.remove(0);
+        }
         cache.plans.push((options, plan.clone()));
         Ok(plan)
     }
@@ -176,7 +187,10 @@ impl Engine {
     pub(crate) async fn widget_loop(&self) {
         let mut last: Option<WidgetSnapshot> = None;
         loop {
-            if let Ok(next) = self.widget_snapshot().await {
+            let turn = self.background().await;
+            let next = self.widget_snapshot().await;
+            drop(turn);
+            if let Ok(next) = next {
                 let unchanged = last.as_ref().is_some_and(|last| {
                     (last.net_cents, &last.sell, &last.buy)
                         == (next.net_cents, &next.sell, &next.buy)
@@ -204,7 +218,7 @@ impl Engine {
                 state.app_state(now).last_refresh_at,
             )
         };
-        crate::blocking(move || {
+        self.compute(move || {
             let rows = |side: Side, now: UnixMs| {
                 let mut rows: Vec<_> = entries
                     .iter()

@@ -220,12 +220,13 @@ mod tests {
 
     use skinwatch_client::Connection;
     use skinwatch_core::types::{FeeProfile, MarketAccess, MarketInfo, MarketKind};
+    use skinwatch_engine::EngineEvent;
     use skinwatch_markets::{
         FetchContext, Fetched, Market, MarketError, MarketQuote, market_info, unknown_fees,
     };
-    use skinwatch_server::{LoginConfig, Server, ServerConfig};
+    use skinwatch_server::{Accounts, LoginConfig, Server, ServerConfig};
     use tempfile::TempDir;
-    use tokio::sync::broadcast;
+    use tokio::sync::mpsc::UnboundedReceiver;
     use tokio::time::timeout;
     use url::Url;
     use wiremock::matchers::path;
@@ -305,7 +306,11 @@ mod tests {
         )
     }
 
-    async fn serve(dir: &Path, engine: &Arc<Engine>) -> (Server, Arc<Client>) {
+    async fn serve(
+        dir: &Path,
+        engine: &Arc<Engine>,
+        events: UnboundedReceiver<EngineEvent>,
+    ) -> (Server, Arc<Client>) {
         let supabase = MockServer::start().await;
         let user = json!({ "user": { "email": EMAIL } });
         Mock::given(path("/auth/v1/token"))
@@ -324,8 +329,8 @@ mod tests {
                 owner: EMAIL.into(),
             },
         };
-        let server = Server::start(config, Arc::clone(engine), broadcast::Sender::new(16));
-        let server = server.await.unwrap();
+        let accounts = Accounts::new(Arc::clone(engine), events, dir, None);
+        let server = Server::start(config, Arc::new(accounts)).await.unwrap();
         let address = format!("http://{}", server.address());
         let login = skinwatch_client::login(&address, EMAIL, "geheim", "Mac");
         let client = Client::new(login.await.unwrap()).unwrap();
@@ -361,9 +366,9 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let shop = Arc::new(Shop::default());
         let home = dir.path().join("server");
-        let events = unbounded_channel().0;
-        let engine = Engine::open(config(home.clone(), &shop), Arc::new(NoKeys), events).unwrap();
-        let (server, client) = serve(&home, &engine).await;
+        let (sender, events) = unbounded_channel();
+        let engine = Engine::open(config(home.clone(), &shop), Arc::new(NoKeys), sender).unwrap();
+        let (server, client) = serve(&home, &engine, events).await;
         let collector = Arc::new(collector(dir.path(), &shop));
         assert_eq!(collector.status()["deliveredAt"], Value::Null);
 

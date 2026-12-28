@@ -15,6 +15,14 @@ pub const SESSION_DAYS: i64 = 90;
 const SESSION_MS: UnixMs = SESSION_DAYS * 24 * 60 * 60 * 1000;
 const TOUCH_MS: UnixMs = 60 * 1000;
 const MAX_NAME_LENGTH: usize = 60;
+const MOST_PER_GUEST: usize = 20;
+const GUEST: &str = "guest-";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Account {
+    pub id: String,
+    pub email: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +31,14 @@ pub struct Device {
     pub name: String,
     pub created_at: UnixMs,
     pub last_seen_at: UnixMs,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<Account>,
+}
+
+impl Device {
+    pub fn guest(&self) -> Option<&str> {
+        self.account.as_ref().map(|account| &*account.id)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -42,17 +58,25 @@ impl Devices {
     pub fn open(data_dir: &Path, now: UnixMs) -> io::Result<Self> {
         create_private_dir(data_dir)?;
         let path = data_dir.join(FILE);
-        let entries = match fs::read(&path) {
+        let mut entries: Vec<Entry> = match fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(error) => return Err(error),
         };
+        entries.retain(|entry| {
+            entry.device.account.is_some() == entry.token_sha256.starts_with(GUEST)
+        });
         let mut devices = Self { path, entries };
         devices.drop_expired(now);
         Ok(devices)
     }
 
-    pub fn add(&mut self, name: &str, now: UnixMs) -> io::Result<(String, Device)> {
+    pub fn add(
+        &mut self,
+        name: &str,
+        account: Option<Account>,
+        now: UnixMs,
+    ) -> io::Result<(String, Device)> {
         let token = random_hex::<32>()?;
         let name: String = name
             .trim()
@@ -69,10 +93,13 @@ impl Devices {
             },
             created_at: now,
             last_seen_at: now,
+            account,
         };
+        let kind = if device.account.is_some() { GUEST } else { "" };
+        self.make_room(device.guest());
         self.entries.push(Entry {
             device: device.clone(),
-            token_sha256: digest(&token),
+            token_sha256: format!("{kind}{}", digest(&token)),
         });
         if let Err(error) = self.save() {
             self.entries.pop();
@@ -81,13 +108,28 @@ impl Devices {
         Ok((token, device))
     }
 
+    fn make_room(&mut self, guest: Option<&str>) {
+        if guest.is_none() {
+            return;
+        }
+        let same = |entry: &&Entry| entry.device.guest() == guest;
+        let known = self.entries.iter().filter(same);
+        if known.clone().count() < MOST_PER_GUEST {
+            return;
+        }
+        let oldest = known.min_by_key(|entry| entry.device.last_seen_at);
+        if let Some(id) = oldest.map(|entry| entry.device.id.clone()) {
+            self.entries.retain(|entry| entry.device.id != id);
+        }
+    }
+
     pub fn authenticate(&mut self, token: &str, now: UnixMs) -> Option<Device> {
         self.drop_expired(now);
         let hash = digest(token);
-        let entry = self
-            .entries
-            .iter_mut()
-            .find(|entry| bool::from(entry.token_sha256.as_bytes().ct_eq(hash.as_bytes())))?;
+        let entry = self.entries.iter_mut().find(|entry| {
+            let known = entry.token_sha256.trim_start_matches(GUEST);
+            known.as_bytes().ct_eq(hash.as_bytes()).into()
+        })?;
         let touch = now - entry.device.last_seen_at >= TOUCH_MS;
         if touch {
             entry.device.last_seen_at = now;
@@ -99,22 +141,29 @@ impl Devices {
         Some(device)
     }
 
-    pub fn contains(&self, id: &str) -> bool {
-        self.entries.iter().any(|entry| entry.device.id == id)
+    fn find(&self, id: &str) -> Option<&Entry> {
+        self.entries.iter().find(|entry| entry.device.id == id)
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Device> {
+        self.find(id).map(|entry| &entry.device)
+    }
+
+    pub fn has(&self, guest: Option<&str>) -> bool {
+        let mut devices = self.entries.iter().map(|entry| &entry.device);
+        devices.any(|device| device.guest() == guest)
     }
 
     pub fn sign(&self, id: &str, text: &str) -> Option<String> {
-        let entry = self.entries.iter().find(|entry| entry.device.id == id)?;
+        let entry = self.find(id)?;
         let mut mac = Hmac::<Sha256>::new_from_slice(entry.token_sha256.as_bytes()).ok()?;
         mac.update(text.as_bytes());
         Some(hex(&mac.finalize().into_bytes()))
     }
 
-    pub fn remove(&mut self, id: &str) -> io::Result<bool> {
-        let known = self.contains(id);
+    pub fn remove(&mut self, id: &str) -> io::Result<()> {
         self.entries.retain(|entry| entry.device.id != id);
-        self.save()?;
-        Ok(known)
+        self.save()
     }
 
     pub fn list(&mut self, now: UnixMs) -> Vec<Device> {
@@ -160,7 +209,7 @@ mod tests {
     fn use_extends_the_session_and_ninety_idle_days_end_it() {
         let dir = tempfile::tempdir().unwrap();
         let mut devices = Devices::open(dir.path(), 0).unwrap();
-        let (token, _) = devices.add("Handy", 0).unwrap();
+        let (token, _) = devices.add("Handy", None, 0).unwrap();
         assert!(devices.authenticate(&token, SESSION_MS - 1).is_some());
         let mut reopened = Devices::open(dir.path(), SESSION_MS + 1).unwrap();
         assert!(reopened.authenticate(&token, 2 * SESSION_MS - 2).is_some());
@@ -172,7 +221,7 @@ mod tests {
     fn file_holds_only_the_hash_and_is_private() {
         let dir = tempfile::tempdir().unwrap();
         let mut devices = Devices::open(&dir.path().join("neu"), 0).unwrap();
-        let (token, device) = devices.add("  Mein\n\u{7}Handy ", 0).unwrap();
+        let (token, device) = devices.add("  Mein\n\u{7}Handy ", None, 0).unwrap();
         assert_eq!(device.name, "MeinHandy");
         assert_eq!(token.len(), 64);
         let path = dir.path().join("neu").join(FILE);
@@ -196,6 +245,52 @@ mod tests {
             );
         }
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    fn guest(id: &str) -> Option<Account> {
+        Some(Account {
+            id: id.into(),
+            email: format!("{id}@example.org"),
+        })
+    }
+
+    #[test]
+    fn a_guest_stays_a_guest_and_an_older_server_does_not_know_the_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut devices = Devices::open(dir.path(), 0).unwrap();
+        let (own, _) = devices.add("Mac", None, 0).unwrap();
+        let (token, _) = devices.add("Handy", guest("anna"), 0).unwrap();
+        let mut reopened = Devices::open(dir.path(), 1).unwrap();
+        assert_eq!(reopened.authenticate(&own, 1).unwrap().account, None);
+        let known = reopened.authenticate(&token, 1).unwrap();
+        assert_eq!(known.account, guest("anna"));
+
+        let path = dir.path().join(FILE);
+        let mut kept: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_ne!(kept[1]["tokenSha256"], digest(&token));
+        kept[1].as_object_mut().unwrap().remove("account");
+        fs::write(&path, kept.to_string()).unwrap();
+        let mut reopened = Devices::open(dir.path(), 2).unwrap();
+        assert_eq!(reopened.authenticate(&token, 2), None);
+        assert_eq!(reopened.list(2).len(), 1);
+    }
+
+    #[test]
+    fn a_guest_keeps_only_the_newest_devices() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut devices = Devices::open(dir.path(), 0).unwrap();
+        let (own, _) = devices.add("Mac", None, 0).unwrap();
+        let (other, _) = devices.add("Handy", guest("ben"), 0).unwrap();
+        let (first, _) = devices.add("Handy", guest("anna"), 0).unwrap();
+        let mut newer = Vec::new();
+        for now in 1..=20 {
+            newer.push(devices.add("Handy", guest("anna"), now).unwrap().0);
+        }
+        assert_eq!(devices.authenticate(&first, 21), None);
+        for token in newer.iter().chain([&own, &other]) {
+            assert!(devices.authenticate(token, 21).is_some());
+        }
     }
 
     #[test]

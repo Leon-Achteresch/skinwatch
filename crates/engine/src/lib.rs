@@ -7,6 +7,7 @@ mod commands;
 mod contribute;
 mod db;
 mod depot;
+mod guest;
 mod insight;
 mod loadouts;
 mod login;
@@ -30,6 +31,7 @@ pub use archive::{ARCHIVE_REFUSED, ArchivedPrices, PriceArchive};
 pub use contribute::{Contribution, Demand};
 use db::Db;
 pub use depot::{StoredNotice, StoredPurchase};
+use guest::{Guest, Visits};
 use insight::BargainCache;
 use login::Login;
 use schedule::Schedule;
@@ -56,6 +58,7 @@ pub struct EngineConfig {
     pub markets: Vec<SharedMarket>,
     pub archive: Option<Arc<dyn PriceArchive>>,
     pub accounts: Option<Arc<dyn AccountArchive>>,
+    pub main: Option<Arc<Engine>>,
 }
 
 impl EngineConfig {
@@ -68,6 +71,24 @@ impl EngineConfig {
             markets: all_markets(),
             archive: None,
             accounts: None,
+            main: None,
+        }
+    }
+
+    pub fn guest(
+        data_dir: PathBuf,
+        main: Arc<Engine>,
+        accounts: Option<Arc<dyn AccountArchive>>,
+    ) -> Self {
+        Self {
+            data_dir,
+            rates_url: main.rates_url.clone(),
+            steam_url: main.steam_url.clone(),
+            history_url: main.history_url.clone(),
+            markets: Vec::new(),
+            archive: None,
+            accounts,
+            main: Some(main),
         }
     }
 }
@@ -143,6 +164,9 @@ pub struct Engine {
     archive_wanted: Notify,
     accounts: Option<Arc<dyn AccountArchive>>,
     account_wanted: Notify,
+    guest: Option<Guest>,
+    visits: Visits,
+    offered: watch::Sender<()>,
     contributions: tokio::sync::Mutex<()>,
     wake: Notify,
     widget: Notify,
@@ -174,6 +198,11 @@ impl Engine {
         clock: Clock,
     ) -> Result<Arc<Self>, EngineError> {
         let (db, notice) = Db::open(&config.data_dir, clock())?;
+        if config.main.is_some() {
+            db.now(|connection| {
+                connection.pragma_update(None, "cache_size", -guest::CACHE_KILOBYTES)
+            })?;
+        }
         let hosts = urls::known_hosts(&config.markets);
         let mut state = State {
             markets: config.markets.into_iter().map(MarketState::new).collect(),
@@ -189,12 +218,15 @@ impl Engine {
         if !state.catalog.has_details() || !state.catalog.has_contents() {
             state.catalog_schedule = Schedule::default();
         }
-        Ok(Arc::new(Self {
+        let engine = Arc::new(Self {
             rates_url: config.rates_url,
             steam_url: config.steam_url,
             history_url: config.history_url,
             catalog_file,
-            http: Http::default(),
+            http: match &config.main {
+                Some(main) => main.http.clone(),
+                None => Http::default(),
+            },
             secrets,
             events,
             clock,
@@ -216,12 +248,17 @@ impl Engine {
             archive_wanted: Notify::new(),
             accounts: config.accounts,
             account_wanted: Notify::new(),
+            guest: config.main.map(|main| Guest::new(main, config.data_dir)),
+            visits: Visits::default(),
+            offered: watch::Sender::new(()),
             contributions: tokio::sync::Mutex::default(),
             wake: Notify::new(),
             widget: Notify::new(),
             inventory_wanted: Notify::new(),
             depot_wanted: Notify::new(),
-        }))
+        });
+        engine.mirror();
+        Ok(engine)
     }
 
     pub fn startup_notice(&self) -> Option<&str> {
@@ -229,6 +266,19 @@ impl Engine {
     }
 
     pub async fn run(&self) {
+        if let Some(guest) = &self.guest {
+            self.until_stopped(async {
+                tokio::join!(
+                    self.mirror_loop(guest),
+                    self.inventory_loop(),
+                    self.widget_loop(),
+                    self.depot_loop(),
+                    self.account_loop()
+                );
+            })
+            .await;
+            return self.leave();
+        }
         self.until_stopped(async {
             tokio::join!(
                 self.price_loop(),

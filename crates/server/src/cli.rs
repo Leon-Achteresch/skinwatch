@@ -10,18 +10,19 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use axum::body::Bytes;
 use skinwatch_engine::{Engine, EngineConfig, EngineError, Secrets};
 use skinwatch_server::{
-    Asset, Assets, LoginConfig, Server, ServerConfig, ServerEvent, create_private_dir, random_hex,
-    write_private,
+    Accounts, Archives, Asset, Assets, LoginConfig, Server, ServerConfig, create_private_dir,
+    random_hex, write_private,
 };
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_postgres::config::{Config as Database, SslMode};
 use url::Url;
 
-use crate::database::PriceDatabase;
+use crate::database::{AccountDatabase, OWNER, PriceDatabase};
 
 const USAGE: &str = "\
 skinwatch-server [OPTIONEN]   startet den Server
@@ -34,7 +35,7 @@ skinwatch-server [OPTIONEN]   startet den Server
 Anmelden mit E-Mail und Passwort (Pflicht, nur als Umgebungsvariablen):
   SKINWATCH_SUPABASE_URL    Adresse von Supabase
   SKINWATCH_SUPABASE_KEY    der anon-Schlüssel von Supabase
-  SKINWATCH_OWNER           E-Mail des einzigen Kontos, das hineindarf
+  SKINWATCH_OWNER           deine E-Mail, dieses Konto verwaltet den Server
 
 Skins drehbar in 3D zeigen (nur als Umgebungsvariable):
   SKINWATCH_VIEWER_DIR      Ordner aus viewer3d/README.md, ohne ihn gibt es nur Bilder
@@ -47,7 +48,6 @@ Am einfachsten trägst du sie in den Einstellungen von Skinwatch ein.";
 const LOCK: &str = "server.lock";
 const INSTANCE: &str = "instance";
 const KEYS: &str = "keys.json";
-const WAITING_EVENTS: usize = 256;
 const ENGINE_GRACE: Duration = Duration::from_secs(5);
 
 type Failure = Box<dyn Error + Send + Sync>;
@@ -170,30 +170,24 @@ async fn run(options: Options) -> Result<(), Failure> {
     let mut interrupted = signal(SignalKind::interrupt())?;
     let mut terminated = signal(SignalKind::terminate())?;
 
-    let (engine_events, mut received) = mpsc::unbounded_channel();
+    let (engine_events, received) = mpsc::unbounded_channel();
     let mut config = EngineConfig::new(options.data_dir.clone());
+    let mut archives: Option<Archives> = None;
     if let Some(database) = options.database {
         let database = PriceDatabase::new(database, instance(&options.data_dir)?);
         let database = Arc::new(database);
         config.archive = Some(database.clone());
-        config.accounts = Some(database);
+        config.accounts = Some(Arc::new(AccountDatabase::new(&database, OWNER)));
+        archives = Some(Box::new(move |account| {
+            Arc::new(AccountDatabase::new(&database, account))
+        }));
     }
     let engine = Engine::open(config, Arc::new(keys), engine_events)?;
     if let Some(notice) = engine.startup_notice() {
         eprintln!("{notice}");
     }
-    let (events, _) = broadcast::channel(WAITING_EVENTS);
-    let forwarded = events.clone();
-    tokio::spawn(async move {
-        while let Some(event) = received.recv().await {
-            if let Some(name) = event.name() {
-                let _ = forwarded.send(ServerEvent {
-                    name: name.into(),
-                    payload: event.payload(),
-                });
-            }
-        }
-    });
+    let accounts = Accounts::new(Arc::clone(&engine), received, &options.data_dir, archives);
+    let accounts = Arc::new(accounts);
     let encrypted = options
         .public_url
         .as_ref()
@@ -206,7 +200,7 @@ async fn run(options: Options) -> Result<(), Failure> {
         viewer_dir: options.viewer,
         login: options.login,
     };
-    let server = Server::start(config, Arc::clone(&engine), events).await?;
+    let server = Server::start(config, Arc::clone(&accounts)).await?;
     println!("Skinwatch läuft auf {}.", server.address());
     if !encrypted && !server.address().ip().is_loopback() {
         eprintln!(
@@ -217,6 +211,9 @@ async fn run(options: Options) -> Result<(), Failure> {
         let engine = Arc::clone(&engine);
         tokio::spawn(async move { engine.run().await })
     };
+    let devices = server.devices();
+    let woken = Arc::clone(&accounts);
+    tokio::spawn(async move { woken.wake(&devices).await });
     let stop = async {
         tokio::select! {
             _ = interrupted.recv() => {}
@@ -225,10 +222,14 @@ async fn run(options: Options) -> Result<(), Failure> {
     };
     let ended = until_stopped(&mut running, stop).await;
     server.stop().await;
-    engine.shutdown();
-    if ended.is_ok() {
-        let _ = tokio::time::timeout(ENGINE_GRACE, running).await;
-    }
+    let stopped = async {
+        accounts.stop().await;
+        engine.shutdown();
+        if ended.is_ok() {
+            let _ = running.await;
+        }
+    };
+    let _ = tokio::time::timeout(ENGINE_GRACE, stopped).await;
     ended
 }
 
@@ -281,7 +282,7 @@ fn load_assets(root: &Path) -> Result<Assets, Failure> {
     }))
 }
 
-fn collect(folder: &Path, prefix: &str, files: &mut HashMap<String, Vec<u8>>) -> io::Result<()> {
+fn collect(folder: &Path, prefix: &str, files: &mut HashMap<String, Bytes>) -> io::Result<()> {
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
@@ -289,7 +290,7 @@ fn collect(folder: &Path, prefix: &str, files: &mut HashMap<String, Vec<u8>>) ->
         if kind.is_dir() {
             collect(&entry.path(), &format!("{name}/"), files)?;
         } else if kind.is_file() {
-            files.insert(name, fs::read(entry.path())?);
+            files.insert(name, fs::read(entry.path())?.into());
         }
     }
     Ok(())
@@ -526,7 +527,7 @@ mod tests {
         let assets = load_assets(&root).unwrap();
         let script = assets("assets/a.js").unwrap();
         assert_eq!(
-            (script.bytes.as_slice(), script.mime.as_str()),
+            (&*script.bytes, script.mime.as_str()),
             (b"skript".as_slice(), "text/javascript")
         );
         assert_eq!(

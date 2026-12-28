@@ -1,5 +1,5 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { renderWithBackend } from '@/features/settings/testing'
@@ -19,11 +19,21 @@ vi.mock('@/lib/platform', async (load) => ({
 }))
 
 const signedOut = (device: ConnectionStatus['device']): ConnectionStatus => ({ device, mode: 'none', online: true })
-const submit = () => screen.getByRole('button', { name: 'Anmelden' })
+const button = (name: string) => screen.getByRole('button', { name })
+const submit = () => button('Anmelden')
+const emailField = () => screen.getByRole('textbox', { name: 'E-Mail' })
+const passwordField = () => screen.getByLabelText('Passwort')
+const startRegistering = () => userEvent.click(button('Noch kein Konto? Registrieren'))
 
-async function fill(password: string) {
-  await userEvent.type(screen.getByRole('textbox', { name: 'E-Mail' }), ' ich@example.org ')
-  await userEvent.type(screen.getByLabelText('Passwort'), password)
+async function fill(password: string, email = ' ich@example.org ') {
+  await userEvent.type(emailField(), email)
+  await userEvent.type(passwordField(), password)
+}
+
+function expectKeptNowhere(client: QueryClient, secret: string) {
+  const kept = [client.getMutationCache().getAll(), client.getQueryCache().getAll()].flat().map(({ state }) => state)
+  expect(JSON.stringify(kept)).not.toContain(secret)
+  expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain(secret)
 }
 
 function Content() {
@@ -43,9 +53,9 @@ test.each(['mac', 'windows', 'ios', 'browser'] as const)('starts on %s with e-ma
   setConnection(signedOut(device))
   renderWithBackend(<LoginGate login={<LoginScreen />}>App</LoginGate>)
   expect(screen.getByRole('heading', { name: 'Melde dich an' })).toBeInTheDocument()
-  expect(screen.getAllByRole('textbox')).toEqual([screen.getByRole('textbox', { name: 'E-Mail' })])
-  expect(screen.getByLabelText('Passwort')).toHaveValue('')
-  expect(screen.getAllByRole('button')).toEqual([submit()])
+  expect(screen.getAllByRole('textbox')).toEqual([emailField()])
+  expect(passwordField()).toHaveValue('')
+  expect(screen.getAllByRole('button')).toEqual([button('Passwort anzeigen'), submit(), button('Noch kein Konto? Registrieren')])
   expect(document.body).not.toHaveTextContent('skinwatch.example.de')
   expect(screen.queryByText('App')).not.toBeInTheDocument()
 })
@@ -61,11 +71,11 @@ test('signs in, after a wrong password too, and keeps the password nowhere', asy
   await fill('falsch')
   await userEvent.click(submit())
   expect(await screen.findByRole('alert')).toHaveTextContent('E-Mail oder Passwort stimmt nicht.')
-  expect(screen.getByLabelText('Passwort')).toBeInvalid()
+  expect(passwordField()).toBeInvalid()
 
-  await userEvent.clear(screen.getByLabelText('Passwort'))
+  await userEvent.clear(passwordField())
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  await userEvent.type(screen.getByLabelText('Passwort'), 'streng geheim{Enter}')
+  await userEvent.type(passwordField(), 'streng geheim{Enter}')
   expect(await screen.findByText('App Beispielspieler')).toBeInTheDocument()
   expect(call).toHaveBeenCalledWith('connection_login', {
     server: 'https://skinwatch.example.de',
@@ -73,9 +83,124 @@ test('signs in, after a wrong password too, and keeps the password nowhere', asy
     password: 'streng geheim',
     deviceName: 'iPhone',
   })
-  const kept = [client.getMutationCache().getAll(), client.getQueryCache().getAll()].flat().map(({ state }) => state)
-  expect(JSON.stringify(kept)).not.toContain('geheim')
-  expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain('geheim')
+  expectKeptNowhere(client, 'geheim')
+})
+
+test('creates an account, is signed in at once and keeps the password nowhere', async () => {
+  setConnection(signedOut('browser'))
+  const { call, client } = renderWithBackend(
+    <LoginGate login={<LoginScreen />}>
+      <Content />
+    </LoginGate>,
+  )
+  await startRegistering()
+  expect(screen.getByRole('heading', { name: 'Erstelle dein Konto' })).toBeInTheDocument()
+  expect(passwordField()).toHaveAttribute('autocomplete', 'new-password')
+  await fill('geheim!{Enter}')
+  expect(button('Konto erstellen')).toBeDisabled()
+  expect(call).not.toHaveBeenCalled()
+
+  await userEvent.type(passwordField(), '!{Enter}')
+  expect(await screen.findByText('App Beispielspieler')).toBeInTheDocument()
+  expect(call).toHaveBeenCalledWith('connection_register', {
+    server: 'https://skinwatch.example.de',
+    email: 'ich@example.org',
+    password: 'geheim!!',
+    deviceName: 'Browser',
+  })
+  expect(call).not.toHaveBeenCalledWith('connection_login', expect.anything())
+  expectKeptNowhere(client, 'geheim')
+})
+
+test('an e-mail that is taken leads to the login without typing anything again', async () => {
+  setConnection(signedOut('mac'))
+  const { call, client } = renderWithBackend(
+    <LoginGate login={<LoginScreen />}>
+      <Content />
+    </LoginGate>,
+  )
+  await startRegistering()
+  await fill('streng geheim{Enter}', 'vergeben@example.org')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Diese E-Mail hat schon ein Konto.')
+  expect(emailField()).toBeInvalid()
+  expect(emailField()).toHaveAccessibleDescription('Diese E-Mail hat schon ein Konto.')
+  expect(passwordField()).toBeValid()
+
+  await userEvent.click(submit())
+  expect(screen.getByRole('heading', { name: 'Melde dich an' })).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(emailField()).toHaveValue('vergeben@example.org')
+  expect(passwordField()).toHaveValue('streng geheim')
+  expect(passwordField()).toHaveFocus()
+  expect(passwordField()).toHaveAttribute('autocomplete', 'current-password')
+
+  await userEvent.keyboard('{Enter}')
+  expect(await screen.findByText('App Beispielspieler')).toBeInTheDocument()
+  expect(call).toHaveBeenCalledWith('connection_login', expect.objectContaining({ email: 'vergeben@example.org', password: 'streng geheim' }))
+  expectKeptNowhere(client, 'geheim')
+})
+
+test.each([
+  ['1234567', 'Mindestens 8 Zeichen'],
+  ['😀😀😀😀', 'Mindestens 8 Zeichen'],
+  ['12345678', 'Passt! Merk es dir gut.'],
+  ['ü'.repeat(36), 'Passt! Merk es dir gut.'],
+  ['ü'.repeat(37), 'Das ist zu lang. Kürz es ein bisschen.'],
+])('says about the new password %s: %s', async (password, hint) => {
+  setConnection(signedOut('ios'))
+  renderWithBackend(<LoginScreen />)
+  await startRegistering()
+  fireEvent.change(emailField(), { target: { value: 'ich@example.org' } })
+  fireEvent.change(passwordField(), { target: { value: password } })
+  expect(passwordField()).toHaveAccessibleDescription(hint)
+  expect(button('Konto erstellen').matches(':enabled')).toBe(hint.startsWith('Passt'))
+})
+
+test.each([
+  ['invalid_email', [true, false]],
+  ['weak_password', [false, true]],
+  ['too_many_tries', [false, false]],
+  ['registration_closed', [false, false]],
+] as const)('marks only the field that %s is about', async (code, [email, password]) => {
+  setConnection(signedOut('browser'))
+  renderWithBackend(<LoginScreen />, { connection_register: () => Promise.reject({ code, message: 'Das ging nicht.' }) })
+  await startRegistering()
+  await fill('streng geheim{Enter}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Das ging nicht.')
+  expect(emailField()).toHaveAttribute('aria-invalid', String(email))
+  expect(passwordField()).toHaveAttribute('aria-invalid', String(password))
+  expect(screen.queryByRole('button', { name: 'Anmelden' })).not.toBeInTheDocument()
+})
+
+test('shows the password without leaving the field or sending it', async () => {
+  setConnection(signedOut('mac'))
+  const { call } = renderWithBackend(<LoginScreen />)
+  await fill('geheim')
+  await userEvent.click(button('Passwort anzeigen'))
+  expect(passwordField()).toHaveAttribute('type', 'text')
+  expect(passwordField()).toHaveFocus()
+  await userEvent.click(button('Passwort verbergen'))
+  expect(passwordField()).toHaveAttribute('type', 'password')
+  expect(passwordField()).toHaveValue('geheim')
+  expect(call).not.toHaveBeenCalled()
+})
+
+test('goes on in the first empty field, but opens no keyboard on a phone', async () => {
+  setConnection(signedOut('mac'))
+  renderWithBackend(<LoginScreen />)
+  await startRegistering()
+  expect(emailField()).toHaveFocus()
+  cleanup()
+
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(pointer: coarse)',
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }))
+  renderWithBackend(<LoginScreen />)
+  await startRegistering()
+  expect(screen.getByRole('heading', { name: 'Erstelle dein Konto' })).toHaveFocus()
+  vi.unstubAllGlobals()
 })
 
 test('asks for the server only in an app that was built without one', async () => {
@@ -90,7 +215,7 @@ test('asks for the server only in an app that was built without one', async () =
 })
 
 test('comes back to the login when the server ends the session and forgets what it knew', async () => {
-  localStorage.setItem('skinwatch.last', '{}')
+  for (const key of ['last', 'recent', 'tryon']) localStorage.setItem(`skinwatch.${key}`, '{}')
   const { client } = renderWithBackend(
     <LoginGate login={<LoginScreen />}>
       <Content />

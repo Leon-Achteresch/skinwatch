@@ -97,6 +97,27 @@ fn seller() -> Arc<Fake> {
 }
 
 #[tokio::test(start_paused = true)]
+async fn guests_save_one_after_the_other_and_the_owner_at_once() {
+    let (home, away) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (own, other) = (Arc::new(Cabinet::default()), Arc::new(Cabinet::default()));
+    let market = Arc::new(fake("good", &[(REDLINE, 2_000)]));
+    let main = kept_in(home.path(), &[&market], &own);
+    main.settle().await;
+    let busy = main.engine.visits.saves.acquire().await.unwrap();
+    let config = EngineConfig::guest(away.path().into(), main.engine.clone(), Some(other.clone()));
+    let guest = open_at(config, Arc::default(), main.engine.now()).unwrap();
+    guest.run();
+    main.add(Side::Buy, REDLINE, None).await;
+    guest.add(Side::Sell, REDLINE, None).await;
+    main.advance(120).await;
+    assert_eq!(own.names(), [REDLINE]);
+    assert!(other.names().is_empty());
+    drop(busy);
+    main.advance(5).await;
+    assert_eq!(other.names(), [REDLINE]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_empty_cache_gets_the_whole_account_back() {
     let (first, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let cabinet = Arc::new(Cabinet::default());

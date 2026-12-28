@@ -9,6 +9,7 @@ use crate::schedule::{HOUR, MINUTE};
 const BUYS: usize = 6;
 const SALES: usize = 3;
 const WATCHED: usize = 30;
+const OF_GUEST: usize = 10;
 const TARGET: i64 = 2_000;
 const REQUESTS: usize = 40;
 const CHANGE_PAUSE: i64 = 36 * HOUR;
@@ -84,6 +85,7 @@ struct World {
     started: Instant,
     clock_error: i64,
     random: Random,
+    known: usize,
     low: Vec<Vec<bool>>,
     records: Vec<Record>,
     violations: Vec<String>,
@@ -216,13 +218,13 @@ impl Market for Simulated {
         let world = &mut *self.world.lock().unwrap();
         let now = world.real();
         let is_down = now < world.records[self.index].outage_until;
-        if is_down || world.random.percent(4) {
+        if is_down || world.random.percent(4) && now > MINUTE {
             return Err(world.error(self.index));
         }
         let mut fetched = Fetched::default();
         let mut names: Vec<_> = context.wanted.to_vec();
         if names.is_empty() {
-            names = (0..WATCHED).map(item).collect();
+            names = (0..world.known).map(item).collect();
         } else if names.len() > 1 && world.random.percent(10) {
             let answered = 1 + world.random.below(names.len() as i64 - 1).unsigned_abs() as usize;
             fetched.not_asked = names.split_off(answered);
@@ -258,6 +260,30 @@ struct Service {
     running: tokio::task::JoinHandle<()>,
 }
 
+impl Service {
+    fn start(app: App) -> Self {
+        let engine = app.engine.clone();
+        let running = tokio::spawn(async move { engine.run().await });
+        Self { app, running }
+    }
+
+    async fn end(&mut self, crashes: bool) {
+        if crashes {
+            self.running.abort();
+        } else {
+            self.app.engine.shutdown();
+        }
+        assert_eq!((&mut self.running).await.is_err(), crashes);
+    }
+}
+
+fn visit(dir: &Path, number: usize, main: &App) -> Service {
+    let dir = dir.join(format!("gast-{number}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = EngineConfig::guest(dir, main.engine.clone(), None);
+    Service::start(open_at(config, Arc::default(), main.engine.now()).unwrap())
+}
+
 fn start(dir: &Path, world: &Arc<Mutex<World>>) -> Service {
     let markets = (0..MARKETS.len()).map(|index| {
         let world = world.clone();
@@ -268,15 +294,13 @@ fn start(dir: &Path, world: &Arc<Mutex<World>>) -> Service {
         ..config(dir, &[])
     };
     let clock = world.lock().unwrap().clock();
-    let app = open_at(config, Arc::default(), clock).unwrap();
-    let engine = app.engine.clone();
-    let running = tokio::spawn(async move { engine.run().await });
-    Service { app, running }
+    Service::start(open_at(config, Arc::default(), clock).unwrap())
 }
 
 #[derive(Default)]
 struct Counts {
     fired: BTreeMap<i64, usize>,
+    fired_for_guests: Vec<BTreeMap<i64, usize>>,
     expected: BTreeMap<i64, usize>,
     fresh: usize,
     stale: usize,
@@ -285,15 +309,17 @@ struct Counts {
     points: Vec<i64>,
 }
 
-async fn soak(days: i64, seed: u64) -> Counts {
+async fn soak(days: i64, seed: u64, visitors: usize) -> Counts {
     let dir = tempfile::tempdir().unwrap();
     let mut random = Random(seed);
-    let mut low = vec![vec![false; WATCHED]; MARKETS.len()];
+    let known = WATCHED + visitors * OF_GUEST;
+    let mut low = vec![vec![false; known]; MARKETS.len()];
     low[0][BUYS..BUYS + SALES].fill(true);
     let world = Arc::new(Mutex::new(World {
         started: Instant::now(),
         clock_error: 0,
         random: Random(seed + 1),
+        known,
         low,
         records: MARKETS.iter().map(|_| Record::default()).collect(),
         violations: Vec::new(),
@@ -325,7 +351,28 @@ async fn soak(days: i64, seed: u64) -> Counts {
             .unwrap();
         entries.push(entry.id);
     }
-    let mut counts = Counts::default();
+    let invite = |main: &App| -> Vec<Service> {
+        let numbers = 0..visitors;
+        numbers
+            .map(|number| visit(dir.path(), number, main))
+            .collect()
+    };
+    let mut guests = invite(&service.app);
+    for (number, guest) in guests.iter().enumerate() {
+        for (index, id) in entries[..BUYS + SALES].iter().enumerate() {
+            let side = if index < BUYS { Side::Buy } else { Side::Sell };
+            let entry = guest.app.add(side, &item(index), Some(TARGET)).await;
+            assert_eq!(entry.id, *id);
+        }
+        for index in 0..OF_GUEST {
+            let name = item(WATCHED + number * OF_GUEST + index);
+            guest.app.add(Side::Buy, &name, None).await;
+        }
+    }
+    let mut counts = Counts {
+        fired_for_guests: vec![BTreeMap::new(); visitors],
+        ..Counts::default()
+    };
     let mut next_change = [CHANGE_PAUSE; BUYS + SALES];
     let mut jumped_at = -DAY;
     let mut next_day = DAY;
@@ -361,6 +408,19 @@ async fn soak(days: i64, seed: u64) -> Counts {
             service.app.engine.open_item(&name).await.unwrap();
             service.app.advance(20).await;
         }
+        if visitors > 0 && random.percent(20) {
+            service.app.engine.refresh_prices().await.unwrap();
+            service.app.advance(random.below(5) as u64).await;
+        }
+        for guest in &guests {
+            let name = item(random.below(known as i64) as usize);
+            match random.below(4) {
+                0 => guest.app.engine.refresh_prices().await.unwrap(),
+                1 => guest.app.engine.open_item(&name).await.unwrap(),
+                _ => {}
+            }
+            service.app.advance(random.below(5) as u64).await;
+        }
         if random.percent(2) {
             let size = match random.below(3) {
                 0 => random.below(10_000),
@@ -377,30 +437,38 @@ async fn soak(days: i64, seed: u64) -> Counts {
                 world.forget_limits();
             }
             world.clock_error += jump;
-            service.app.clock_error.fetch_add(jump, Ordering::Relaxed);
+            for app in guests.iter().map(|guest| &guest.app).chain([&service.app]) {
+                app.clock_error.fetch_add(jump, Ordering::Relaxed);
+            }
             jumped_at = world.real();
             counts.jumps += 1;
         }
         check_ages(&service.app, &world, &mut random, jumped_at, &mut counts).await;
-        count_alerts(&mut service.app, &mut counts);
+        count_alerts(&mut service.app, &mut counts.fired);
+        for (guest, fired) in guests.iter_mut().zip(&mut counts.fired_for_guests) {
+            count_alerts(&mut guest.app, fired);
+        }
         if random.percent(2) {
             service.app.settle().await;
             counts.restarts += 1;
-            if random.percent(50) {
-                service.app.engine.shutdown();
-                service.running.await.unwrap();
-            } else {
-                service.running.abort();
-                let _ = service.running.await;
+            let crashes = !random.percent(50);
+            for (guest, fired) in guests.iter_mut().zip(&mut counts.fired_for_guests) {
+                guest.end(crashes).await;
+                count_alerts(&mut guest.app, fired);
             }
-            count_alerts(&mut service.app, &mut counts);
+            guests.clear();
+            service.end(crashes).await;
+            count_alerts(&mut service.app, &mut counts.fired);
             drop(service.app);
             tokio::time::sleep(Duration::from_secs(random.below(10_800) as u64)).await;
             service = start(dir.path(), &world);
+            guests = invite(&service.app);
         }
         if now > next_day {
             next_day += DAY;
-            counts.points.push(check_size(&service.app, dir.path()));
+            counts
+                .points
+                .push(check_size(&service.app, dir.path(), known));
         }
         if is_over {
             break;
@@ -415,10 +483,10 @@ async fn soak(days: i64, seed: u64) -> Counts {
     counts
 }
 
-fn count_alerts(app: &mut App, counts: &mut Counts) {
+fn count_alerts(app: &mut App, fired: &mut BTreeMap<i64, usize>) {
     for event in app.drain() {
         if let EngineEvent::Alert(alert) = event {
-            *counts.fired.entry(alert.entry_id).or_default() += 1;
+            *fired.entry(alert.entry_id).or_default() += 1;
         }
     }
 }
@@ -461,12 +529,13 @@ async fn check_ages(
     }
 }
 
-fn check_size(app: &App, dir: &Path) -> i64 {
+fn check_size(app: &App, dir: &Path, known: usize) -> i64 {
     let state = app.engine.state();
-    assert_eq!(state.names.len(), WATCHED);
+    assert_eq!(state.names.len(), known);
     for market in &state.markets {
-        assert!(market.prices.len() <= WATCHED && market.asked.len() <= WATCHED);
-        assert!(market.queue.len() <= WATCHED);
+        assert!(market.prices.len() <= known && market.asked.len() <= known);
+        assert!(market.queue.len() <= known && market.late.len() <= WATCHED);
+        assert!(market.by_guests.len() <= market.queue.len());
     }
     let journal = dir.join(format!("{}-wal", db::FILE));
     let journal = std::fs::metadata(journal).map_or(0, |file| file.len());
@@ -487,7 +556,9 @@ fn check(days: i64, counts: &Counts) {
         counts.jumps,
         counts.points
     );
-    assert_eq!(counts.fired, counts.expected);
+    for fired in counts.fired_for_guests.iter().chain([&counts.fired]) {
+        assert_eq!(*fired, counts.expected);
+    }
     assert!(counts.fired.values().sum::<usize>() >= days as usize);
     assert!(counts.fresh > 4 * counts.stale);
     assert!(counts.restarts > 0 && counts.jumps > 0);
@@ -502,11 +573,16 @@ fn check(days: i64, counts: &Counts) {
 
 #[tokio::test(start_paused = true)]
 async fn five_days_of_faults_keep_prices_limits_and_alerts_right() {
-    check(5, &soak(5, 4_711).await);
+    check(5, &soak(5, 4_711, 0).await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn guests_change_nothing_about_prices_limits_and_alerts() {
+    check(5, &soak(5, 4_712, 3).await);
 }
 
 #[tokio::test(start_paused = true)]
 #[ignore = "dauert länger als eine halbe Minute"]
 async fn sixty_days_of_faults_keep_prices_limits_and_alerts_right() {
-    check(60, &soak(60, 815).await);
+    check(60, &soak(60, 815, 0).await);
 }

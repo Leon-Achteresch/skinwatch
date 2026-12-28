@@ -33,6 +33,7 @@ skinwatch-core.workspace = true
 skinwatch-engine.workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
 wiremock.workspace = true
 base64 = "0.22"
 reqwest.workspace = true

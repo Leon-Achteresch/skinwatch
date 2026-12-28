@@ -157,15 +157,18 @@ test('opens the inventory page of the connected account', async () => {
   expect(open.mock.lastCall?.[0]).toBe('https://steamcommunity.com/inventory/76561190000000000/730/2?l=english&count=2000')
 })
 
-test('logs in without handing the password to anything but the login', async () => {
+test.each([
+  ['connection_login', '/api/login', 'invalid_login', 403],
+  ['connection_register', '/api/register', 'account_exists', 409],
+] as const)('%s hands the password to nothing but %s', async (command, path, code, status) => {
   const backend = createHttpBackend()
   const login = { server: 'boese.example', email: 'ich@example.org', password: 'geheim', deviceName: 'Mac' }
-  expect(await backend.call('connection_login', login)).toEqual({ device: 'browser', mode: 'remote', online: true })
+  expect(await backend.call(command, login)).toEqual({ device: 'browser', mode: 'remote', online: true })
   expect(fetchMock.mock.calls).toMatchObject([
-    ['/api/login', { method: 'POST', body: '{"email":"ich@example.org","password":"geheim","deviceName":"Mac"}' }],
+    [path, { method: 'POST', body: '{"email":"ich@example.org","password":"geheim","deviceName":"Mac"}' }],
   ])
-  fetchMock.mockImplementation(reply({ code: 'invalid_login', message: 'E-Mail oder Passwort stimmt nicht.' }, 403))
-  await expect(backend.call('connection_login', login)).rejects.toMatchObject({ code: 'invalid_login' })
+  fetchMock.mockImplementation(reply({ code, message: 'Das ging nicht.' }, status))
+  await expect(backend.call(command, login)).rejects.toEqual({ code, message: 'Das ging nicht.' })
 })
 
 test('signs out on the server and closes the stream', async () => {

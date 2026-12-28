@@ -164,6 +164,16 @@ test('closes a sheet with a swipe down on a phone', async () => {
   vi.unstubAllGlobals()
 })
 
+test('tells a guest that newer prices come on their own', async () => {
+  const { mock } = renderWithBackend(<App />, {
+    get_state: async () => ({ ...(await mock.call('get_state')), isOwner: false, lastRefreshAt: Date.now() - 6 * 60_000 }),
+    refresh_prices: async () => null,
+  })
+  await screen.findByText('Du zahlst noch')
+  await userEvent.click(screen.getByRole('button', { name: 'Preise aktualisieren' }))
+  expect(await screen.findByText('Preise vor 6 Minuten geladen. Neue kommen von selbst.')).toBeInTheDocument()
+})
+
 test('says that fresh prices are up to date instead of doing nothing visible', async () => {
   let loadedAt = Date.now() - 3 * 60_000
   const { mock, call } = renderWithBackend(<App />, {

@@ -11,7 +11,7 @@ import { useToast } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { formatAgo } from '@/lib/format'
-import { useAppState, useCommand } from '@/lib/queries'
+import { belongsToOwner, useAppState, useCommand } from '@/lib/queries'
 import { type GroupId, GROUPS, HEALTH } from './labels'
 import { MarketPanel } from './MarketPanel'
 import { MARKET_GRID, MarketRow } from './MarketRow'
@@ -49,6 +49,7 @@ export function MarketsView() {
     )
   }
 
+  const isOwner = belongsToOwner(state.data)
   const groups = GROUPS.map((group) => ({ ...group, markets: markets.filter((market) => groupOf(market) === group.id) }))
   const filled = groups.filter((group) => group.markets.length > 0)
   const activeFilter = filled.some((group) => group.id === filter) ? filter : 'all'
@@ -67,6 +68,7 @@ export function MarketsView() {
     <div className="mx-auto flex max-w-6xl flex-col gap-3 p-5 max-md:p-4">
       <Summary
         markets={markets}
+        isOwner={isOwner}
         refreshing={state.data.refreshing}
         lastRefreshAt={state.data.lastRefreshAt}
         onOpen={setSelectedId}
@@ -139,6 +141,7 @@ export function MarketsView() {
       </Card>
       <MarketPanel
         market={markets.find((market) => market.info.id === selectedId) ?? null}
+        isOwner={isOwner}
         refreshing={state.data.refreshing}
         onClose={() => setSelectedId(null)}
       />
@@ -146,8 +149,9 @@ export function MarketsView() {
   )
 }
 
-function Summary({ markets, refreshing, lastRefreshAt, onOpen }: {
+function Summary({ markets, isOwner, refreshing, lastRefreshAt, onOpen }: {
   markets: MarketStatus[]
+  isOwner: boolean
   refreshing: boolean
   lastRefreshAt: number | null
   onOpen: (id: string) => void
@@ -189,7 +193,7 @@ function Summary({ markets, refreshing, lastRefreshAt, onOpen }: {
       <div aria-hidden className="flex flex-wrap gap-1.5 md:hidden">
         <Logos markets={ordered} onOpen={onOpen} />
       </div>
-      {problems > 0 ? (
+      {isOwner && problems > 0 ? (
         <Button
           variant="primary"
           busy={refreshing || refresh.isPending}

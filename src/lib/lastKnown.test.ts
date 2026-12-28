@@ -1,6 +1,6 @@
 import { QueryObserver } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { forgetLastKnown, keepLastKnown, showLastKnown } from './lastKnown'
+import { keepLastKnown, showLastKnown } from './lastKnown'
 import { createQueryClient } from './queries'
 
 function start() {
@@ -62,6 +62,6 @@ test('starts empty with a broken or a forgotten store', async () => {
   start().client.setQueryData(['state'], {})
   await vi.advanceTimersByTimeAsync(3_000)
   expect(localStorage).toHaveLength(1)
-  forgetLastKnown()
+  localStorage.clear()
   expect(start().client.getQueryData(['state'])).toBeUndefined()
 })

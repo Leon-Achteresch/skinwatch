@@ -25,6 +25,9 @@ const OUTAGE_REMEMBERED: i64 = DAY;
 const HEAD_START: i64 = 3 * MINUTE;
 const COMPARABLE: usize = 100;
 const MAX_OPENED: usize = 10;
+const SKINS_OF_GUESTS_AT_ONCE: usize = 3;
+const GUEST_JOBS_AT_ONCE: usize = 2;
+const MOST_LOOKED_AT: usize = 100;
 
 fn is_current(at: UnixMs, now: UnixMs, max_age: i64) -> bool {
     (-MINUTE..=max_age).contains(&(now - at))
@@ -112,7 +115,13 @@ pub struct MarketState {
     pub fetching: bool,
     pub asked: HashMap<String, UnixMs>,
     pub answered: HashMap<String, UnixMs>,
+    pub unanswered: HashMap<String, UnixMs>,
     pub queue: Vec<String>,
+    pub by_guests: HashSet<String>,
+    pub late: Vec<String>,
+    pub running: usize,
+    pub for_guests: bool,
+    pub unshown: Option<Failure>,
     pub opened: Vec<String>,
     pub wished_at: UnixMs,
     pub source: Option<String>,
@@ -144,13 +153,33 @@ impl MarketState {
             fetching: false,
             asked: HashMap::new(),
             answered: HashMap::new(),
+            unanswered: HashMap::new(),
             queue: Vec::new(),
+            by_guests: HashSet::new(),
+            late: Vec::new(),
+            running: 0,
+            for_guests: false,
+            unshown: None,
             opened: Vec::new(),
             wished_at: 0,
             source: None,
             saved_at: 0,
             fetched_at: 0,
             archived_at: 0,
+        }
+    }
+
+    pub fn shown(&self) -> Self {
+        Self {
+            has_key: self.has_key,
+            prices: self.prices.clone(),
+            updated_at: self.updated_at,
+            failure: self.failure.clone(),
+            schedule: self.schedule,
+            fetching: self.fetching,
+            for_guests: self.for_guests,
+            source: self.source.clone(),
+            ..Self::new(self.market.clone())
         }
     }
 
@@ -165,7 +194,7 @@ impl MarketState {
         self.info.access == MarketAccess::RequiresKey && !self.has_key
     }
 
-    fn is_closed(&self) -> bool {
+    pub fn is_closed(&self) -> bool {
         self.lacks_key() && self.source.is_none()
     }
 
@@ -183,6 +212,50 @@ impl MarketState {
         self.opened.retain(|opened| opened != name);
         self.opened.insert(0, name.to_owned());
         self.opened.truncate(MAX_OPENED);
+    }
+
+    fn postpone_queue(&mut self, now: UnixMs) {
+        for name in std::mem::take(&mut self.queue).into_iter().rev() {
+            if !self.by_guests.remove(&name) && !self.late.contains(&name) {
+                self.late.insert(0, name);
+            }
+        }
+        let mut late = std::mem::take(&mut self.late);
+        late.retain(|name| self.item_due(name, 0, now));
+        self.late = late;
+    }
+
+    pub fn give_up_queue(&mut self, now: UnixMs) -> bool {
+        self.postpone_queue(now);
+        if self.trigger == Trigger::Automatic {
+            return false;
+        }
+        let late = std::mem::take(&mut self.late);
+        late.iter().rev().for_each(|name| self.leave_open(name));
+        !late.is_empty()
+    }
+
+    pub fn show_failure(&mut self) -> bool {
+        let unshown = self.unshown.take();
+        let is_new = unshown.is_some();
+        self.failure = unshown.or(self.failure.take());
+        is_new
+    }
+
+    pub fn listed(&self, name: &str) -> String {
+        if self.merges_phases {
+            market_hash_name(name)
+        } else {
+            name.to_owned()
+        }
+    }
+
+    pub fn prices_since(&self, wishes: &HashMap<String, UnixMs>) -> Prices {
+        let prices = wishes.iter().filter_map(|(name, wished_at)| {
+            let (name, price) = self.prices.get_key_value(&*self.listed(name))?;
+            (price.fetched_at >= *wished_at).then(|| (name.clone(), *price))
+        });
+        prices.collect()
     }
 
     pub fn asks_per_item(&self) -> bool {
@@ -203,6 +276,12 @@ impl MarketState {
             .is_none_or(|asked| now >= asked + pause)
     }
 
+    fn due_for_guest(&self, name: &str, pause: i64, now: UnixMs) -> bool {
+        let pause = pause.max(self.min_interval);
+        let failed = self.unanswered.get(name);
+        self.item_due(name, pause, now) && failed.is_none_or(|at| now >= at + pause)
+    }
+
     pub fn pause(&self) -> i64 {
         if self.asks_per_item() {
             PAUSE_AFTER_ITEM_ERROR
@@ -211,13 +290,14 @@ impl MarketState {
         }
     }
 
-    fn max_age(&self, refresh: i64, wanted: usize) -> i64 {
+    fn max_age(&self, rule: AgeRule) -> i64 {
         let rounds = match self.coverage {
             Coverage::Everything => 1,
-            Coverage::WantedOnly { max_items } => wanted.div_ceil(max_items.max(1)).max(1),
+            Coverage::WantedOnly { max_items } => rule.wanted.div_ceil(max_items.max(1)).max(1),
         };
         let rounds = i64::try_from(rounds).unwrap_or(i64::MAX);
-        let last_answer = refresh.max(self.min_interval.saturating_mul(rounds));
+        let round = self.min_interval.saturating_mul(rounds);
+        let last_answer = rule.refresh.max(round).min(rule.longest);
         last_answer.saturating_add(self.source_delay + HOUR)
     }
 
@@ -240,14 +320,61 @@ impl MarketState {
 
     fn items_left(&self, now: UnixMs) -> usize {
         let recent = |asked: &&UnixMs| (0..self.min_interval).contains(&(now - **asked));
-        let used = self.asked.values().filter(recent).count() + self.queue.len();
+        let asked = self.asked.values().chain(self.unanswered.values());
+        let running = if self.fetching { self.running } else { 0 };
+        let used = asked.filter(recent).count() + self.queue.len() + running;
         self.max_items().saturating_sub(used)
     }
 
-    fn health(&self, enabled: bool, refresh: i64, wanted: usize, now: UnixMs) -> MarketHealth {
+    fn due_for_guests(&self, names: &[String], pause: i64, now: UnixMs) -> Vec<String> {
+        let quarter = self.max_items() / 4;
+        let kept = match self.trigger {
+            Trigger::Automatic => quarter,
+            Trigger::UserOnly => 3 * quarter,
+        };
+        let spare = self.items_left(now).saturating_sub(kept);
+        let mut due: Vec<_> = names
+            .iter()
+            .filter(|name| self.due_for_guest(name, pause, now) && !self.queue.contains(name))
+            .collect();
+        due.sort_by_key(|name| self.asked.get(*name).copied().unwrap_or_default());
+        due.into_iter().take(spare).cloned().collect()
+    }
+
+    fn queue_for_guests(&mut self, names: Vec<String>) {
+        self.by_guests.extend(names.iter().cloned());
+        self.queue.extend(names);
+    }
+
+    fn next_job(&mut self, now: UnixMs, serves_guests: bool) -> Vec<String> {
+        let mut queue = std::mem::take(&mut self.queue);
+        queue.retain(|name| {
+            if self.by_guests.contains(name) {
+                self.due_for_guest(name, 0, now)
+            } else {
+                self.item_due(name, 0, now)
+            }
+        });
+        let has_own = queue.iter().any(|name| !self.by_guests.contains(name));
+        let (mut names, waiting): (Vec<_>, Vec<_>) = queue
+            .into_iter()
+            .partition(|name| self.by_guests.contains(name) != has_own);
+        self.for_guests = !has_own;
+        let most = match self.trigger {
+            Trigger::UserOnly if self.for_guests => SKINS_OF_GUESTS_AT_ONCE,
+            Trigger::Automatic if self.for_guests && !serves_guests => 0,
+            _ => self.max_items(),
+        };
+        self.queue = names.split_off(names.len().min(most));
+        self.queue.extend(waiting);
+        self.by_guests.retain(|name| self.queue.contains(name));
+        names
+    }
+
+    fn health(&self, enabled: bool, rule: AgeRule, now: UnixMs) -> MarketHealth {
         let asks_itself =
-            self.trigger == Trigger::Automatic && (wanted > 0 || !self.asks_per_item());
-        let max_age = self.max_age(refresh, wanted);
+            self.trigger == Trigger::Automatic && (rule.wanted > 0 || !self.asks_per_item());
+        let max_age = self.max_age(rule);
         match (&self.failure, self.updated_at) {
             _ if !enabled => MarketHealth::Disabled,
             _ if self.info.access == MarketAccess::LinkOnly => MarketHealth::LinkOnly,
@@ -277,11 +404,28 @@ pub struct Job {
     pub access: MarketAccess,
     pub key_id: Option<String>,
     pub wanted: Vec<String>,
+    pub for_guests: bool,
     pub wait: Duration,
+}
+
+#[derive(Clone, Copy)]
+struct AgeRule {
+    refresh: i64,
+    wanted: usize,
+    longest: i64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Host {
+    pub refresh_minutes: u32,
+    pub rotation: usize,
+    pub revision: u64,
 }
 
 #[derive(Default)]
 pub struct State {
+    pub host: Option<Host>,
+    pub guests: HashMap<u64, Vec<String>>,
     pub settings: Settings,
     pub account: Option<SteamAccount>,
     pub entries: Vec<Entry>,
@@ -297,8 +441,9 @@ pub struct State {
     pub rates_schedule: Schedule,
     pub inventory: Option<StoredInventory>,
     pub inventory_schedule: Schedule,
-    pub names: HashSet<Arc<str>>,
+    pub names: Arc<HashSet<Arc<str>>>,
     pub open_item: Option<String>,
+    pub looked_at: HashMap<String, UnixMs>,
     pub manual_refresh: bool,
     pub helped_at: UnixMs,
     pub follows: bool,
@@ -336,7 +481,8 @@ impl State {
             let names = market
                 .asked
                 .values_mut()
-                .chain(market.answered.values_mut());
+                .chain(market.answered.values_mut())
+                .chain(market.unanswered.values_mut());
             for at in names.chain(times) {
                 *at = now.min(*at);
             }
@@ -383,6 +529,38 @@ impl State {
         self.names.contains(name) || self.catalog.get(name).is_some()
     }
 
+    pub fn known_name(&mut self, name: &str) -> Arc<str> {
+        if let Some(known) = self.names.get(name) {
+            return known.clone();
+        }
+        let name: Arc<str> = name.into();
+        Arc::make_mut(&mut self.names).insert(name.clone());
+        name
+    }
+
+    fn refresh(&self) -> i64 {
+        let minutes = self
+            .host
+            .map_or(self.settings.refresh_minutes, |host| host.refresh_minutes);
+        i64::from(minutes) * MINUTE
+    }
+
+    fn age_rule(&self) -> AgeRule {
+        let own = self.wanted().len();
+        AgeRule {
+            refresh: self.refresh(),
+            wanted: self.host.map_or(own, |host| own.max(host.rotation)),
+            longest: self.host.map_or(i64::MAX, |_| DAY),
+        }
+    }
+
+    pub fn wanted_by_guests(&self) -> Vec<String> {
+        let own = self.wanted();
+        let mut seen: HashSet<&String> = own.iter().collect();
+        let names = self.guests.values().flatten();
+        names.filter(|name| seen.insert(name)).cloned().collect()
+    }
+
     pub fn wanted(&self) -> Vec<String> {
         let mut seen = HashSet::new();
         let entries = self.entries.iter().map(|entry| &entry.name);
@@ -410,6 +588,31 @@ impl State {
             .collect()
     }
 
+    pub fn look_at(&mut self, name: &str, now: UnixMs) {
+        self.looked_at
+            .retain(|_, at| (0..DAY).contains(&(now - *at)));
+        if self.looked_at.len() >= MOST_LOOKED_AT {
+            let oldest = self.looked_at.iter().min_by_key(|(_, at)| **at);
+            if let Some(oldest) = oldest.map(|(name, _)| name.clone()) {
+                self.looked_at.remove(&oldest);
+            }
+        }
+        self.looked_at.entry(name.to_owned()).or_insert(now);
+    }
+
+    pub fn wishes(&self, now: UnixMs) -> HashMap<String, UnixMs> {
+        let entries = self.entries.iter();
+        let entries = entries.map(|entry| (&entry.name, entry.created_at));
+        let looked_at = self.looked_at.iter().map(|(name, at)| (name, *at));
+        let mut wishes = HashMap::new();
+        for (name, at) in entries.chain(looked_at) {
+            let at = if at > now { 0 } else { at };
+            let known = wishes.entry(name.clone()).or_insert(at);
+            *known = at.min(*known);
+        }
+        wishes
+    }
+
     pub fn queue_open_item(&mut self, name: &str, now: UnixMs) {
         for index in 0..self.markets.len() {
             let market = &self.markets[index];
@@ -419,10 +622,30 @@ impl State {
                 && market.item_due(name, 0, now)
                 && !market.queue.iter().any(|queued| queued == name);
             let market = &mut self.markets[index];
+            market.by_guests.remove(name);
             if asks && market.schedule.ready(now) {
                 market.queue.insert(0, name.to_owned());
             } else if asks {
                 market.leave_open(name);
+                if market.show_failure() {
+                    self.prices_changed();
+                }
+            }
+        }
+    }
+
+    pub fn queue_for_guest(&mut self, names: &[String], now: UnixMs) {
+        let names = names.iter().filter(|name| self.knows(name));
+        let names: Vec<_> = names.cloned().collect();
+        for index in 0..self.markets.len() {
+            let market = &self.markets[index];
+            if market.trigger == Trigger::UserOnly
+                && market.asks_per_item()
+                && self.is_live(market)
+                && market.schedule.ready(now)
+            {
+                let due = market.due_for_guests(&names, 0, now);
+                self.markets[index].queue_for_guests(due);
             }
         }
     }
@@ -431,11 +654,14 @@ impl State {
         self.follow_clock(now);
         let manual = std::mem::take(&mut self.manual_refresh);
         self.dirty.state |= manual;
-        let refresh = i64::from(self.settings.refresh_minutes) * MINUTE;
+        let refresh = self.refresh();
         let wanted = self.wanted();
+        let for_guests = self.wanted_by_guests();
         let helped = is_current(self.helped_at, now, HEAD_START);
         let head_start = if helped { HEAD_START } else { 0 };
         let mut jobs = Vec::new();
+        let at_work = |market: &&MarketState| market.fetching && market.for_guests;
+        let mut guest_jobs = self.markets.iter().filter(at_work).count();
         if self.paused {
             return jobs;
         }
@@ -449,37 +675,60 @@ impl State {
             let manual = !left_to_helper && (manual || wished);
             let rhythm = refresh.max(market.min_interval) + head_start;
             let market = &self.markets[index];
-            if !self.is_live(market) || !market.schedule.ready(now) {
-                self.markets[index].queue.clear();
+            if !self.is_live(market) {
+                let market = &mut self.markets[index];
+                market.queue.clear();
+                market.by_guests.clear();
+                market.late.clear();
+                continue;
+            }
+            if !market.schedule.ready(now) {
+                let is_due = market.trigger == Trigger::Automatic
+                    && wanted.iter().any(|name| market.item_due(name, rhythm, now));
+                let market = &mut self.markets[index];
+                market.postpone_queue(now);
+                let waits = is_due || !market.late.is_empty();
+                if (manual || waits) && market.show_failure() {
+                    self.prices_changed();
+                }
                 continue;
             }
             let mut names = Vec::new();
             if market.asks_per_item() {
                 let automatic = market.trigger == Trigger::Automatic;
-                let pause = if manual { 0 } else { rhythm };
                 let mut due: Vec<_> = wanted
                     .iter()
-                    .filter(|name| (manual || automatic) && market.item_due(name, pause, now))
-                    .filter(|name| !market.queue.contains(name))
+                    .filter(|name| {
+                        let wished = manual || market.late.contains(name);
+                        let pause = if wished { 0 } else { rhythm };
+                        (wished || automatic) && market.item_due(name, pause, now)
+                    })
                     .cloned()
                     .collect();
                 due.sort_by_key(|name| {
                     let asked = market.asked.get(name).copied().unwrap_or_default();
                     (Some(name) != self.open_item.as_ref(), asked)
                 });
-                due.truncate(market.items_left(now));
+                due.truncate(market.max_items());
                 let market = &mut self.markets[index];
+                for name in &due {
+                    market.by_guests.remove(name);
+                }
+                due.retain(|name| !market.queue.contains(name));
+                market.late = due.split_off(due.len().min(market.items_left(now)));
                 market.queue.extend(due);
+                if automatic {
+                    let due = market.due_for_guests(&for_guests, rhythm, now);
+                    market.queue_for_guests(due);
+                }
                 if market.fetching {
                     continue;
                 }
-                let mut queue = std::mem::take(&mut market.queue);
-                queue.retain(|name| market.item_due(name, 0, now));
-                market.queue = queue.split_off(queue.len().min(market.max_items()));
-                names = queue;
+                names = market.next_job(now, guest_jobs < GUEST_JOBS_AT_ONCE);
                 if names.is_empty() {
                     continue;
                 }
+                guest_jobs += usize::from(market.for_guests);
             } else {
                 let round_is_over = now >= market.started_at + rhythm;
                 let failed =
@@ -491,13 +740,17 @@ impl State {
             }
             let market = &mut self.markets[index];
             market.fetching = true;
-            market.started_at = now;
+            market.running = names.len();
+            if !market.for_guests {
+                market.started_at = now;
+            }
             self.dirty.state = true;
             jobs.push(Job {
                 index,
                 market: market.market.clone(),
                 access: market.info.access,
                 key_id: (market.takes_key() && market.has_key).then(|| market.key_id.clone()),
+                for_guests: market.for_guests,
                 wanted: names,
                 wait: if market.asks_per_item() {
                     let left = market.finished_at + ITEM_PAUSE - now;
@@ -512,20 +765,15 @@ impl State {
 
     pub fn store_prices(&mut self, job: &Job, fetched: &Fetched, now: UnixMs) -> UnixMs {
         let at = fetched.priced_at.map_or(now, |at| now.min(at));
+        let fresh: Prices = fetched
+            .quotes
+            .iter()
+            .filter_map(|quote| {
+                let price = Price::new(quote, at)?;
+                Some((self.known_name(&quote.name), price))
+            })
+            .collect();
         let market = &mut self.markets[job.index];
-        let fresh = fetched.quotes.iter().filter_map(|quote| {
-            let price = Price::new(quote, at)?;
-            let name = self
-                .names
-                .get(quote.name.as_str())
-                .cloned()
-                .unwrap_or_else(|| {
-                    let name: Arc<str> = quote.name.as_str().into();
-                    self.names.insert(name.clone());
-                    name
-                });
-            Some((name, price))
-        });
         if market.asks_per_item() {
             let asked = job.wanted.iter();
             let asked: Vec<_> = asked
@@ -540,16 +788,7 @@ impl State {
             market.answered.retain(|_, at| now - *at < 7 * DAY);
             let answers = answered.iter().map(|name| (name.clone(), now));
             market.answered.extend(answers);
-            let answered: HashSet<_> = answered
-                .iter()
-                .map(|name| {
-                    if market.merges_phases {
-                        market_hash_name(name)
-                    } else {
-                        name.to_string()
-                    }
-                })
-                .collect();
+            let answered: HashSet<_> = answered.iter().map(|name| market.listed(name)).collect();
             let prices = Arc::make_mut(&mut market.prices);
             prices.retain(|name, price| {
                 (now - price.fetched_at).abs() < 7 * DAY && !answered.contains(&**name)
@@ -560,19 +799,20 @@ impl State {
                 .asked
                 .extend(asked.into_iter().map(|name| (name.clone(), now)));
         } else {
-            market.prices = Arc::new(fresh.collect());
+            market.prices = Arc::new(fresh);
         }
         market.updated_at = Some(at);
-        market.source = None;
+        if !job.for_guests {
+            market.source = None;
+        }
         at
     }
 
     pub fn app_state(&self, now: UnixMs) -> AppState {
-        let refresh = i64::from(self.settings.refresh_minutes) * MINUTE;
-        let wanted = self.wanted().len();
+        let rule = self.age_rule();
         let markets = self.markets.iter().map(|market| {
             let enabled = self.is_enabled(market);
-            let health = market.health(enabled, refresh, wanted, now);
+            let health = market.health(enabled, rule, now);
             let custom = self.fees.get(&market.info.id);
             MarketStatus {
                 info: market.info.clone(),
@@ -588,11 +828,17 @@ impl State {
                 updated_at: market.updated_at,
             }
         });
+        let is_owner = self.host.is_none();
+        let is_loading = |market: &MarketState| {
+            let concerns = !is_owner && market.trigger == Trigger::UserOnly;
+            market.fetching && (!market.for_guests || concerns)
+        };
         AppState {
+            is_owner,
             account: self.account.clone(),
             settings: self.settings.clone(),
             markets: markets.collect(),
-            refreshing: self.manual_refresh || self.markets.iter().any(|market| market.fetching),
+            refreshing: self.manual_refresh || self.markets.iter().any(is_loading),
             last_refresh_at: self
                 .markets
                 .iter()
@@ -603,8 +849,7 @@ impl State {
     }
 
     pub fn view(&self) -> View {
-        let wanted = self.wanted().len();
-        let refresh = i64::from(self.settings.refresh_minutes) * MINUTE;
+        let rule = self.age_rule();
         let enabled = self.markets.iter().filter(|market| self.is_enabled(market));
         let (links, priced): (Vec<_>, Vec<_>) =
             enabled.partition(|market| market.info.access == MarketAccess::LinkOnly);
@@ -616,7 +861,7 @@ impl State {
                     id: market.info.id.clone(),
                     market: market.market.clone(),
                     prices: market.prices.clone(),
-                    max_age: market.max_age(refresh, wanted),
+                    max_age: market.max_age(rule),
                     failed_at: market.failure.as_ref().map(|_| market.schedule.since),
                     merges_phases: market.merges_phases,
                 })

@@ -1,11 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { LoginGate } from '@/features/login/LoginGate'
 import { getPlatform, setConnection } from '@/lib/platform'
 import { Account } from './Account'
 import { SettingsView } from './SettingsView'
 import { renderWithBackend } from './testing'
+
+afterEach(() => history.replaceState(null, '', '/'))
 
 test('shows who is signed in and signs out only after a confirmation', async () => {
   const { call } = renderWithBackend(
@@ -22,6 +24,16 @@ test('shows who is signed in and signs out only after a confirmation', async () 
   await userEvent.click(within(dialog).getByRole('button', { name: 'Abmelden' }))
   expect(await screen.findByText('Anmeldung')).toBeInTheDocument()
   expect(getPlatform().mode).toBe('none')
+})
+
+test('promises nothing about delivered prices to anyone but the operator', async () => {
+  history.replaceState(null, '', '/?gast')
+  const { client } = renderWithBackend(<Account />)
+  await waitFor(() => expect(client.getQueryData(['state'])).toMatchObject({ isOwner: false }))
+  await userEvent.click(screen.getByRole('button', { name: 'Abmelden' }))
+  expect(within(screen.getByRole('dialog', { name: 'Abmelden' })).getByText(/^Deine Listen/)).toHaveTextContent(
+    /^Deine Listen bleiben in deinem Konto\.$/,
+  )
 })
 
 test('stays signed in and says so when signing out fails', async () => {

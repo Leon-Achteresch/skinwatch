@@ -35,6 +35,17 @@ test('runs through all steps without Steam and stores the choices', async () => 
   expect((await mock.call('get_state')).settings).toMatchObject({ refreshMinutes: 15, notifications: false, onboardingDone: true })
 })
 
+test('leaves the rhythm of the prices to the operator', async () => {
+  history.replaceState(null, '', '/?onboarding&empty&gast')
+  const { mock } = renderWithBackend(<Harness />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Ohne Steam weiter' }))
+  expect(screen.getByRole('progressbar', { name: 'Einrichtung' })).toHaveAttribute('aria-valuemax', '2')
+  expect(screen.queryByRole('button', { name: 'Weiter' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Los geht’s' }))
+  expect(await screen.findByText('Fertig')).toBeInTheDocument()
+  expect((await mock.call('get_state')).settings).toMatchObject({ refreshMinutes: 10, notifications: true, onboardingDone: true })
+})
+
 test('promises no notifications on the iPhone', async () => {
   setConnection({ device: 'ios', mode: 'remote', online: true })
   renderWithBackend(<Harness />)

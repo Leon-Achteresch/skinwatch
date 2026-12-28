@@ -164,6 +164,9 @@ async fn take_over(dir: &Path, client: &Client) -> Result<bool, ClientError> {
     let local = async_runtime::spawn_blocking(move || read_account(&folder)).await;
     let local = local.map_err(|_| ClientError::new("internal", "Unerwarteter Fehler."))?;
     if let Some(data) = local.map_err(failure)? {
+        if client.call("get_state", json!({})).await?["isOwner"] == false {
+            return Ok(false);
+        }
         let copied = client.call("import_account", json!({ "data": data }));
         stored.copied = serde_json::from_value(copied.await?).map_err(|_| {
             ClientError::new(
@@ -448,8 +451,13 @@ mod tests {
         engine.update_settings(settings).await.unwrap();
     }
 
-    async fn answering(answer: ResponseTemplate) -> (MockServer, Client) {
+    async fn answering(is_owner: bool, answer: ResponseTemplate) -> (MockServer, Client) {
         let server = MockServer::start().await;
+        let state = ResponseTemplate::new(200).set_body_json(json!({ "isOwner": is_owner }));
+        Mock::given(path("/api/get_state"))
+            .respond_with(state)
+            .mount(&server)
+            .await;
         Mock::given(path("/api/import_account"))
             .respond_with(answer)
             .mount(&server)
@@ -462,18 +470,23 @@ mod tests {
     async fn local_data_is_taken_over_once_and_reported_once() {
         let dir = TempDir::new().unwrap();
         fill(&dir).await;
-        let (_server, broken) = answering(ResponseTemplate::new(500)).await;
+        let (_server, broken) = answering(true, ResponseTemplate::new(500)).await;
         assert!(take_over(dir.path(), &broken).await.is_err());
         assert_eq!(Stored::load(dir.path()).taken, Some(false));
 
         let copied = json!({ "entries": 3, "loadouts": 1, "missed": 0, "inventory": true });
         let answer = ResponseTemplate::new(200).set_body_json(&copied);
-        let (server, client) = answering(answer).await;
+        let (server, guest) = answering(false, answer.clone()).await;
+        assert!(!take_over(dir.path(), &guest).await.unwrap());
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        assert_eq!(Stored::load(dir.path()).taken, Some(false));
+
+        let (server, client) = answering(true, answer).await;
         assert!(take_over(dir.path(), &client).await.unwrap());
         assert!(!take_over(dir.path(), &client).await.unwrap());
         let sent = server.received_requests().await.unwrap();
-        assert_eq!(sent.len(), 1);
-        let sent: Value = sent[0].body_json().unwrap();
+        assert_eq!(sent.len(), 2);
+        let sent: Value = sent[1].body_json().unwrap();
         assert!(sent["data"]["settings"].is_object());
 
         assert_eq!(json!(take_copied(dir.path()).unwrap()), copied);
@@ -484,7 +497,7 @@ mod tests {
     #[tokio::test]
     async fn without_local_data_nothing_is_sent() {
         let dir = TempDir::new().unwrap();
-        let (server, client) = answering(ResponseTemplate::new(500)).await;
+        let (server, client) = answering(true, ResponseTemplate::new(500)).await;
         assert!(!take_over(dir.path(), &client).await.unwrap());
         assert_eq!(Stored::load(dir.path()).taken, Some(true));
         assert!(server.received_requests().await.unwrap().is_empty());

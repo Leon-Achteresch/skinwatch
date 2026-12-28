@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { ToastProvider } from '@/components/ui/Overlay'
@@ -94,6 +94,25 @@ test('an API key is stored, never shown again and can be deleted after a check',
 test('pages without key access show no key field', async () => {
   const panel = await openPanel('Skinport')
   expect(panel.queryByText('API-Schlüssel')).not.toBeInTheDocument()
+})
+
+test('only the operator can enter a key', async () => {
+  const state = await createMockBackend().call('get_state')
+  vi.mocked(backend.call).mockResolvedValueOnce({ ...state, isOwner: false })
+  const panel = await openPanel('DMarket')
+  expect(panel.getByRole('button', { name: 'Gebühren speichern' })).toBeInTheDocument()
+  expect(panel.queryByText('API-Schlüssel')).not.toBeInTheDocument()
+})
+
+test('only the operator can load a failed page again', async () => {
+  const buttons = () => screen.queryAllByRole('button', { name: /neu laden/i, hidden: true }).map(({ textContent }) => textContent)
+  await openPanel('ShadowPay')
+  expect(buttons()).toEqual(['Preise neu laden', 'Neu laden'])
+  cleanup()
+  const state = await createMockBackend().call('get_state')
+  vi.mocked(backend.call).mockResolvedValueOnce({ ...state, isOwner: false })
+  await openPanel('ShadowPay')
+  expect(buttons()).toEqual([])
 })
 
 test('editing a fee updates the example live, saves basis points and resets to the default', async () => {

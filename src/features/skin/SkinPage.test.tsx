@@ -155,6 +155,20 @@ describe('SkinPage', () => {
     expect(screen.getByText('Kein Kaufpreis bekannt')).toBeVisible()
   })
 
+  it('offers to load missing prices again only to the operator', async () => {
+    const state = await createMockBackend().call('get_state')
+    for (const isOwner of [true, false]) {
+      show(CASE, {
+        get_state: () => ({ ...state, isOwner }),
+        compare_item: () => ({ item: plainItem, sell: [offer('a', 10)], sellNow: [], buy: [], links: [], bestSell: null, bestBuy: null }),
+      })
+      await userEvent.click(await screen.findByRole('radio', { name: /^Kaufen/ }))
+      expect(await screen.findByText('Kein Kaufpreis bekannt')).toBeVisible()
+      expect(screen.queryAllByRole('button', { name: 'Preise neu laden' })).toHaveLength(isOwner ? 1 : 0)
+      cleanup()
+    }
+  })
+
   it('reads the history day by day with the keyboard', async () => {
     show(REDLINE)
     const slider = await screen.findByRole('slider', { name: 'Tag im Preisverlauf' })

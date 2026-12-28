@@ -1,7 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect } from 'react'
 import { on } from '@/lib/api'
-import { forgetLastKnown } from '@/lib/lastKnown'
 import { setConnection, usePlatform } from '@/lib/platform'
 
 export function LoginGate({ login, children }: { login: ReactNode; children: ReactNode }) {
@@ -15,7 +14,7 @@ export function LoginGate({ login, children }: { login: ReactNode; children: Rea
   useEffect(() => {
     if (!signedOut) return
     client.clear()
-    forgetLastKnown()
+    localStorage.clear()
   }, [client, signedOut])
 
   return signedOut ? login : children

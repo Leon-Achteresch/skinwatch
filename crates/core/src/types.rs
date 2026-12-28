@@ -646,6 +646,7 @@ pub struct Notice {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct AppState {
+    pub is_owner: bool,
     pub account: Option<SteamAccount>,
     pub settings: Settings,
     pub markets: Vec<MarketStatus>,

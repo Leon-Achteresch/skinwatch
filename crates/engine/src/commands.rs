@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use skinwatch_core::types::{
     AlertEvent, AppState, CatalogItem, Cents, Comparison, Confidence, FeeProfile, History,
     NewWatchEntry, Plan, PlanOptions, Settings, Skin, SkinHit, UnixMs, WatchEntry,
@@ -5,8 +7,9 @@ use skinwatch_core::types::{
 use url::Url;
 
 use crate::db::{self, json};
+use crate::guest::MOST_ENTRIES;
 use crate::schedule::{DAY, Failure, Schedule};
-use crate::state::{Entry, View};
+use crate::state::{Entry, MarketState, View};
 use crate::{Engine, EngineError, urls};
 
 pub const MAX_TARGET: Cents = 100_000_000;
@@ -102,6 +105,11 @@ impl Engine {
     }
 
     pub async fn refresh_prices(&self) -> Result<(), EngineError> {
+        if self.guest.is_some() {
+            let wanted = self.state().wanted();
+            self.ask_main(&wanted);
+            return Ok(());
+        }
         {
             let mut state = self.state();
             state.manual_refresh = true;
@@ -135,14 +143,15 @@ impl Engine {
         let now = self.now();
         let view = self.state().view();
         let query = query.to_owned();
-        crate::blocking(move || view.search_skins(&query, limit.min(100), now)).await
+        self.compute(move || view.search_skins(&query, limit.min(100), now))
+            .await
     }
 
     pub async fn get_skin(&self, name: &str) -> Result<Skin, EngineError> {
         let now = self.now();
         let view = self.known_view(name)?;
         let name = name.to_owned();
-        crate::blocking(move || view.skin(&name, now)).await
+        self.compute(move || view.skin(&name, now)).await
     }
 
     fn known_view(&self, name: &str) -> Result<View, EngineError> {
@@ -160,9 +169,14 @@ impl Engine {
             if !state.knows(name) {
                 return Err(unknown_item());
             }
-            state.queue_open_item(name, now);
+            match self.guest {
+                Some(_) => state.look_at(name, now),
+                None => state.queue_open_item(name, now),
+            }
             state.open_item = Some(name.to_owned());
         }
+        self.pass_wishes();
+        self.ask_main(&[name.to_owned()]);
         self.wake.notify_one();
         Ok(())
     }
@@ -171,11 +185,13 @@ impl Engine {
         let now = self.now();
         let view = self.known_view(name)?;
         let name = name.to_owned();
-        crate::blocking(move || view.compare(&name, quantity.max(1), now)).await
+        self.compute(move || view.compare(&name, quantity.max(1), now))
+            .await
     }
 
     pub async fn item_history(&self, name: &str, days: u32) -> Result<History, EngineError> {
         let since = self.now() - i64::from(days.clamp(1, 400)) * DAY;
+        let prices = self.prices();
         let sales = self
             .state()
             .sales
@@ -183,12 +199,30 @@ impl Engine {
             .get(name)
             .cloned()
             .unwrap_or_default();
-        let archived = self.archived_history(name, since).await;
+        let mut archived = prices.archived_history(name, since).await;
+        if self.guest.is_some()
+            && let Some(points) = &mut archived
+        {
+            let state = self.state();
+            let wished_at = state.wishes(self.now()).remove(name);
+            let markets = state.markets.iter();
+            let markets: HashMap<_, _> = markets
+                .map(|market| (&market.info.id, market.asks_per_item()))
+                .collect();
+            points.retain(|point| match markets.get(&point.market_id) {
+                Some(false) => true,
+                Some(true) => wished_at.is_some_and(|at| point.at - DAY / 2 >= at),
+                None => false,
+            });
+        }
         let name = name.to_owned();
-        let mut points = self
-            .db
-            .call(move |connection| db::points(connection, &name, since))
-            .await?;
+        let mut points = match &self.guest {
+            Some(_) => Vec::new(),
+            None => {
+                let load = move |connection: &mut _| db::points(connection, &name, since);
+                self.db.call(load).await?
+            }
+        };
         if let Some(archived) = archived {
             let first = archived.first().map_or(UnixMs::MAX, |point| point.at);
             points.retain(|point| point.at < first);
@@ -232,6 +266,11 @@ impl Engine {
                 self.store_entry(entry).await?
             }
             None => {
+                if self.guest.is_some() && self.state().entries.len() >= MOST_ENTRIES {
+                    return Err(EngineError::invalid(
+                        "Mehr als 300 Einträge gehen nicht. Lösch zuerst einen.",
+                    ));
+                }
                 let mut entry = Entry {
                     id: 0,
                     side: new.side,
@@ -334,14 +373,16 @@ impl Engine {
         self.plan(options).await
     }
 
-    fn market(&self, id: &str) -> Result<usize, EngineError> {
+    fn market<T>(&self, id: &str, read: impl FnOnce(&MarketState) -> T) -> Result<T, EngineError> {
         let state = self.state();
-        let index = state.markets.iter().position(|market| market.info.id == id);
-        index.ok_or_else(|| EngineError::new("not_found", "Diesen Marktplatz gibt es nicht."))
+        let market = state.markets.iter().find(|market| market.info.id == id);
+        market
+            .map(read)
+            .ok_or_else(|| EngineError::new("not_found", "Diesen Marktplatz gibt es nicht."))
     }
 
     pub async fn set_market_enabled(&self, id: &str, enabled: bool) -> Result<(), EngineError> {
-        self.market(id)?;
+        self.market(id, |_| ())?;
         {
             let _write = self.write.lock().await;
             let mut choices = self.state().choices.clone();
@@ -360,12 +401,10 @@ impl Engine {
     }
 
     pub async fn set_market_key(&self, id: &str, key: Option<String>) -> Result<(), EngineError> {
-        let index = self.market(id)?;
-        let key_id = {
-            let state = self.state();
-            let market = &state.markets[index];
+        self.only_owner()?;
+        let key_id = self.market(id, |market| {
             market.takes_key().then(|| market.key_id.clone())
-        };
+        })?;
         let key_id = key_id
             .ok_or_else(|| EngineError::invalid("Dieser Marktplatz braucht keinen Schlüssel."))?;
         let key = key.map(|key| key.trim().to_owned());
@@ -394,6 +433,7 @@ impl Engine {
                     .filter(|market| market.takes_key() && market.key_id == key_id)
                 {
                     market.has_key = has_key;
+                    market.show_failure();
                     if market
                         .failure
                         .as_ref()
@@ -428,8 +468,7 @@ impl Engine {
         id: &str,
         fees: Option<FeeProfile>,
     ) -> Result<(), EngineError> {
-        let index = self.market(id)?;
-        let built_in = self.state().markets[index].built_in_fees.clone();
+        let built_in = self.market(id, |market| market.built_in_fees.clone())?;
         let fees = fees.map(|fees| valid_fees(fees, &built_in)).transpose()?;
         {
             let _write = self.write.lock().await;
@@ -490,6 +529,6 @@ impl Engine {
     }
 
     pub fn check_url(&self, url: &str) -> Result<Url, EngineError> {
-        urls::check(&self.hosts, url)
+        urls::check(&self.prices().hosts, url)
     }
 }

@@ -4,6 +4,7 @@ mod commands;
 mod contribute;
 mod depot;
 mod faults;
+mod guests;
 mod insight;
 mod loadouts;
 mod login;
@@ -215,6 +216,7 @@ fn config(dir: &Path, markets: &[&Arc<Fake>]) -> EngineConfig {
             .collect(),
         archive: None,
         accounts: None,
+        main: None,
     }
 }
 

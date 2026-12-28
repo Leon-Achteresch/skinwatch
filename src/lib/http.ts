@@ -28,8 +28,8 @@ async function request(path: string, body?: unknown): Promise<unknown> {
 
 const session = (mode: ConnectionStatus['mode']): ConnectionStatus => ({ device: 'browser', mode, online: true })
 
-async function logIn({ email, password, deviceName }: Login) {
-  await request('/api/login', { email, password, deviceName })
+async function enter(path: string, { email, password, deviceName }: Login) {
+  await request(path, { email, password, deviceName })
   return session('remote')
 }
 
@@ -101,7 +101,8 @@ export function createHttpBackend(): Backend {
         if (!steamId) throw { code: 'no_account', message: 'Verbinde zuerst dein Steam-Profil.' } satisfies AppError
         return openTab(`https://steamcommunity.com/inventory/${steamId}/730/2?l=english&count=2000`) as never
       }
-      if (name === 'connection_login') return logIn(args[0] as Login) as never
+      if (name === 'connection_login') return enter('/api/login', args[0] as Login) as never
+      if (name === 'connection_register') return enter('/api/register', args[0] as Login) as never
       if (name === 'connection_close') {
         await send('/api/logout', {})
         disconnect()

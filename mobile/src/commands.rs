@@ -44,14 +44,19 @@ pub async fn call(
             }
             Ok(shell.status())
         }
-        "connection_login" => {
-            let login = skinwatch_client::login(
-                arg(&args, "server")?,
-                arg(&args, "email")?,
-                arg(&args, "password")?,
-                arg(&args, "deviceName")?,
-            );
-            session::open(&app, login).await?;
+        "connection_login" | "connection_register" => {
+            let server = arg(&args, "server")?;
+            let email = arg(&args, "email")?;
+            let password = arg(&args, "password")?;
+            let device_name = arg(&args, "deviceName")?;
+            let entering = async {
+                if name == "connection_register" {
+                    skinwatch_client::register(server, email, password, device_name).await
+                } else {
+                    skinwatch_client::login(server, email, password, device_name).await
+                }
+            };
+            session::open(&app, entering).await?;
             Ok(shell.status())
         }
         "connection_close" => {

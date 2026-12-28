@@ -3,4 +3,4 @@ import type { MarketStatus } from "./MarketStatus";
 import type { Settings } from "./Settings";
 import type { SteamAccount } from "./SteamAccount";
 
-export type AppState = { account: SteamAccount | null, settings: Settings, markets: Array<MarketStatus>, refreshing: boolean, lastRefreshAt: number | null, unseenAlerts: number, };
+export type AppState = { isOwner: boolean, account: SteamAccount | null, settings: Settings, markets: Array<MarketStatus>, refreshing: boolean, lastRefreshAt: number | null, unseenAlerts: number, };

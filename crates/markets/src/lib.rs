@@ -238,7 +238,7 @@ fn best(left: Level, right: Level, better: fn(Cents, Cents) -> Cents) -> Level {
     }
 }
 
-fn concerns_one_item(error: &MarketError) -> bool {
+pub fn concerns_one_item(error: &MarketError) -> bool {
     matches!(
         error,
         MarketError::Http(HttpError::Status(_) | HttpError::Decode(_) | HttpError::TooLarge)

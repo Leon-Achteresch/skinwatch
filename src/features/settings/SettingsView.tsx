@@ -9,7 +9,7 @@ import { Rise } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
 import { usePlatform } from '@/lib/platform'
-import { useAppState, useCommand } from '@/lib/queries'
+import { belongsToOwner, useAppState, useCommand } from '@/lib/queries'
 import { version } from '../../../package.json'
 import { Account } from './Account'
 import { NotificationsRow } from './NotificationsRow'
@@ -21,6 +21,7 @@ import { SteamAccountRow, SteamConnect } from './SteamConnect'
 export function SettingsView() {
   const { desktop } = usePlatform()
   const state = useAppState()
+  const isOwner = belongsToOwner(state.data)
   return (
     <div className="mx-auto max-w-2xl space-y-7 px-5 py-7 max-md:px-4 max-md:py-5">
       {state.data ? (
@@ -42,22 +43,23 @@ export function SettingsView() {
       <Section title="Konto">
         <Account />
       </Section>
-      {desktop && (
+      {desktop && isOwner && (
         <Section title="Dienst">
           <Service />
         </Section>
       )}
-      <Privacy />
+      <Privacy isOwner={isOwner} />
       <p className="text-dim money text-center text-xs">Skinwatch {version}</p>
     </div>
   )
 }
 
 function EngineSettings({ state }: { state: AppState }) {
-  const { desktop } = usePlatform()
+  const { desktop, native } = usePlatform()
   const update = useCommand('update_settings')
   const toast = useToast()
   const { account } = state
+  const isOwner = belongsToOwner(state)
   const settings = update.isPending ? update.variables.settings : state.settings
   const save = (patch: Partial<Settings>) =>
     update.mutate(
@@ -75,46 +77,48 @@ function EngineSettings({ state }: { state: AppState }) {
           </div>
         )}
       </Section>
-      <Section title="Aktualisierung">
-        <Row icon={Timer} label="Preise laden" hint="Abstand in Minuten">
-          <RefreshInterval minutes={settings.refreshMinutes} onChange={(refreshMinutes) => save({ refreshMinutes })} />
-        </Row>
-        <NotificationsRow checked={settings.notifications} onChange={(notifications) => save({ notifications })} />
-        {desktop && (
-          <Row icon={Power} label="Beim Anmelden starten" hint="Läuft dann im Hintergrund mit">
-            <Toggle label="Beim Anmelden starten" checked={settings.autostart} onChange={(autostart) => save({ autostart })} />
-          </Row>
-        )}
-      </Section>
+      {(isOwner || native) && (
+        <Section title={isOwner ? 'Aktualisierung' : 'App'}>
+          {isOwner && (
+            <Row icon={Timer} label="Preise laden" hint="Abstand in Minuten">
+              <RefreshInterval minutes={settings.refreshMinutes} onChange={(refreshMinutes) => save({ refreshMinutes })} />
+            </Row>
+          )}
+          <NotificationsRow checked={settings.notifications} onChange={(notifications) => save({ notifications })} />
+          {desktop && (
+            <Row icon={Power} label="Beim Anmelden starten" hint="Läuft dann im Hintergrund mit">
+              <Toggle label="Beim Anmelden starten" checked={settings.autostart} onChange={(autostart) => save({ autostart })} />
+            </Row>
+          )}
+        </Section>
+      )}
     </>
   )
 }
 
-const FACTS: [LucideIcon, string, string][] = [
-  [Boxes, 'Inventar, Listen und Preise', 'Nur auf deinem Server und deinen Geräten'],
-  [KeyRound, 'API-Schlüssel', 'Nur auf deinem Server'],
-  [IdCard, 'Steam', 'Nur SteamID, Name und Bild'],
-  [ShieldCheck, 'Steam-Passwort', 'Sieht die App nie'],
-  [LockKeyhole, 'Dein Passwort für Skinwatch', 'Speichert die App nie'],
-]
-
-function Privacy() {
+function Privacy({ isOwner }: { isOwner: boolean }) {
   return (
     <Section title="Datenschutz">
       <dl className="divide-line divide-y">
-        {FACTS.map(([Icon, what, where]) => (
-          <div key={what} className="flex min-h-10 items-center justify-between gap-4 px-4 py-2">
-            <dt className="flex items-center gap-2.5">
-              <Icon className="text-dim size-4 shrink-0" aria-hidden />
-              {what}
-            </dt>
-            <dd className="text-soft text-right">{where}</dd>
-          </div>
-        ))}
+        <Fact icon={Boxes} what="Inventar, Listen und Preise" where={`Nur auf ${isOwner ? 'deinem Server' : 'dem Skinwatch-Server'} und deinen Geräten`} />
+        {isOwner && <Fact icon={KeyRound} what="API-Schlüssel" where="Nur auf deinem Server" />}
+        <Fact icon={IdCard} what="Steam" where="Nur SteamID, Name und Bild" />
+        <Fact icon={ShieldCheck} what="Steam-Passwort" where="Sieht die App nie" />
+        <Fact icon={LockKeyhole} what="Dein Passwort für Skinwatch" where="Speichert die App nie" />
       </dl>
     </Section>
   )
 }
+
+const Fact = ({ icon: Icon, what, where }: { icon: LucideIcon; what: string; where: string }) => (
+  <div className="flex min-h-10 items-center justify-between gap-4 px-4 py-2">
+    <dt className="flex items-center gap-2.5">
+      <Icon className="text-dim size-4 shrink-0" aria-hidden />
+      {what}
+    </dt>
+    <dd className="text-soft text-right">{where}</dd>
+  </div>
+)
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (

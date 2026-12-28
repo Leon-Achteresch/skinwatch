@@ -9,7 +9,7 @@ use skinwatch_planner::specimen::{Sale, float_factor, is_worth_more, sticker_sha
 
 use crate::schedule::DAY;
 use crate::state::{View, best_offer};
-use crate::{Engine, EngineError, blocking};
+use crate::{Engine, EngineError};
 
 pub const HISTORY_URL: &str = "https://csfloat.com/api/v1/history";
 const MOST_REMEMBERED: usize = 200;
@@ -47,9 +47,10 @@ struct Item {
 }
 
 impl SalesMemory {
-    fn get(&self, name: &str, now: UnixMs) -> Option<Vec<Sale>> {
+    fn get(&self, name: &str, since: UnixMs, now: UnixMs) -> Option<Vec<Sale>> {
         let (at, sales) = self.0.get(name)?;
-        (0..DAY).contains(&(now - at)).then(|| sales.clone())
+        let is_known = (0..DAY).contains(&(now - at)) && *at >= since;
+        is_known.then(|| sales.clone())
     }
 
     fn put(&mut self, name: String, sales: Vec<Sale>, now: UnixMs) {
@@ -146,9 +147,17 @@ impl Engine {
         if !is_known || query.stickers.len() > MOST_STICKERS {
             return Err(EngineError::invalid("Diesen Skin kennt Skinwatch nicht."));
         }
-        let mut memory = self.sold.lock().await;
-        let mut sales = memory.get(&query.name, now);
+        let since = if self.guest.is_none() || query.ask_sales {
+            0
+        } else {
+            let wished_at = self.state().wishes(now).remove(&query.name);
+            wished_at.unwrap_or(UnixMs::MAX)
+        };
+        let memory = self.prices().sold.lock().await;
+        let mut sales = memory.get(&query.name, since, now);
+        drop(memory);
         if sales.is_none() && query.ask_sales {
+            self.may_ask_outside()?;
             let loaded = load_sales(&self.http, &self.history_url, &query.name).await;
             let loaded = loaded.map_err(|_| {
                 EngineError::new(
@@ -156,11 +165,12 @@ impl Engine {
                     "CSFloat antwortet gerade nicht. Versuch es später noch einmal.",
                 )
             })?;
+            let mut memory = self.prices().sold.lock().await;
             memory.put(query.name.clone(), loaded.clone(), now);
             sales = Some(loaded);
         }
-        drop(memory);
         let view = self.state().view();
-        blocking(move || view.specimen(&query, sales.as_deref(), now)).await
+        self.compute(move || view.specimen(&query, sales.as_deref(), now))
+            .await
     }
 }

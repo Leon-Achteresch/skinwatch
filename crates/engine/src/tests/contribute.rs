@@ -8,10 +8,10 @@ use skinwatch_core::types::PricePoint;
 use super::*;
 use crate::{ArchivedPrices, Contribution, Price, PriceArchive};
 
-const MAC: &str = "mac-1";
+pub const MAC: &str = "mac-1";
 const MINUTE: i64 = 60_000;
 
-fn state_of(market: &str, at: UnixMs, prices: &[(&str, i64)]) -> ArchivedPrices {
+pub fn state_of(market: &str, at: UnixMs, prices: &[(&str, i64)]) -> ArchivedPrices {
     let prices = prices.iter().map(|(name, cents)| {
         let price = Price {
             ask_cents: Some(*cents),

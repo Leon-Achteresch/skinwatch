@@ -155,7 +155,10 @@ export function createMockBackend(): Backend {
     for (const handler of handlers.get(name) ?? []) handler(inServerKeyOrder(payload) as never)
   }
 
+  const isOwner = !location.search.includes('gast')
+  const empty = location.search.includes('empty')
   const state: AppState = {
+    isOwner,
     account: { steamId: '76561190000000000', name: 'Beispielspieler', avatarUrl: null, verified: true },
     settings: {
       refreshMinutes: 10,
@@ -164,7 +167,7 @@ export function createMockBackend(): Backend {
       planOptions: { maxMarkets: 3, instantOnly: false, confirmedFeesOnly: false },
       onboardingDone: !location.search.includes('onboarding'),
     },
-    markets: MARKET_SEEDS.map(([id, name, fees, status]) => ({
+    markets: MARKET_SEEDS.filter(([, , , { health }]) => isOwner || health !== 'missingKey').map(([id, name, fees, status]) => ({
       info: {
         id,
         name,
@@ -190,7 +193,7 @@ export function createMockBackend(): Backend {
     })),
     refreshing: false,
     lastRefreshAt: NOW - 3 * MINUTE,
-    unseenAlerts: 1,
+    unseenAlerts: empty ? 0 : 1,
   }
   if (location.search.includes('onboarding')) state.account = null
 
@@ -205,7 +208,7 @@ export function createMockBackend(): Backend {
     inPlan: true,
     createdAt: NOW - id * 3_600_000,
   })
-  let entries: WatchEntry[] = location.search.includes('empty')
+  let entries: WatchEntry[] = empty
     ? []
     : [
         entry(1, 'sell', 'Desert Eagle | Blaze (Factory New)', 58_000),
@@ -425,7 +428,7 @@ export function createMockBackend(): Backend {
       items.reduce((total, owned) => total + (cents(owned) ?? 0) * owned.quantity, 0)
     return { waitCents: sum((owned) => owned.bestSellCents), instantCents: sum((owned) => owned.instantSellCents), pieces: sum(() => 1) }
   }
-  const depot = mockDepot({ now: NOW, inventory, byName, totals, changed: () => emit('inventory-updated', null) })
+  const depot = mockDepot({ now: NOW, inventory, byName, totals, changed: () => emit('inventory-updated', null), empty })
 
   const implementation: { [K in keyof Commands]: (args: Commands[K]['args']) => Commands[K]['result'] } = {
     get_state: () => structuredClone(state),
@@ -524,15 +527,10 @@ export function createMockBackend(): Backend {
     compute_plan: plan,
     ...mockInsights({ compare, variantsOf, byName, entries: () => entries }),
     ...depot.commands,
-    ...mockLoadouts(known, variantsOf, () => emit('loadouts-updated', null), location.search.includes('empty')),
+    ...mockLoadouts(known, variantsOf, () => emit('loadouts-updated', null), empty),
     get_inventory: () => {
-      if (limited) return { items: [], totalBestCents: 0, hiddenCount: 0, fetchedAt: null }
-      return {
-        items: state.account ? valued() : [],
-        totalBestCents: totals().waitCents,
-        hiddenCount: state.account ? 2 : 0,
-        fetchedAt: NOW - 20 * MINUTE,
-      }
+      if (limited || !state.account) return { items: [], totalBestCents: 0, hiddenCount: 0, fetchedAt: null }
+      return { items: valued(), totalBestCents: totals().waitCents, hiddenCount: 2, fetchedAt: NOW - 20 * MINUTE }
     },
     refresh_inventory: () => {
       if (limited) throw { code: 'rate_limited', message: 'Steam nimmt gerade keine Anfragen an.' }
@@ -586,7 +584,7 @@ export function createMockBackend(): Backend {
       emit('state-changed', structuredClone(state))
       return settings
     },
-    list_alerts: () => structuredClone(alerts),
+    list_alerts: () => (empty ? [] : structuredClone(alerts)),
     mark_alerts_seen: () => {
       alerts = alerts.map((alert) => ({ ...alert, seen: true }))
       depot.markSeen()
@@ -610,6 +608,10 @@ export function createMockBackend(): Backend {
     connection_status: () => connection,
     connection_login: ({ password }) => {
       if (password === 'falsch') throw { code: 'invalid_login', message: 'E-Mail oder Passwort stimmt nicht.' }
+      return (connection = { ...connection, mode: 'remote', online: true })
+    },
+    connection_register: ({ email }) => {
+      if (email === 'vergeben@example.org') throw { code: 'account_exists', message: 'Diese E-Mail hat schon ein Konto.' }
       return (connection = { ...connection, mode: 'remote', online: true })
     },
     connection_copied: () => {

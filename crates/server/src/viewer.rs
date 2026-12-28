@@ -17,7 +17,7 @@ use subtle::ConstantTimeEq;
 use tokio::fs::File;
 use tokio::io::AsyncReadExt;
 
-use crate::devices::Devices;
+use crate::devices::{Device, Devices};
 use crate::routes::Failure;
 use crate::{Peer, Shared};
 
@@ -42,15 +42,15 @@ fn sign(devices: &Devices, device: &str, now: UnixMs) -> Option<String> {
     Some(format!("{device}.{until}.{proof}"))
 }
 
-fn is_valid(devices: &Devices, token: &str, now: UnixMs) -> bool {
+fn visitor<'a>(devices: &'a Devices, token: &str, now: UnixMs) -> Option<&'a Device> {
     let parts: Vec<&str> = token.split('.').collect();
     let [device, until, proof] = parts[..] else {
-        return false;
+        return None;
     };
-    until.parse().is_ok_and(|end: UnixMs| now < end)
-        && devices
-            .sign(device, &format!("3d.{until}"))
-            .is_some_and(|expected| expected.as_bytes().ct_eq(proof.as_bytes()).into())
+    let end: UnixMs = until.parse().ok()?;
+    let expected = devices.sign(device, &format!("3d.{until}"))?;
+    let is_valid = now < end && bool::from(expected.as_bytes().ct_eq(proof.as_bytes()));
+    devices.get(device).filter(|_| is_valid)
 }
 
 fn mime(path: &str) -> &'static str {
@@ -94,9 +94,12 @@ pub async fn file(
     let root = shared
         .viewer_dir
         .clone()
-        .filter(|_| is_plain(&path) && is_valid(&shared.devices(), &token, now_ms()))
+        .filter(|_| {
+            let devices = shared.devices();
+            let visitor = visitor(&devices, &token, now_ms()).filter(|_| is_plain(&path));
+            visitor.inspect(|device| peer.welcome(device)).is_some()
+        })
         .ok_or_else(Failure::not_found)?;
-    peer.set_signed_in(true);
     let packed = headers
         .get_all(ACCEPT_ENCODING)
         .iter()
@@ -149,13 +152,14 @@ mod tests {
     fn a_link_is_bound_to_its_device_and_stays_the_same_for_a_whole_block() {
         let dir = tempfile::tempdir().unwrap();
         let mut devices = Devices::open(dir.path(), 0).unwrap();
-        let (_, mac) = devices.add("Mac", 0).unwrap();
-        let (_, phone) = devices.add("Handy", 0).unwrap();
+        let (_, mac) = devices.add("Mac", None, 0).unwrap();
+        let (_, phone) = devices.add("Handy", None, 0).unwrap();
         let token = sign(&devices, &mac.id, BLOCK_MS / 2).unwrap();
         assert_eq!(sign(&devices, &mac.id, BLOCK_MS - 1), Some(token.clone()));
         assert_ne!(sign(&devices, &mac.id, BLOCK_MS), Some(token.clone()));
-        assert!(is_valid(&devices, &token, 2 * BLOCK_MS - 1));
-        assert!(!is_valid(&devices, &token, 2 * BLOCK_MS));
+        let known = visitor(&devices, &token, 2 * BLOCK_MS - 1);
+        assert_eq!(known, Some(&mac));
+        assert_eq!(visitor(&devices, &token, 2 * BLOCK_MS), None);
         let forged = [
             token.replace(&mac.id, &phone.id),
             token.replace(&(2 * BLOCK_MS).to_string(), &(9 * BLOCK_MS).to_string()),
@@ -165,10 +169,10 @@ mod tests {
             String::new(),
         ];
         for token in forged {
-            assert!(!is_valid(&devices, &token, BLOCK_MS), "{token}");
+            assert_eq!(visitor(&devices, &token, BLOCK_MS), None, "{token}");
         }
         devices.remove(&mac.id).unwrap();
-        assert!(!is_valid(&devices, &token, BLOCK_MS));
+        assert_eq!(visitor(&devices, &token, BLOCK_MS), None);
         assert_eq!(sign(&devices, &mac.id, BLOCK_MS), None);
     }
 
