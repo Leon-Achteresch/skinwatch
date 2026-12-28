@@ -86,11 +86,7 @@ impl Recovery {
     }
 
     pub fn remove(&mut self, id: &str) -> io::Result<()> {
-        let known = self.entries.len();
         self.entries.retain(|entry| entry.account.id != id);
-        if self.entries.len() == known {
-            return Ok(());
-        }
         self.save(&self.entries)
     }
 
@@ -191,5 +187,20 @@ mod tests {
         fs::remove_dir_all(&folder).unwrap();
         assert!(recovery.create(account("anna"), 2).is_err());
         assert!(recovery.find("anna@example.org", &code).is_some());
+    }
+
+    #[test]
+    fn a_removal_that_failed_is_complete_after_the_next_try() {
+        let dir = tempfile::tempdir().unwrap();
+        let [folder, away] = ["daten", "weg"].map(|name| dir.path().join(name));
+        fs::create_dir(&folder).unwrap();
+        let mut recovery = Recovery::open(&folder).unwrap();
+        let code = recovery.create(account("anna"), 1).unwrap();
+        fs::rename(&folder, &away).unwrap();
+        assert!(recovery.remove("id-anna").is_err());
+        fs::rename(&away, &folder).unwrap();
+        recovery.remove("id-anna").unwrap();
+        let recovery = Recovery::open(&folder).unwrap();
+        assert_eq!(recovery.find("anna@example.org", &code), None);
     }
 }

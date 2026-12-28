@@ -116,7 +116,7 @@ impl<T: PartialEq> Limit<T> {
 
     pub fn take(&self, from: T, now: UnixMs) -> bool {
         let mut used = self.used();
-        used.retain(|(at, _)| (0..self.window).contains(&(now - at)));
+        used.retain(|(at, _)| (1 - self.window..self.window).contains(&(now - at)));
         let own = used.iter().filter(|(_, known)| *known == from).count();
         let allowed = own < self.for_each && used.len() < self.for_all;
         if allowed {
@@ -341,15 +341,21 @@ impl Login {
         if !is_email(&next) {
             return Err(Refusal::InvalidEmail);
         }
+        if !self.proofs.take(Some(id.into()), now) {
+            return Err(Refusal::TooMany);
+        }
         let refused_at = Instant::now() + REFUSAL_TAKES;
         let result = if self.is_owner(&next) {
             Err(Refusal::Taken)
         } else {
             self.store_email(id, &next).await
         };
-        if result == Err(Refusal::Taken) {
-            self.proofs.take(Some(id.into()), now);
-            sleep_until(refused_at).await;
+        match &result {
+            Err(Refusal::Taken) => sleep_until(refused_at).await,
+            Err(Refusal::Offline | Refusal::Unavailable) => {
+                self.proofs.give_back(Some(id.into()), now);
+            }
+            _ => {}
         }
         result.map(|()| next)
     }
@@ -551,6 +557,14 @@ mod tests {
         }
         assert!(!tries.take(address(99), TRY_WINDOW));
         assert!(tries.take(address(99), 2 * TRY_WINDOW));
+    }
+
+    #[test]
+    fn a_try_that_comes_in_late_does_not_erase_a_newer_one() {
+        let tries = Limit::new(TRY_WINDOW, 1, 2);
+        assert!(tries.take(address(1), 5));
+        assert!(tries.take(address(2), 4));
+        assert!(!tries.take(address(1), 5));
     }
 
     #[test]

@@ -531,7 +531,7 @@ async fn a_taken_or_odd_address_changes_nothing() {
 }
 
 #[tokio::test]
-async fn asking_for_taken_addresses_ends_after_the_same_tries() {
+async fn asking_for_addresses_ends_after_the_same_tries() {
     let world = World::new(None).await;
     let setup = &world.setup;
     let guest = setup.enter(GUEST).await;
@@ -539,11 +539,17 @@ async fn asking_for_taken_addresses_ends_after_the_same_tries() {
         let args = json!({ "password": PASSWORD, "email": email });
         setup.call(&guest, "change_email", args)
     };
-    let taken = [OTHER, "ich@example.org"].into_iter().cycle();
-    for email in taken.take(TRIES_PER_ACCOUNT) {
-        expect_error(change(email).await, StatusCode::CONFLICT, "account_exists").await;
+    for number in 0..TRIES_PER_ACCOUNT {
+        let started = Instant::now();
+        let (email, status) = match number % 3 {
+            0 => (OTHER, StatusCode::CONFLICT),
+            1 => ("ich@example.org", StatusCode::CONFLICT),
+            _ => (NEW, StatusCode::OK),
+        };
+        assert_eq!(change(email).await.status(), status, "{email}");
+        assert!(status == StatusCode::OK || started.elapsed() >= Duration::from_millis(20));
     }
-    for email in [OTHER, NEW] {
+    for email in [OTHER, "frei@example.org"] {
         let answer = change(email).await;
         expect_error(answer, StatusCode::TOO_MANY_REQUESTS, "too_many_tries").await;
     }
