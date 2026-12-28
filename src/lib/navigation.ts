@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import { flushSync } from 'react-dom'
 import { host } from './platform'
 
 const inBrowser = host !== 'tauri'
@@ -9,7 +8,7 @@ let correcting = false
 const depth = (): number => history.state?.depth ?? 0
 
 function align() {
-  if (correcting || !inBrowser) return
+  if (correcting) return
   const missing = layers.length - depth()
   if (missing < 0) {
     correcting = true
@@ -18,14 +17,8 @@ function align() {
   for (let count = 0; count < missing; count++) history.pushState({ depth: depth() + 1 }, '')
 }
 
-export function closeLayers() {
-  if (!layers.length) return
-  flushSync(() => {
-    while (layers.length) layers.pop()!()
-  })
-}
-
 export function openLayer(close: () => void): () => void {
+  if (!inBrowser) return () => undefined
   const layer = () => close()
   layers.push(layer)
   setTimeout(align)

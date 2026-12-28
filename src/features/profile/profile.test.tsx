@@ -92,13 +92,13 @@ test('asks once for all new badges together and says so', async () => {
   expect(asked).toEqual([['earn_badges', { ids: expect.arrayContaining(['steam', 'goal', 'hit']) }]])
 })
 
-test('does not claim an empty inventory while it is unknown, and hides how much is missing for a badge', async () => {
+test('claims neither an empty inventory nor zero goals while both are unknown, and hides how much is missing for a badge', async () => {
   const mock = createMockBackend()
   const inventory = await mock.call('get_inventory')
   const view = <ProfileView openItem={vi.fn()} openSearch={vi.fn()} goTo={vi.fn()} />
-  renderWithBackend(view, { get_inventory: () => Promise.reject({ code: 'steam_busy', message: 'Steam antwortet nicht.' }) })
-  const skins = await screen.findByText('Skins')
-  expect(skins.nextSibling).toHaveTextContent('offen')
+  const missing = () => Promise.reject({ code: 'offline', message: 'Gerade nicht.' })
+  renderWithBackend(view, { get_inventory: missing, list_entries: missing })
+  for (const label of ['Skins', 'Ziele gesetzt']) expect((await screen.findByText(label)).nextSibling).toHaveTextContent('offen')
   cleanup()
   renderWithBackend(view, { get_inventory: async () => ({ ...inventory, items: inventory.items.slice(0, 1) }) })
   expect((await screen.findByText(/ von 1\.000 €$/)).closest('.own-money')).toBeInTheDocument()

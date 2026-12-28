@@ -15,7 +15,7 @@ import { NewsDialog, useNews } from '@/features/news/News'
 import { SignOutDialog } from '@/features/settings/SignOutDialog'
 import { cx } from '@/lib/cx'
 import { formatCount, formatMoney, formatRoundMoney, formatSignedMoney, splitName } from '@/lib/format'
-import { useAppState, useInventory } from '@/lib/queries'
+import { useAppState, useEntries, useInventory } from '@/lib/queries'
 import { Avatar } from './Avatar'
 import { BadgeGem } from './BadgeGem'
 import { BADGES } from './badges'
@@ -121,7 +121,7 @@ function Person({ me, onEdit }: { me: Me; onEdit: () => void }) {
 }
 
 function Numbers({ items }: { items: InventoryItem[] | undefined }) {
-  const goals = useKnown().entries.filter(({ targetCents }) => targetCents !== null).length
+  const goals = useEntries().data?.filter(({ targetCents }) => targetCents !== null).length
   const { gainCents } = useMemo(() => balanceOf(items ?? []), [items])
   const totalCents = (items ?? []).reduce((sum, owned) => sum + (stackValue(owned) ?? 0), 0)
   const pieces = items && countPieces(items)
@@ -132,7 +132,7 @@ function Numbers({ items }: { items: InventoryItem[] | undefined }) {
       <Figure label="Gewinn" tone={gainCents === null ? undefined : cx('own-money', gainCents < 0 ? 'text-warn' : 'text-accent')}>
         {gainCents === null ? 'offen' : formatSignedMoney(gainCents)}
       </Figure>
-      <Figure label={goals === 1 ? 'Ziel gesetzt' : 'Ziele gesetzt'}>{formatCount(goals)}</Figure>
+      <Figure label={goals === 1 ? 'Ziel gesetzt' : 'Ziele gesetzt'}>{goals === undefined ? 'offen' : formatCount(goals)}</Figure>
     </dl>
   )
 }

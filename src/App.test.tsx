@@ -242,7 +242,7 @@ test('shows what happened behind the bell and jumps on from there', async () => 
   expect(await screen.findByRole('radio', { name: /^Schnäppchen/ })).toBeChecked()
 })
 
-test('a tapped message comes to the front of everything that is open', async () => {
+test('a tapped message closes the bell and the search', async () => {
   const { emit } = renderWithBackend(<App />)
   await userEvent.click(await screen.findByRole('button', { name: /^Mitteilungen/ }))
   await userEvent.keyboard('{Meta>}k{/Meta}')
@@ -283,4 +283,18 @@ test('leaves neither a number nor a view in the title after signing out', async 
   expect(document.title).not.toMatch(/Start|\d/)
   expect(clearAppBadge).toHaveBeenCalled()
   Object.assign(navigator, { setAppBadge: undefined, clearAppBadge: undefined })
+})
+
+test('a tapped message does not take away a code that is shown only once', async () => {
+  startAt('/#settings')
+  const { emit } = renderWithBackend(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: /^Sicherheit/ }))
+  await userEvent.click(await screen.findByRole('button', { name: /^(Erstellen|Erneuern)$/ }))
+  await userEvent.type(screen.getByLabelText('Dein Passwort'), 'ein-passwort')
+  await userEvent.click(screen.getByRole('button', { name: 'Code erstellen' }))
+  await screen.findByText(/^Wir zeigen ihn nur einmal/)
+  emit('open-item', 'AWP | Asiimov (Field-Tested)')
+  expect(await screen.findByRole('region', { name: /^Skin AWP/ })).toBeInTheDocument()
+  await settled()
+  expect(screen.getByText(/^Wir zeigen ihn nur einmal/)).toBeInTheDocument()
 })

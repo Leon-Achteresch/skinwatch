@@ -1,7 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect } from 'react'
 import { on } from '@/lib/api'
-import { workOffline } from '@/lib/install'
 import { setConnection, usePlatform } from '@/lib/platform'
 import { setPrivate } from '@/lib/privacy'
 
@@ -16,7 +15,7 @@ export function LoginGate({ login, children }: { login: ReactNode; children: Rea
     return () => void subscription.then((stop) => stop())
   }, [])
   useEffect(() => {
-    if (!signedOut) return void workOffline().catch(() => undefined)
+    if (!signedOut) return
     client.clear()
     for (const key of Object.keys(localStorage)) if (!STAYS.includes(key)) localStorage.removeItem(key)
     setPrivate(false)

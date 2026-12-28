@@ -28,7 +28,8 @@ import { TryOnView } from './features/tryon/TryOnView'
 import { errorCode, on } from './lib/api'
 import { cx } from './lib/cx'
 import { formatAgo, splitName } from './lib/format'
-import { closeLayers, useViewInHistory } from './lib/navigation'
+import { workOffline } from './lib/install'
+import { useViewInHistory } from './lib/navigation'
 import { shortcut, usePlatform } from './lib/platform'
 import { setPrivate, usePrivate } from './lib/privacy'
 import { PULL_DISTANCE, usePull } from './lib/pull'
@@ -92,42 +93,42 @@ export function App() {
   useFreshInventory(online && !!state.data?.account)
 
   const spot = place.view === viewId ? place.name : undefined
-  const opened = useRef(0)
-  const openItem = useCallback((name: string) => {
-    closeLayers()
-    setSkin({ name, id: ++opened.current })
+  const closeOverlays = useCallback(() => {
+    setNotified(false)
+    setSearching(false)
   }, [])
+  const openItem = useCallback(
+    (name: string) => {
+      closeOverlays()
+      setSkin((current) => ({ name, id: (current?.id ?? 0) + 1 }))
+    },
+    [closeOverlays],
+  )
   const closeItem = () => setSkin(null)
   const goTo = useCallback<ViewProps['goTo']>(
     (id, name) => {
+      closeOverlays()
       setSkin(null)
       setPlace(({ visit }) => ({ view: id, name, visit: visit + 1 }))
       setViewInHistory(id)
     },
-    [setViewInHistory],
+    [closeOverlays, setViewInHistory],
   )
-  const jumpTo = useCallback<ViewProps['goTo']>(
-    (...target) => {
-      closeLayers()
-      goTo(...target)
-    },
-    [goTo],
-  )
-  useEarnBadges(jumpTo, !!state.data?.settings.onboardingDone)
+  useEarnBadges(goTo, !!state.data?.settings.onboardingDone)
   const theme = useTheme()
   const hides = usePrivate()
   const actions = useMemo<Action[]>(
     () => [
-      ...VIEWS.map(({ id, label, words, icon }, index) => ({ label, words, icon, hint: <Kbd>{shortcut(id === 'settings' ? ',' : String(index + 1))}</Kbd>, run: () => jumpTo(id) })),
+      ...VIEWS.map(({ id, label, words, icon }, index) => ({ label, words, icon, hint: <Kbd>{shortcut(id === 'settings' ? ',' : String(index + 1))}</Kbd>, run: () => goTo(id) })),
       { label: 'Preise aktualisieren', words: 'neu laden', icon: RefreshCw, hint: <Kbd>{shortcut('R')}</Kbd>, run: refreshPrices },
       { label: theme === 'light' ? 'Dunkel anzeigen' : 'Hell anzeigen', words: 'Aussehen Theme Modus hell dunkel', icon: Contrast, run: () => setTheme(theme === 'light' ? 'dark' : 'light') },
       { label: hides ? 'Depotwert anzeigen' : 'Depotwert verbergen', words: 'Beträge Geld ausblenden privat', icon: hides ? Eye : EyeOff, run: () => setPrivate(!hides) },
-      { label: 'Passwort und Sicherheit', words: 'Geräte Code Konto', icon: KeyRound, run: () => jumpTo('settings', 'security') },
-      { label: 'Mitteilungen einstellen', words: 'Benachrichtigungen Push', icon: BellRing, run: () => jumpTo('settings', 'notifications') },
-      { label: 'Daten exportieren', words: 'Konto löschen Datenschutz Export', icon: Download, run: () => jumpTo('settings', 'data') },
-      { label: 'Hilfe', words: 'Fragen Tastenkürzel Fehler melden', icon: LifeBuoy, run: () => jumpTo('settings', 'help') },
+      { label: 'Passwort und Sicherheit', words: 'Geräte Code Konto', icon: KeyRound, run: () => goTo('settings', 'security') },
+      { label: 'Mitteilungen einstellen', words: 'Benachrichtigungen Push', icon: BellRing, run: () => goTo('settings', 'notifications') },
+      { label: 'Daten exportieren', words: 'Konto löschen Datenschutz Export', icon: Download, run: () => goTo('settings', 'data') },
+      { label: 'Hilfe', words: 'Fragen Tastenkürzel Fehler melden', icon: LifeBuoy, run: () => goTo('settings', 'help') },
     ],
-    [jumpTo, refreshPrices, theme, hides],
+    [goTo, refreshPrices, theme, hides],
   )
 
   useEffect(() => {
@@ -140,14 +141,14 @@ export function App() {
       }),
       on('open-view', (path) => {
         const [id, name] = path.split('/') as [View, SettingsSection | AlertTab | undefined]
-        if (VIEW_IDS.includes(id)) jumpTo(id, name)
+        if (VIEW_IDS.includes(id)) goTo(id, name)
       }),
     ]
     return () => {
       window.removeEventListener('popstate', takeLinkedItem)
       for (const subscription of subscriptions) void subscription.then((stop) => stop())
     }
-  }, [openItem, jumpTo])
+  }, [openItem, goTo])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -155,16 +156,20 @@ export function App() {
       const view = VIEWS[Number(event.key) - 1]
       if (event.key === 'k') setSearching(true)
       else if (event.key === 'r') refreshPrices()
-      else if (event.key === ',') jumpTo('settings')
-      else if (view) jumpTo(view.id)
+      else if (event.key === ',') goTo('settings')
+      else if (view) goTo(view.id)
       else return
       event.preventDefault()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [refreshPrices, jumpTo])
+  }, [refreshPrices, goTo])
 
   const data = state.data
+  const isKnown = !!data
+  useEffect(() => {
+    if (isKnown) void workOffline().catch(() => undefined)
+  }, [isKnown])
   const unseen = data?.unseenAlerts ?? 0
   const { component: Current, label } = VIEWS.find((view) => view.id === viewId)!
   useEffect(() => {
