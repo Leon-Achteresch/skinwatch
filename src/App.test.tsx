@@ -17,8 +17,10 @@ beforeEach(() => {
     this.open = true
   }
 })
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers()
+  cleanup()
+  await settled()
   startAt('/')
 })
 
