@@ -8,7 +8,7 @@ import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import type { Plan } from '@/bindings/Plan'
 import type { SkinInsight } from '@/bindings/SkinInsight'
-import { ItemImage } from '@/components/ui/Display'
+import { ItemImage, Skeleton } from '@/components/ui/Display'
 import { Rise } from '@/components/ui/Motion'
 import { savedPercent, splitBargains } from '@/features/alerts/bargains'
 import { lockDays, openingText } from '@/features/alerts/locks'
@@ -124,17 +124,19 @@ export function ForYou({ openItem, goTo }: Pick<ViewProps, 'openItem' | 'goTo'>)
 
 function Tips({ options, openItem, goTo }: Pick<ViewProps, 'openItem' | 'goTo'> & { options: Parameters<typeof usePlan>[0] }) {
   const entries = useEntries().data
-  const plan = usePlan(options, !!entries?.length).data
-  const alerts = useAlerts().data
-  const bargains = useBargains().data
-  const items = useStoredInventory().data?.items
+  const { data: plan, isLoading: planLoads } = usePlan(options, !!entries?.length)
+  const { data: alerts, isLoading: alertsLoad } = useAlerts()
+  const { data: bargains, isLoading: bargainsLoad } = useBargains()
+  const { data: inventory, isLoading: inventoryLoads } = useStoredInventory()
+  const items = inventory?.items
   const names = useMemo(() => (items ?? []).filter(({ marketable }) => marketable).map(({ item }) => item.name), [items])
-  const insights = useInsights(names).data
+  const { data: insights, isLoading: insightsLoad } = useInsights(names)
   const tips = useMemo(
     () => tipsOf({ alerts: alerts ?? [], bargains: bargains ?? [], items: items ?? [], insights: insights ?? [], plan: entries?.length ? plan : undefined }),
     [alerts, bargains, items, insights, plan, entries],
   )
-  if (!tips.length) return null
+  const loading = planLoads || alertsLoad || bargainsLoad || inventoryLoads || insightsLoad
+  if (!loading && !tips.length) return null
   const open = ({ leadsTo, item }: Tip) => {
     if (leadsTo === 'item') openItem(item!.name)
     else if (leadsTo === 'plan') goTo('plan')
@@ -144,9 +146,13 @@ function Tips({ options, openItem, goTo }: Pick<ViewProps, 'openItem' | 'goTo'> 
     <section aria-labelledby="for-you-title" className="max-desk:order-2 min-w-0">
       <Heading id="for-you-title" title="Für dich" />
       <ul className="max-md:scroll-row grid gap-3 max-md:-mx-4 max-md:flex max-md:snap-x max-md:scroll-px-4 max-md:px-4 md:grid-cols-2">
-        {tips.map((tip, index) => (
-          <TipCard key={tip.key} tip={tip} index={index} onOpen={() => open(tip)} />
-        ))}
+        {loading
+          ? [1, 2].map((place) => (
+              <li key={place} className="max-md:w-[76%] max-md:shrink-0">
+                <Skeleton className="h-29 rounded-2xl!" />
+              </li>
+            ))
+          : tips.map((tip, index) => <TipCard key={tip.key} tip={tip} index={index} onOpen={() => open(tip)} />)}
       </ul>
     </section>
   )

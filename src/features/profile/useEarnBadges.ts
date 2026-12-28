@@ -4,6 +4,8 @@ import { useToast } from '@/components/ui/Overlay'
 import { useAlerts, useAppState, useCommand, useEntries, useLoadouts, useProfile, useStoredInventory } from '@/lib/queries'
 import { BADGES, earnedNow, type Known } from './badges'
 
+const SETTLE_MS = 1_500
+
 export function useKnown(): Known {
   const connected = !!useAppState().data?.account
   const entries = useEntries().data
@@ -26,17 +28,11 @@ export function useEarnBadges(goTo: ViewProps['goTo']) {
     if (!badges) return
     const ids = earnedNow(known).filter((id) => !(id in badges) && !asked.current.has(id))
     if (!ids.length) return
-    for (const id of ids) asked.current.add(id)
-    mutate(
-      { ids },
-      {
-        onSuccess: () =>
-          toast({
-            tone: 'info',
-            text: ids.length === 1 ? `Abzeichen verdient: ${BADGES.find(({ id }) => id === ids[0])!.name}` : `${ids.length} Abzeichen verdient`,
-            action: { label: 'Ansehen', run: () => goTo('profile') },
-          }),
-      },
-    )
+    const text = ids.length === 1 ? `Abzeichen verdient: ${BADGES.find(({ id }) => id === ids[0])!.name}` : `${ids.length} Abzeichen verdient`
+    const timer = setTimeout(() => {
+      for (const id of ids) asked.current.add(id)
+      mutate({ ids }, { onSuccess: () => toast({ tone: 'info', text, action: { label: 'Ansehen', run: () => goTo('profile') } }) })
+    }, SETTLE_MS)
+    return () => clearTimeout(timer)
   }, [badges, known, mutate, toast, goTo])
 }

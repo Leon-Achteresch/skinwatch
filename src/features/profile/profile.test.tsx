@@ -76,7 +76,7 @@ test('says what is wrong and keeps what was typed', async () => {
   expect(onClose).not.toHaveBeenCalled()
 })
 
-test('asks once for every new badge and says so', async () => {
+test('asks once for all new badges together and says so', async () => {
   const goTo = vi.fn()
   const mock = createMockBackend()
   const Earner = () => {
@@ -87,7 +87,6 @@ test('asks once for every new badge and says so', async () => {
   expect(await screen.findByText(/^\d+ Abzeichen verdient$/)).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Ansehen' }))
   expect(goTo).toHaveBeenCalledWith('profile')
-  const asked = call.mock.calls.filter(([name]) => name === 'earn_badges').flatMap(([, args]) => (args as { ids: string[] }).ids)
-  expect(new Set(asked).size).toBe(asked.length)
-  expect(asked).toEqual(expect.arrayContaining(['steam', 'goal']))
+  const asked = call.mock.calls.filter(([name]) => name === 'earn_badges')
+  expect(asked).toEqual([['earn_badges', { ids: expect.arrayContaining(['steam', 'goal', 'hit']) }]])
 })

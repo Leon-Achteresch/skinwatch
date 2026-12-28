@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { AlertEvent } from '@/bindings/AlertEvent'
@@ -89,6 +89,6 @@ test('leads a new account through the first steps instead of empty boxes', async
     get_profile: async () => ({ ...(await mock.call('get_profile')), badges: {} }),
   })
   expect(await screen.findByRole('heading', { name: 'Erste Schritte' })).toBeInTheDocument()
-  expect(screen.queryByRole('heading', { name: 'Für dich' })).not.toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('heading', { name: 'Für dich' })).not.toBeInTheDocument())
   expect(screen.queryByRole('heading', { name: 'Zuletzt passiert' })).not.toBeInTheDocument()
 })
