@@ -754,7 +754,14 @@ async fn dispatch_knows_every_command_of_the_interface() {
     );
 
     let interface = include_str!("../../../../src/lib/api.ts");
-    let answered_outside = ["get_account", "remove_device", "viewer_link"];
+    let answered_outside = [
+        "get_account",
+        "remove_device",
+        "viewer_link",
+        "update_status",
+        "update_check",
+        "update_restart",
+    ];
     let declared: BTreeSet<_> = interface
         .lines()
         .filter_map(|line| line.trim().split_once(": { args:").map(|(name, _)| name))
