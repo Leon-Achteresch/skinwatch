@@ -13,6 +13,7 @@ mod session;
 mod steam_window;
 mod text;
 mod tray;
+mod updates;
 mod widget;
 mod windows;
 
@@ -36,6 +37,7 @@ use popover::Popover;
 use secrets::Keychain;
 use session::Shell;
 use steam_window::SteamWindow;
+use updates::Updates;
 
 const STARTED_AT_LOGIN: &str = "--autostart";
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(8);
@@ -48,6 +50,7 @@ fn main() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_positioner::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -116,6 +119,7 @@ fn start(app: &mut App) -> Result<(), Box<dyn Error>> {
     app.manage(Links::default());
     app.manage(Popover::default());
     app.manage(SteamWindow::default());
+    app.manage(Updates::default());
     app.manage(Shell::new(data_dir, keychain, collector));
 
     #[cfg(target_os = "macos")]
@@ -124,8 +128,10 @@ fn start(app: &mut App) -> Result<(), Box<dyn Error>> {
     tray::create(app)?;
     events::open_items_from_notifications(&app_handle)?;
     session::restore(&app_handle)?;
+    updates::watch(&app_handle);
 
-    if !env::args().any(|arg| arg == STARTED_AT_LOGIN) {
+    let shows_again = updates::shows_again(&app.state::<Shell>().data_dir);
+    if shows_again || !env::args().any(|arg| arg == STARTED_AT_LOGIN) {
         windows::show_main(&app_handle);
     }
     for url in app.deep_link().get_current()?.unwrap_or_default() {

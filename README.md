@@ -25,6 +25,15 @@ Vergleicht CS2-Skin-Preise auf vielen Marktplätzen nach allen Gebühren und rec
 
 Getestet ist nur auf dem Mac, das iPhone im Simulator. Windows und Linux sind vorbereitet, aber ungeprüft.
 
+## Herunterladen
+
+Die fertige App für Macs mit Apple-Chip ab macOS 14 liegt unter [Releases](https://github.com/Leon-Achteresch/skinwatch/releases/latest).
+
+1. `.dmg` öffnen und Skinwatch in den Ordner „Programme“ ziehen.
+2. Beim ersten Start meldet macOS, dass es die App nicht prüfen konnte, denn sie ist nicht von Apple beglaubigt. Öffne sie dann unter Systemeinstellungen, Datenschutz & Sicherheit, „Dennoch öffnen“.
+
+Die App sucht beim Start und alle 6 Stunden bei GitHub nach einer neuen Version, lädt sie und prüft ihre Signatur. Danach zeigt sie „Neu starten“. Selbst gebaute Apps aktualisieren sich nicht. Die App aus den Releases meldet sich an `skinwatch.leon-achteresch.de` an. Für einen eigenen Server baust du sie selbst, siehe unten.
+
 ## Auf dem Mac starten
 
 Die App braucht einen Server. Setz seine Adresse vor jeden Baubefehl, sonst fragt die App beim Anmelden danach.
@@ -128,6 +137,15 @@ Die meisten Seiten brauchen keinen Schlüssel. Für echte Preise von CS.Money, B
 - Steam-Guthaben zählt nicht als Geld.
 - Gebühren ohne offizielle Quelle sind in der App markiert und lassen sich dort ändern.
 - Die Preisdaten mancher Seiten sind nur für private Nutzung gedacht. Vor einer Veröffentlichung der App die Nutzungsbedingungen klären.
+
+## Neue Version veröffentlichen
+
+1. Alles auf `main` committen. Hat sich der Server geändert, ihn zuerst aktualisieren.
+2. `./release.sh 0.2.0 "Was ist neu"`
+
+Das Skript setzt die Version, lässt alle Tests laufen, baut und signiert die App und legt den Release auf GitHub an. Es braucht `gh`, `gitleaks`, `cargo-nextest`, ein Zertifikat „Apple Development“ und den Update-Schlüssel `~/.tauri/skinwatch-updater.key` samt Passwort im Schlüsselbund (`skinwatch-updater`). Ohne diesen Schlüssel bekommt keine installierte App mehr ein Update, also gut sichern.
+
+Wer einen Fork veröffentlicht, trägt vorher in `src-tauri/tauri.conf.json` einen eigenen Schlüssel und eine eigene Adresse ein und in `release.sh` das eigene Repo und den eigenen Server.
 
 ## Tests
 

@@ -69,6 +69,12 @@ export interface ServiceStatus {
   markets: number
 }
 
+export interface UpdateStatus {
+  checking: boolean
+  failed: boolean
+  ready: string | null
+}
+
 export interface Commands {
   get_state: { args: undefined; result: AppState }
   refresh_prices: { args: undefined; result: null }
@@ -120,6 +126,9 @@ export interface Commands {
   remove_device: { args: { id: string }; result: Account }
   service_status: { args: undefined; result: ServiceStatus }
   service_set_active: { args: { active: boolean }; result: ServiceStatus }
+  update_status: { args: undefined; result: UpdateStatus | null }
+  update_check: { args: undefined; result: UpdateStatus | null }
+  update_restart: { args: undefined; result: null }
   connection_status: { args: undefined; result: ConnectionStatus }
   connection_login: { args: Login; result: ConnectionStatus }
   connection_register: { args: Login; result: ConnectionStatus }
@@ -138,6 +147,7 @@ export interface Events {
   'open-item': string
   'lists-copied': null
   'service-changed': null
+  'update-changed': null
   connection: boolean
   session: ConnectionStatus
 }

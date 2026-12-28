@@ -11,7 +11,7 @@ import type { Plan } from '@/bindings/Plan'
 import type { PlanStep } from '@/bindings/PlanStep'
 import type { SkinVariant } from '@/bindings/SkinVariant'
 import type { WatchEntry } from '@/bindings/WatchEntry'
-import type { Account, Backend, Commands, CopiedLists, Events, ServiceStatus } from './api'
+import type { Account, Backend, Commands, CopiedLists, Events, ServiceStatus, UpdateStatus } from './api'
 import { mockDepot } from './mockDepot'
 import { mockImage } from './mockImages'
 import { mockInsights } from './mockInsights'
@@ -270,6 +270,7 @@ export function createMockBackend(): Backend {
     : null
   const limited = location.search.includes('limited')
   let hidden = 2
+  let update: UpdateStatus = { checking: false, failed: false, ready: null }
   let service: ServiceStatus = { available: true, active: true, deliveredAt: NOW - 4 * MINUTE, markets: 38 }
   const signedIn = (id: string, name: string, minutesAgo: number, current: boolean) => ({
     id,
@@ -608,6 +609,9 @@ export function createMockBackend(): Backend {
       account.devices = account.devices.filter((known) => known.id !== id)
       return account
     },
+    update_status: () => update,
+    update_check: () => (update = { ...update, ready: '9.9.9' }),
+    update_restart: () => null,
     service_status: () => service,
     service_set_active: ({ active }) => (service = { ...service, active }),
     connection_status: () => connection,

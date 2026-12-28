@@ -5,7 +5,7 @@ import type { PlanOptions } from '@/bindings/PlanOptions'
 import type { SlotGroup } from '@/bindings/SlotGroup'
 import { call, type Commands, errorCode, on } from './api'
 import { acceptAnyPhase } from './labels'
-import { host, setOnline } from './platform'
+import { getPlatform, host, setOnline } from './platform'
 
 const ANY_ITEM = 'ak-47'
 const SEARCH_LIMIT = 30
@@ -104,6 +104,8 @@ export const useSkinSearch = (query: string) => useSearchWith('search_skins', qu
 export const useAccount = () => useQuery({ queryKey: ['account'], queryFn: () => call('get_account') })
 export const useService = () => useQuery({ queryKey: ['service'], queryFn: () => call('service_status') })
 
+export const useUpdate = () => useQuery({ queryKey: ['update'], queryFn: () => call('update_status'), enabled: getPlatform().desktop })
+
 const PRICED = ['depot', 'plan', 'comparison', 'skin', 'search', 'loadouts', 'loadout-options', 'insights', 'specimen', 'bargains', 'swaps', 'contract', 'build-plan', 'case-values']
 const LISTED = ['entries', 'plan', 'bargains', 'swaps']
 const OWNED = ['inventory', 'depot', 'insights', 'case-values']
@@ -129,6 +131,7 @@ const AFFECTED: Partial<Record<keyof Commands, string[]>> = {
   mark_alerts_seen: ['state', 'alerts', 'notices'],
   remove_device: ['account'],
   service_set_active: ['service'],
+  update_check: ['update'],
 }
 
 export function useCommand<K extends keyof Commands>(name: K) {
@@ -179,6 +182,7 @@ export function useLiveUpdates() {
       on('alert', () => invalidate('alerts', 'state')),
       on('notice', () => invalidate('notices', 'state')),
       on('service-changed', () => invalidate('service')),
+      on('update-changed', () => invalidate('update')),
     ]
     return () => {
       for (const subscription of subscriptions) void subscription.then((stop) => stop())

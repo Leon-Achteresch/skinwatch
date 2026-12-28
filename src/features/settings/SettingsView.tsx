@@ -17,6 +17,7 @@ import { RefreshInterval } from './RefreshInterval'
 import { Row } from './Row'
 import { Service } from './Service'
 import { SteamAccountRow, SteamConnect } from './SteamConnect'
+import { Updates } from './Updates'
 
 export function SettingsView() {
   const { desktop } = usePlatform()
@@ -90,6 +91,7 @@ function EngineSettings({ state }: { state: AppState }) {
               <Toggle label="Beim Anmelden starten" checked={settings.autostart} onChange={(autostart) => save({ autostart })} />
             </Row>
           )}
+          {desktop && <Updates />}
         </Section>
       )}
     </>

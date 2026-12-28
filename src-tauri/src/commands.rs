@@ -6,7 +6,7 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 use crate::session::{self, Shell};
-use crate::{autostart, links, popover, steam_window, windows};
+use crate::{autostart, links, popover, steam_window, updates, windows};
 
 const POPOVER_COMMANDS: [&str; 17] = [
     "get_state",
@@ -88,6 +88,9 @@ async fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, ClientEr
         "connection_copied" => Ok(json!(shell.take_copied().await?)),
         "connection_close" => session::close(app).await,
         "service_status" => Ok(shell.collector.status()),
+        "update_status" => Ok(app.state::<updates::Updates>().status()),
+        "update_check" => Ok(updates::check(app, true).await),
+        "update_restart" => updates::restart(app),
         "service_set_active" => shell.collector.set_active(arg(&args, "active")?),
         "get_state" => {
             let mut state = shell.call(name, args).await?;
@@ -192,6 +195,9 @@ mod tests {
             "remove_device",
             "service_status",
             "service_set_active",
+            "update_status",
+            "update_check",
+            "update_restart",
             "connection_login",
             "connection_register",
             "connection_copied",

@@ -14,6 +14,7 @@ import { Onboarding } from './features/onboarding/Onboarding'
 import { PlanView } from './features/plan/PlanView'
 import { SearchPalette } from './features/search/SearchPalette'
 import { SettingsView } from './features/settings/SettingsView'
+import { RestartButton } from './features/settings/Updates'
 import { SkinPage } from './features/skin/SkinPage'
 import { TryOnView } from './features/tryon/TryOnView'
 import { errorCode, on } from './lib/api'
@@ -137,6 +138,7 @@ export function App() {
           ))}
         </nav>
         <div className="shrink! grow" />
+        <RestartButton className="mb-2 w-full" />
         <button type="button" onClick={() => setViewId('markets')} className="hover:bg-surface rounded-lg px-2.5 py-2 text-left">
           <span className="flex items-center gap-2">
             <StatusDot tone={!online || unreachable ? 'bad' : refreshing ? 'busy' : working === active.length ? 'good' : 'warn'} />
