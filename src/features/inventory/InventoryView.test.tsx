@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { renderWithBackend } from '@/features/settings/testing'
 import { createMockBackend } from '@/lib/mock'
+import { setConnection } from '@/lib/platform'
 import { InventoryView } from './InventoryView'
 
 const props = { openItem: vi.fn(), openSearch: vi.fn(), goTo: vi.fn() }
@@ -181,6 +182,32 @@ test('imports from the dialog and clears the refresh problem', async () => {
   await userEvent.paste('{"assets":[]}')
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(screen.queryByText('Steam bremst gerade.')).not.toBeInTheDocument()
+})
+
+test('fetches locked skins through the Steam window', async () => {
+  const mock = createMockBackend()
+  const load = vi
+    .fn(() => mock.call('load_own_inventory'))
+    .mockRejectedValueOnce({ code: 'login_cancelled', message: 'Die Anmeldung wurde abgebrochen.' })
+    .mockRejectedValueOnce({ code: 'other_account', message: 'Das ist ein anderes Steam-Konto.' })
+  renderWithBackend(<InventoryView {...props} />, { get_inventory: () => mock.call('get_inventory'), load_own_inventory: load })
+  const button = await screen.findByRole('button', { name: 'Gesperrte Skins holen' })
+  await userEvent.click(button)
+  await waitFor(() => expect(button).toBeEnabled())
+  expect(screen.queryByText('Die Anmeldung wurde abgebrochen.')).not.toBeInTheDocument()
+  await userEvent.click(button)
+  expect(await screen.findByText('Das ist ein anderes Steam-Konto.')).toBeInTheDocument()
+  await userEvent.click(button)
+  expect(await screen.findByText('Gesperrte Skins sind jetzt dabei')).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByText(/blendet Steam aus/)).not.toBeInTheDocument())
+})
+
+test('a browser points to the Mac app for locked skins', async () => {
+  setConnection({ device: 'browser', mode: 'remote', online: true })
+  renderWithBackend(<InventoryView {...props} />)
+  expect(await screen.findByText(/Die Mac-App kann sie holen/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Gesperrte Skins holen' })).not.toBeInTheDocument()
+  act(() => setConnection({ device: 'mac', mode: 'remote', online: true }))
 })
 
 test('marks the total as incomplete when Steam hides items', async () => {

@@ -196,12 +196,19 @@ impl Engine {
         self.get_inventory().await
     }
 
-    pub async fn import_inventory(&self, json: &str) -> Result<Inventory, EngineError> {
+    pub async fn import_inventory(
+        &self,
+        json: &str,
+        complete: bool,
+    ) -> Result<Inventory, EngineError> {
         let (steam_id, catalog) = self.owner()?;
         let json = json.to_owned();
-        let owned = self
+        let mut owned = self
             .compute(move || inventory::parse_export(&json, &catalog))
             .await??;
+        if !complete {
+            self.keep_locked(&steam_id, &mut owned);
+        }
         self.store_inventory(steam_id, owned).await?;
         self.get_inventory().await
     }
@@ -251,7 +258,16 @@ impl Engine {
         self.db
             .call(move |connection| db::put(connection, "next:inventory", &stored))
             .await?;
-        self.store_inventory(steam_id, result?).await
+        let mut owned = result?;
+        self.keep_locked(&steam_id, &mut owned);
+        self.store_inventory(steam_id, owned).await
+    }
+
+    fn keep_locked(&self, steam_id: &str, owned: &mut OwnedItems) {
+        let known = self.state().inventory.clone();
+        if let Some(known) = known.filter(|known| known.steam_id == steam_id) {
+            owned.keep_locked(&known.owned, self.now());
+        }
     }
 
     pub(crate) async fn store_inventory(

@@ -269,6 +269,7 @@ export function createMockBackend(): Backend {
     ? { entries: 12, loadouts: 2, inventory: true, missed: 0 }
     : null
   const limited = location.search.includes('limited')
+  let hidden = 2
   let service: ServiceStatus = { available: true, active: true, deliveredAt: NOW - 4 * MINUTE, markets: 38 }
   const signedIn = (id: string, name: string, minutesAgo: number, current: boolean) => ({
     id,
@@ -530,7 +531,7 @@ export function createMockBackend(): Backend {
     ...mockLoadouts(known, variantsOf, () => emit('loadouts-updated', null), empty),
     get_inventory: () => {
       if (limited || !state.account) return { items: [], totalBestCents: 0, hiddenCount: 0, fetchedAt: null }
-      return { items: valued(), totalBestCents: totals().waitCents, hiddenCount: 2, fetchedAt: NOW - 20 * MINUTE }
+      return { items: valued(), totalBestCents: totals().waitCents, hiddenCount: hidden, fetchedAt: NOW - 20 * MINUTE }
     },
     refresh_inventory: () => {
       if (limited) throw { code: 'rate_limited', message: 'Steam nimmt gerade keine Anfragen an.' }
@@ -540,6 +541,10 @@ export function createMockBackend(): Backend {
       if (!json.trim().startsWith('{')) {
         throw { code: 'invalid_inventory', message: 'Das ist kein Steam-Inventar. Kopiere den ganzen Text der Seite.' }
       }
+      return implementation.get_inventory(undefined)
+    },
+    load_own_inventory: () => {
+      hidden = 0
       return implementation.get_inventory(undefined)
     },
     open_inventory_page: () => null,

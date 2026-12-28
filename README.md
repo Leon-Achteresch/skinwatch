@@ -124,6 +124,7 @@ Die meisten Seiten brauchen keinen Schlüssel. Für echte Preise von CS.Money, B
 
 - Preise beim Verkaufen sind Schätzungen: eigener Angebotspreis, gedeckelt durch echte Verkäufe oder das billigste Angebot.
 - Steam wird nur abgefragt, wenn du die App oder einen Skin öffnest oder selbst aktualisierst, dein Inventar beim Öffnen höchstens alle 6 Stunden. Automatische Abfragen verbieten die Steam-Regeln.
+- Skins mit Handelssperre zeigt Steam nur dem angemeldeten Besitzer, ein Profil-Link reicht dafür nicht. „Gesperrte Skins holen“ im Inventar öffnet dafür in der Mac-App die Anmeldeseite von Steam. Die Anmeldung bleibt auf diesem Mac und lädt nur das Inventar. „Trennen“ löscht sie. Handy und Webseite sehen die Skins danach auch.
 - Steam-Guthaben zählt nicht als Geld.
 - Gebühren ohne offizielle Quelle sind in der App markiert und lassen sich dort ändern.
 - Die Preisdaten mancher Seiten sind nur für private Nutzung gedacht. Vor einer Veröffentlichung der App die Nutzungsbedingungen klären.

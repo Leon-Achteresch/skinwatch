@@ -51,6 +51,41 @@ pub struct OwnedItems {
     pub hidden_count: u32,
 }
 
+impl OwnedItems {
+    pub fn keep_locked(&mut self, known: &OwnedItems, now: UnixMs) {
+        let places: HashMap<_, _> = self
+            .items
+            .iter()
+            .enumerate()
+            .map(|(place, item)| (item.asset_id.clone(), place))
+            .collect();
+        let stack = |item: &OwnedItem| {
+            let after = item.tradable_after.filter(|_| item.float_value.is_none())?;
+            Some((item.name.clone(), after))
+        };
+        let stacks: HashSet<_> = self.items.iter().filter_map(stack).collect();
+        let locked = known.items.iter();
+        for item in locked.filter(|item| item.tradable_after.is_some_and(|at| at > now)) {
+            if stack(item).is_some_and(|stack| stacks.contains(&stack)) {
+                continue;
+            }
+            match places.get(&item.asset_id) {
+                Some(place) => {
+                    let new = &mut self.items[*place];
+                    if !new.tradable && new.tradable_after.is_none() {
+                        *new = item.clone();
+                    }
+                }
+                None if self.items.len() < MAX_ITEMS => {
+                    self.hidden_count = self.hidden_count.saturating_sub(item.quantity);
+                    self.items.push(item.clone());
+                }
+                None => break,
+            }
+        }
+    }
+}
+
 pub fn browser_url(steam_id: &str) -> String {
     page_url(COMMUNITY_URL, steam_id)
 }
@@ -600,6 +635,65 @@ mod tests {
             Some(at("2026-10-27T16:00:00Z").timestamp_millis())
         );
         assert!(locked.marketable);
+    }
+
+    #[test]
+    fn locked_items_stay_until_steam_shows_them_to_everybody() {
+        let both = export(&format!("{CONTEXT_2}\n{CONTEXT_16}")).unwrap();
+        let ends = both.items[2].tradable_after.unwrap();
+        let mut public = export(CONTEXT_2).unwrap();
+        public.hidden_count = 3;
+
+        let mut kept = public.clone();
+        kept.keep_locked(&both, ends - 1);
+        assert_eq!((&kept.items, kept.hidden_count), (&both.items, 2));
+        kept.keep_locked(&both, ends - 1);
+        assert_eq!((kept.items.len(), kept.hidden_count), (3, 2));
+
+        let mut over = public.clone();
+        over.keep_locked(&both, ends);
+        assert_eq!(over, public);
+
+        let mut undated = both.clone();
+        undated.items[2].tradable_after = None;
+        undated.items[2].marketable = false;
+        undated.keep_locked(&both, ends - 1);
+        assert_eq!(undated, both);
+
+        let stack = |asset_id: &str, quantity| OwnedItem {
+            asset_id: asset_id.into(),
+            float_value: None,
+            quantity,
+            ..both.items[2].clone()
+        };
+        let known = OwnedItems {
+            items: vec![stack("7", 3)],
+            hidden_count: 0,
+        };
+        for first in ["7", "8"] {
+            let mut grown = OwnedItems {
+                items: vec![stack(first, 5)],
+                hidden_count: 0,
+            };
+            let expected = grown.clone();
+            grown.keep_locked(&known, ends - 1);
+            assert_eq!(grown, expected);
+        }
+
+        let twins = OwnedItems {
+            items: vec![stack("7", 1), stack("8", 1)],
+            hidden_count: 0,
+        };
+        let mut none = OwnedItems::default();
+        none.keep_locked(&twins, ends - 1);
+        assert_eq!(none, twins);
+
+        let mut free = both.clone();
+        free.items[2].tradable = true;
+        free.items[2].tradable_after = None;
+        let expected = free.clone();
+        free.keep_locked(&both, ends - 1);
+        assert_eq!(free, expected);
     }
 
     #[test]

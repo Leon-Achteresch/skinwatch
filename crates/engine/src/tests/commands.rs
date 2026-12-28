@@ -434,7 +434,10 @@ async fn the_inventory_belongs_to_the_account_and_counts_marketable_items() {
     app.stop().await;
     let app = open(dir.path(), &[&market]);
     assert_eq!(code(app.engine.refresh_inventory().await), "not_found");
-    assert_eq!(code(app.engine.import_inventory("{}").await), "not_found");
+    assert_eq!(
+        code(app.engine.import_inventory("{}", false).await),
+        "not_found"
+    );
     assert_eq!(code(app.engine.inventory_page_url()), "not_found");
 
     app.engine
@@ -479,9 +482,25 @@ async fn the_inventory_belongs_to_the_account_and_counts_marketable_items() {
     assert!(inventory.items[0].item.image_url.is_some());
     assert_eq!(app.engine.refresh_inventory().await.unwrap(), inventory);
     assert_eq!(
-        code(app.engine.import_inventory("<html>").await),
+        code(app.engine.import_inventory("<html>", false).await),
         "invalid_inventory"
     );
+    let mut with_lock = items.clone();
+    with_lock.items[1].tradable_after = Some(app.engine.now() + 60_000);
+    app.engine
+        .store_inventory("76561190000000001".into(), with_lock)
+        .await
+        .unwrap();
+    let empty = r#"{"success":1,"total_inventory_count":4}"#;
+    let kept = app.engine.import_inventory(empty, false).await.unwrap();
+    assert_eq!((kept.items.len(), kept.hidden_count), (1, 3));
+    assert_eq!(kept.items[0].asset_id, "2");
+    let whole = app.engine.import_inventory(empty, true).await.unwrap();
+    assert_eq!((whole.items.len(), whole.hidden_count), (0, 4));
+    app.engine
+        .store_inventory("76561190000000001".into(), items.clone())
+        .await
+        .unwrap();
     drop(app);
 
     let app = open(dir.path(), &[&market]);
@@ -709,6 +728,7 @@ async fn dispatch_knows_every_command_of_the_interface() {
         "steam_login",
         "open_url",
         "open_inventory_page",
+        "load_own_inventory",
         "show_main_window",
     ];
     for name in desktop.into_iter().chain(["quatsch"]) {

@@ -10,6 +10,7 @@ mod menu;
 mod popover;
 mod secrets;
 mod session;
+mod steam_window;
 mod text;
 mod tray;
 mod widget;
@@ -34,6 +35,7 @@ use links::Links;
 use popover::Popover;
 use secrets::Keychain;
 use session::Shell;
+use steam_window::SteamWindow;
 
 const STARTED_AT_LOGIN: &str = "--autostart";
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(8);
@@ -113,6 +115,7 @@ fn start(app: &mut App) -> Result<(), Box<dyn Error>> {
     )?;
     app.manage(Links::default());
     app.manage(Popover::default());
+    app.manage(SteamWindow::default());
     app.manage(Shell::new(data_dir, keychain, collector));
 
     #[cfg(target_os = "macos")]

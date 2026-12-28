@@ -6,7 +6,7 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 use crate::session::{self, Shell};
-use crate::{autostart, links, popover, windows};
+use crate::{autostart, links, popover, steam_window, windows};
 
 const POPOVER_COMMANDS: [&str; 17] = [
     "get_state",
@@ -92,6 +92,9 @@ async fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, ClientEr
         "get_state" => {
             let mut state = shell.call(name, args).await?;
             autostart::fill_in(app, state.get_mut("settings"));
+            if state["account"].is_null() {
+                steam_window::forget_soon(app);
+            }
             Ok(state)
         }
         "update_settings" => autostart::update_settings(app, &shell, args).await,
@@ -100,6 +103,26 @@ async fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, ClientEr
             let account = client.steam_login(|url| open_browser(app, url)).await?;
             windows::show_main(app);
             Ok(account)
+        }
+        "steam_logout" => {
+            let result = shell.call(name, args).await?;
+            if !steam_window::forget(app).await {
+                return Err(ClientError::new(
+                    "storage",
+                    "Die Steam-Anmeldung auf diesem Gerät ließ sich nicht löschen. Starte Skinwatch neu.",
+                ));
+            }
+            Ok(result)
+        }
+        "load_own_inventory" => steam_window::load(app, true).await,
+        "refresh_inventory" => {
+            if steam_window::knows_login(app) {
+                match steam_window::load(app, false).await {
+                    Ok(inventory) => return Ok(inventory),
+                    Err(error) => eprintln!("the public inventory has to do: {}", error.code),
+                }
+            }
+            shell.call(name, args).await
         }
         "open_url" => open_page(app, &shell.call("check_url", args).await?),
         "open_inventory_page" => {
@@ -154,6 +177,7 @@ mod tests {
             "remove_loadout",
             "refresh_inventory",
             "import_inventory",
+            "load_own_inventory",
             "open_item",
             "steam_login",
             "steam_cancel_login",

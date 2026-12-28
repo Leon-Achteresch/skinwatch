@@ -10,10 +10,12 @@ import { startOfDay } from '@/features/compare/series'
 import { useDayPicker } from '@/features/compare/useDayPicker'
 import { cx } from '@/lib/cx'
 import { formatAgo, formatCount, formatMoney, formatRoundMoney, formatShare, formatSignedMoney, formatTrend, splitName } from '@/lib/format'
+import { usePlatform } from '@/lib/platform'
 import { useDepot } from '@/lib/queries'
 import { type Balance, balanceOf, DAY, type DepotPoint, depotPoints } from './depot'
 import { DepotChart } from './DepotChart'
 import { countPieces, hiddenText } from './model'
+import { OwnInventoryButton } from './OwnInventoryButton'
 import { PurchaseDialog } from './PurchaseDialog'
 
 const RANGES = [
@@ -36,6 +38,7 @@ export function DepotHeader({ inventory, reloading, onReload, onImport, openItem
 }) {
   const { items, totalBestCents, hiddenCount, fetchedAt } = inventory
   const depot = useDepot().data
+  const { desktop } = usePlatform()
   const [range, setRange] = useState<Range>('30')
   const [editing, setEditing] = useState(false)
   const balance = useMemo(() => balanceOf(items), [items])
@@ -75,7 +78,15 @@ export function DepotHeader({ inventory, reloading, onReload, onImport, openItem
               <Movements point={point} isToday={!picked} started={recordedDays > 1} />
             </p>
             <p className="text-dim money mt-2 text-[11px] leading-4">Nach Gebühren · {facts.join(' · ')}</p>
-            {hiddenCount > 0 && <p className="text-warn money text-[11px] leading-4">{hiddenText(hiddenCount)}</p>}
+            {hiddenCount > 0 && (
+              <>
+                <p className="text-warn money text-[11px] leading-4">
+                  {hiddenText(hiddenCount)}
+                  {!desktop && '. Die Mac-App kann sie holen'}
+                </p>
+                {desktop && <OwnInventoryButton className="mt-2 self-start" />}
+              </>
+            )}
           </div>
           <div className="relative min-w-0 flex-1">
             {shown.length > 1 && isPriced ? <DepotChart points={shown} picker={picker} labelOf={labelOf} /> : <div className="desk:h-36" />}

@@ -16,7 +16,7 @@ use url::Url;
 
 use crate::collector::Collector;
 use crate::secrets::Keychain;
-use crate::{events, tray};
+use crate::{events, steam_window, tray};
 
 const FILE: &str = "connection.json";
 const TOKEN: &str = "server-token";
@@ -77,7 +77,7 @@ struct Session {
 }
 
 pub struct Shell {
-    data_dir: PathBuf,
+    pub data_dir: PathBuf,
     keychain: Keychain,
     session: Mutex<Option<Session>>,
     changing: tokio::sync::Mutex<()>,
@@ -224,6 +224,8 @@ pub fn restore(app: &AppHandle) -> Result<(), EngineError> {
     let shell = app.state::<Shell>();
     if let Some(client) = known(&shell.data_dir, &shell.keychain)? {
         shell.session().replace(connect(app, client));
+    } else {
+        steam_window::forget_soon(app);
     }
     Ok(())
 }
@@ -266,6 +268,7 @@ fn tell(app: &AppHandle) -> Value {
     let status = app.state::<Shell>().status();
     if status["mode"] == "none" {
         tray::show_net(app, None);
+        steam_window::forget_soon(app);
     }
     let _ = app.emit("session", &status);
     status

@@ -121,7 +121,11 @@ impl Engine {
             "refresh_inventory" => reply(self.refresh_inventory().await?),
             "import_inventory" => {
                 let json: String = arg(args, "json")?;
-                reply(self.import_inventory(&json).await?)
+                let complete = match args.get("complete") {
+                    Some(_) => arg(args, "complete")?,
+                    None => false,
+                };
+                reply(self.import_inventory(&json, complete).await?)
             }
             "steam_begin_login" => {
                 let return_url: String = arg(args, "returnUrl")?;

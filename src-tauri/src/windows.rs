@@ -8,6 +8,7 @@ use crate::session::Shell;
 
 pub const MAIN: &str = "main";
 pub const POPOVER: &str = "popover";
+pub const STEAM: &str = "steam";
 const LEAVE_FULLSCREEN: Duration = Duration::from_secs(1);
 const ESCAPE_HIDES: &str = "window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.defaultPrevented) {
@@ -44,7 +45,7 @@ pub fn show_main(app: &AppHandle) {
 
 pub fn on_event(window: &Window, event: &WindowEvent) {
     match event {
-        WindowEvent::CloseRequested { api, .. } => {
+        WindowEvent::CloseRequested { api, .. } if window.label() != STEAM => {
             api.prevent_close();
             hide(window);
         }

@@ -107,7 +107,7 @@ export const useService = () => useQuery({ queryKey: ['service'], queryFn: () =>
 const PRICED = ['depot', 'plan', 'comparison', 'skin', 'search', 'loadouts', 'loadout-options', 'insights', 'specimen', 'bargains', 'swaps', 'contract', 'build-plan', 'case-values']
 const LISTED = ['entries', 'plan', 'bargains', 'swaps']
 const OWNED = ['inventory', 'depot', 'insights', 'case-values']
-const RELOADS_ONLY_ON_SUCCESS: (keyof Commands)[] = ['refresh_inventory', 'import_inventory']
+const RELOADS_ONLY_ON_SUCCESS: (keyof Commands)[] = ['refresh_inventory', 'import_inventory', 'load_own_inventory']
 const AFFECTED: Partial<Record<keyof Commands, string[]>> = {
   add_entry: LISTED,
   update_entry: LISTED,
@@ -116,6 +116,7 @@ const AFFECTED: Partial<Record<keyof Commands, string[]>> = {
   remove_loadout: ['loadouts'],
   refresh_inventory: OWNED,
   import_inventory: OWNED,
+  load_own_inventory: OWNED,
   set_purchase: ['inventory', 'depot'],
   settle_purchase: ['depot'],
   steam_login: ['state', ...OWNED],

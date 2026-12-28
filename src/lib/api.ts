@@ -97,6 +97,7 @@ export interface Commands {
   get_inventory: { args: undefined; result: Inventory }
   refresh_inventory: { args: undefined; result: Inventory }
   import_inventory: { args: { json: string }; result: Inventory }
+  load_own_inventory: { args: undefined; result: Inventory }
   open_inventory_page: { args: undefined; result: null }
   get_depot: { args: undefined; result: Depot }
   set_purchase: { args: { assetId: string; purchase: NewPurchase | null }; result: null }
