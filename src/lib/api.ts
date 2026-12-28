@@ -21,6 +21,8 @@ import type { NewWatchEntry } from '@/bindings/NewWatchEntry'
 import type { Notice } from '@/bindings/Notice'
 import type { Plan } from '@/bindings/Plan'
 import type { PlanOptions } from '@/bindings/PlanOptions'
+import type { Profile } from '@/bindings/Profile'
+import type { ProfileDraft } from '@/bindings/ProfileDraft'
 import type { Settings } from '@/bindings/Settings'
 import type { Skin } from '@/bindings/Skin'
 import type { SkinHit } from '@/bindings/SkinHit'
@@ -41,6 +43,8 @@ export interface Login {
   deviceName: string
 }
 
+export type Recover = Login & { code: string }
+
 export interface CopiedLists {
   entries: number
   loadouts: number
@@ -54,12 +58,28 @@ export interface Device {
   createdAt: number
   lastSeenAt: number
   current: boolean
+  push: boolean
 }
 
 export interface Account {
   email: string | null
   url: string
   devices: Device[]
+  recoverable: boolean
+  recoveryAt: number | null
+}
+
+export interface Legal {
+  operator: string
+  hosting: string
+}
+
+export type LegalPage = 'impressum' | 'datenschutz'
+
+export interface PushTarget {
+  endpoint: string
+  p256dh: string
+  auth: string
 }
 
 export interface ServiceStatus {
@@ -124,6 +144,22 @@ export interface Commands {
   viewer_link: { args: undefined; result: { url: string } }
   get_account: { args: undefined; result: Account }
   remove_device: { args: { id: string }; result: Account }
+  sign_out_others: { args: undefined; result: Account }
+  change_password: { args: { current: string; next: string; signOutOthers: boolean }; result: Account }
+  change_email: { args: { password: string; email: string }; result: Account }
+  create_recovery_code: { args: { password: string }; result: { code: string } }
+  delete_account: { args: { password: string }; result: ConnectionStatus }
+  export_account: { args: undefined; result: null }
+  get_profile: { args: undefined; result: Profile }
+  save_profile: { args: { profile: ProfileDraft }; result: Profile }
+  earn_badges: { args: { ids: string[] }; result: Profile }
+  get_legal: { args: undefined; result: Legal }
+  save_legal: { args: { legal: Legal }; result: Legal }
+  open_page: { args: { page: LegalPage }; result: null }
+  push_key: { args: undefined; result: { key: string } }
+  push_subscribe: { args: { target: PushTarget }; result: Account }
+  push_unsubscribe: { args: undefined; result: Account }
+  push_test: { args: undefined; result: null }
   service_status: { args: undefined; result: ServiceStatus }
   service_set_active: { args: { active: boolean }; result: ServiceStatus }
   update_status: { args: undefined; result: UpdateStatus | null }
@@ -132,6 +168,7 @@ export interface Commands {
   connection_status: { args: undefined; result: ConnectionStatus }
   connection_login: { args: Login; result: ConnectionStatus }
   connection_register: { args: Login; result: ConnectionStatus }
+  connection_recover: { args: Recover; result: ConnectionStatus }
   connection_copied: { args: undefined; result: CopiedLists | null }
   connection_close: { args: undefined; result: ConnectionStatus }
 }
@@ -142,9 +179,11 @@ export interface Events {
   'inventory-updated': null
   'entries-updated': null
   'loadouts-updated': null
+  'profile-updated': null
   alert: AlertEvent
   notice: Notice
   'open-item': string
+  'open-view': string
   'lists-copied': null
   'service-changed': null
   'update-changed': null

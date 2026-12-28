@@ -9,9 +9,10 @@ import type { MarketStatus } from '@/bindings/MarketStatus'
 import type { Offer } from '@/bindings/Offer'
 import type { Plan } from '@/bindings/Plan'
 import type { PlanStep } from '@/bindings/PlanStep'
+import type { Profile } from '@/bindings/Profile'
 import type { SkinVariant } from '@/bindings/SkinVariant'
 import type { WatchEntry } from '@/bindings/WatchEntry'
-import type { Account, Backend, Commands, CopiedLists, Events, ServiceStatus, UpdateStatus } from './api'
+import type { Account, Backend, Commands, CopiedLists, Events, Legal, ServiceStatus, UpdateStatus } from './api'
 import { mockDepot } from './mockDepot'
 import { mockImage } from './mockImages'
 import { mockInsights } from './mockInsights'
@@ -166,6 +167,7 @@ export function createMockBackend(): Backend {
       autostart: false,
       planOptions: { maxMarkets: 3, instantOnly: false, confirmedFeesOnly: false },
       onboardingDone: !location.search.includes('onboarding'),
+      muted: [],
     },
     markets: MARKET_SEEDS.filter(([, , , { health }]) => isOwner || health !== 'missingKey').map(([id, name, fees, status]) => ({
       info: {
@@ -278,11 +280,30 @@ export function createMockBackend(): Backend {
     createdAt: NOW - 5 * 86_400_000,
     lastSeenAt: NOW - minutesAgo * MINUTE,
     current,
+    push: false,
   })
   const account: Account = {
     email: 'ich@example.org',
     url: `https://${SERVER}`,
     devices: [signedIn('b1', 'Mac', 0, connection.device !== 'ios'), signedIn('b2', 'iPhone', 12, connection.device === 'ios')],
+    recoverable: true,
+    recoveryAt: null,
+  }
+  const here = () => account.devices.find(({ current }) => current)!
+  const checkPassword = (password: string) => {
+    if (password === 'falsch') throw { code: 'invalid_login', message: 'Das Passwort stimmt nicht.' }
+  }
+  let profile: Profile = {
+    name: empty ? '' : 'Alex',
+    picture: empty ? 'steam' : 'skin',
+    photo: null,
+    favorite: empty ? null : byName('★ Karambit | Doppler Phase 2 (Factory New)'),
+    badges: empty ? {} : { steam: NOW - 40 * 86_400_000, goal: NOW - 39 * 86_400_000 },
+    since: NOW - (empty ? 0 : 40) * 86_400_000,
+  }
+  let legal: Legal = {
+    operator: 'Alex Beispiel\nMusterstraße 1\n12345 Musterstadt\n\nE-Mail: hallo@example.org',
+    hosting: 'Beispiel Hosting GmbH, Musterstadt, Deutschland',
   }
   for (const [event, online] of [['online', true], ['offline', false]] as const) {
     window.addEventListener(event, () => {
@@ -609,6 +630,58 @@ export function createMockBackend(): Backend {
       account.devices = account.devices.filter((known) => known.id !== id)
       return account
     },
+    sign_out_others: () => {
+      account.devices = [here()]
+      return account
+    },
+    change_password: ({ current, signOutOthers }) => {
+      checkPassword(current)
+      if (signOutOthers) account.devices = [here()]
+      return account
+    },
+    change_email: ({ password, email }) => {
+      checkPassword(password)
+      if (email === 'vergeben@example.org') throw { code: 'account_exists', message: 'Mit dieser E-Mail gibt es schon ein Konto.' }
+      account.email = email
+      return account
+    },
+    create_recovery_code: ({ password }) => {
+      checkPassword(password)
+      account.recoveryAt = Date.now()
+      return { code: 'K7QF-2M9X-R4TB-8WHC' }
+    },
+    delete_account: ({ password }) => {
+      checkPassword(password)
+      return (connection = { ...connection, mode: 'none' })
+    },
+    export_account: () => null,
+    get_profile: () => profile,
+    save_profile: ({ profile: { favorite, ...draft } }) => {
+      profile = { ...profile, ...draft, favorite: favorite === null ? null : byName(favorite) }
+      emit('profile-updated', null)
+      return profile
+    },
+    earn_badges: ({ ids }) => {
+      profile = { ...profile, badges: { ...Object.fromEntries(ids.map((id) => [id, Date.now()])), ...profile.badges } }
+      emit('profile-updated', null)
+      return profile
+    },
+    get_legal: () => legal,
+    save_legal: ({ legal: next }) => (legal = next),
+    open_page: ({ page }) => {
+      window.open(`/${page}`, '_blank', 'noopener')
+      return null
+    },
+    push_key: () => ({ key: 'BElFMxs2IZz0OGvPDqlgwK5cZ5XHTwCVXv0QBqrXzXmQPu5r4aF9Bzzl7n2kKfHqC6m3cM5v3m0H2JzS0l4F3gE' }),
+    push_subscribe: () => {
+      here().push = true
+      return account
+    },
+    push_unsubscribe: () => {
+      here().push = false
+      return account
+    },
+    push_test: () => null,
     update_status: () => update,
     update_check: () => (update = { ...update, ready: '9.9.9' }),
     update_restart: () => null,
@@ -623,6 +696,12 @@ export function createMockBackend(): Backend {
       if (email === 'vergeben@example.org') throw { code: 'account_exists', message: 'Diese E-Mail hat schon ein Konto.' }
       return (connection = { ...connection, mode: 'remote', online: true })
     },
+    connection_recover: ({ code }) => {
+      if (code.replace(/[^A-Z0-9]/gi, '').length !== 16) {
+        throw { code: 'invalid_code', message: 'E-Mail oder Code stimmt nicht.' }
+      }
+      return (connection = { ...connection, mode: 'remote', online: true })
+    },
     connection_copied: () => {
       const told = copied
       copied = null
@@ -634,7 +713,7 @@ export function createMockBackend(): Backend {
   return {
     call: async (name, ...args) => {
       await new Promise((resolve) => setTimeout(resolve, import.meta.env.MODE === 'test' ? 0 : 120))
-      if (!/^(connection|service)_/.test(name)) {
+      if (!/^((connection|service)_|get_legal$|open_page$)/.test(name)) {
         if (connection.mode === 'none') throw { code: 'unpaired', message: 'Du bist nicht angemeldet.' }
         if (!connection.online) throw { code: 'offline', message: 'Der Server ist nicht erreichbar.' }
       }

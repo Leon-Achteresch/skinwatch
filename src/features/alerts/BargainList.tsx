@@ -109,7 +109,7 @@ function Deal({ bargain, index, openItem, onOffer, onAdd }: {
       exit={{ opacity: 0, scale: 0.94 }}
       whileHover="hover"
       variants={{ hidden: { opacity: 0, y: 12 }, rest: { opacity: 1, y: 0, transition: { delay: Math.min(index, 10) * 0.03 } } }}
-      className="border-line bg-surface relative flex flex-col rounded-2xl border p-3 hover:border-neutral-600"
+      className="border-line bg-surface relative flex flex-col rounded-2xl border p-3 hover:border-idle"
     >
       <div className="relative h-28">
         <motion.span variants={{ rest: { scale: 1, y: 0 }, hover: { scale: 1.08, y: -3 } }} className="absolute inset-0 flex">
@@ -118,7 +118,7 @@ function Deal({ bargain, index, openItem, onOffer, onAdd }: {
         <motion.span
           variants={{ hidden: { rotate: 20, scale: 0.4 }, rest: { rotate: -6, scale: 1 }, hover: { rotate: 5, scale: 1.08 } }}
           transition={SWING}
-          className="bg-accent money absolute top-0 left-0 rounded-lg px-2 py-0.5 text-sm font-bold text-black"
+          className="bg-accent money absolute top-0 left-0 rounded-lg px-2 py-0.5 text-sm font-bold text-on-accent"
         >
           −{savedPercent(bargain)} %
         </motion.span>

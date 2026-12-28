@@ -27,7 +27,7 @@ export function SelectionBar({ summary, selected, busy, error, onSell, onContrac
       className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex flex-col items-center gap-2 max-md:bottom-1 max-md:items-stretch max-md:px-3"
     >
       {error && (
-        <ErrorText className="border-bad/40 bg-raised pointer-events-auto max-w-lg rounded-xl border px-3 py-1.5 text-red-300">
+        <ErrorText className="border-bad/40 bg-raised pointer-events-auto max-w-lg rounded-xl border px-3 py-1.5 text-alarm">
           {error}
         </ErrorText>
       )}

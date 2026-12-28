@@ -157,7 +157,7 @@ function Filled({ slot, input, impossible, index, selected, onSelect }: {
       {...tilt}
       className={cx(
         'bg-surface absolute inset-0 flex flex-col overflow-hidden rounded-xl border',
-        selected ? 'border-accent' : 'border-line hover:border-neutral-600',
+        selected ? 'border-accent' : 'border-line hover:border-idle',
       )}
     >
       <ItemImage src={input?.item.imageUrl ?? null} className="min-h-0 w-full flex-1 rounded-none! bg-transparent!" />

@@ -207,7 +207,7 @@ function InstantTile({ balance: { instantCents, patientCents, withoutBuyer } }: 
   const less = `${formatMoney(patientCents - instantCents)} weniger als mit Geduld`
   return (
     <Tile
-      icon={<Zap className="size-4.5 fill-current text-amber-300" />}
+      icon={<Zap className="size-4.5 fill-current text-warn" />}
       label="Sofort verkaufen"
       value={instantCents ? `≈ ${formatRoundMoney(instantCents)}` : 'unbekannt'}
       note={!instantCents ? 'Kein Sofortkäufer bekannt' : withoutBuyer ? `${less} · ${formatCount(withoutBuyer)} ohne Käufer` : less}

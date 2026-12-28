@@ -1,5 +1,5 @@
 import type { AppState } from '@/bindings/AppState'
-import type { AppError, Backend, Events, Login } from './api'
+import type { AppError, Backend, Events, LegalPage, Login, Recover } from './api'
 import type { ConnectionStatus } from './platform'
 import { parseUrl } from './url'
 
@@ -28,9 +28,19 @@ async function request(path: string, body?: unknown): Promise<unknown> {
 
 const session = (mode: ConnectionStatus['mode']): ConnectionStatus => ({ device: 'browser', mode, online: true })
 
-async function enter(path: string, { email, password, deviceName }: Login) {
-  await request(path, { email, password, deviceName })
+async function enter(path: string, { email, password, deviceName, ...rest }: Login | Recover) {
+  await request(path, { email, password, deviceName, ...('code' in rest && { code: rest.code }) })
   return session('remote')
+}
+
+function download(name: string, data: unknown) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  return null
 }
 
 function openTab(url: string) {
@@ -103,8 +113,18 @@ export function createHttpBackend(): Backend {
       }
       if (name === 'connection_login') return enter('/api/login', args[0] as Login) as never
       if (name === 'connection_register') return enter('/api/register', args[0] as Login) as never
-      if (name === 'connection_close') {
-        await send('/api/logout', {})
+      if (name === 'connection_recover') return enter('/api/recover', args[0] as Recover) as never
+      if (name === 'get_legal') return request('/api/legal') as never
+      if (name === 'open_page') {
+        window.open(`/${(args[0] as { page: LegalPage }).page}`, '_blank', 'noopener')
+        return null as never
+      }
+      if (name === 'export_account') {
+        const day = new Date().toISOString().slice(0, 10)
+        return download(`skinwatch-daten-${day}.json`, await send('/api/export_account', {})) as never
+      }
+      if (name === 'connection_close' || name === 'delete_account') {
+        await send(name === 'delete_account' ? '/api/delete_account' : '/api/logout', args[0] ?? {})
         disconnect()
         source = null
         return session('none') as never

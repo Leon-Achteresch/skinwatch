@@ -74,7 +74,7 @@ export function KeySection({ market }: { market: MarketStatus }) {
         </form>
       )}
       {error != null && (
-        <ErrorText className="text-red-300">{errorMessage(error)}</ErrorText>
+        <ErrorText className="text-alarm">{errorMessage(error)}</ErrorText>
       )}
       <p className="text-dim text-xs">
         Gib den Steam-Web-API-Schlüssel deines Accounts nie auf fremden Seiten ein. Dieser Schlüssel hier bleibt auf deinem Server.

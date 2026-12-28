@@ -4,11 +4,11 @@ import { cx } from '@/lib/cx'
 import { Spinner } from './Motion'
 
 const VARIANTS = {
-  primary: 'bg-white text-black hover:bg-neutral-200',
-  accent: 'bg-accent text-black hover:bg-accent/85',
-  secondary: 'bg-raised text-neutral-200 hover:bg-active',
+  primary: 'bg-primary text-on-primary hover:bg-primary-hover',
+  accent: 'bg-accent text-on-accent hover:bg-accent/85',
+  secondary: 'bg-raised text-ink hover:bg-active',
   ghost: 'text-soft hover:bg-raised hover:text-ink',
-  danger: 'bg-bad/15 text-red-300 hover:bg-bad/25',
+  danger: 'bg-bad/15 text-alarm hover:bg-bad/25',
 }
 
 export const buttonClass = (variant: keyof typeof VARIANTS, className?: string) =>

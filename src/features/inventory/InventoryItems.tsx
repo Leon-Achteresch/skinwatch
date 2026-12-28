@@ -124,7 +124,7 @@ function GridCard({ owned, amount, listed, warning, marketId, onAmount, openItem
       whileHover={{ y: -2 }}
       className={cx(
         'bg-surface relative flex h-full flex-col overflow-hidden rounded-2xl border',
-        amount ? 'border-accent' : 'border-line hover:border-neutral-600',
+        amount ? 'border-accent' : 'border-line hover:border-idle',
       )}
     >
       <ItemImage src={item.imageUrl} glow={item.rarityColor} size="large" className="h-30 w-full rounded-none! [&_img]:p-2" />

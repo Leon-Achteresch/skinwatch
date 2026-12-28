@@ -1,7 +1,7 @@
 import { dehydrate, hydrate, type QueryClient } from '@tanstack/react-query'
 
 const KEY = 'skinwatch.last'
-const KEPT = ['state', 'entries', 'plan', 'inventory', 'alerts', 'loadouts', 'account']
+const KEPT = ['state', 'entries', 'plan', 'inventory', 'depot', 'alerts', 'notices', 'loadouts', 'account', 'profile']
 const SAVE_MS = 2_000
 
 export function showLastKnown(client: QueryClient) {

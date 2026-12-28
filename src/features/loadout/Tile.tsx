@@ -4,7 +4,7 @@ import { ItemImage } from '@/components/ui/Display'
 import { cx } from '@/lib/cx'
 import { FADE_OUT, UNCROPPED } from './Silhouette'
 
-export const TILE = 'border-line relative flex h-full w-full flex-col overflow-hidden rounded-2xl border p-2.5 text-left hover:border-neutral-600'
+export const TILE = 'border-line relative flex h-full w-full flex-col overflow-hidden rounded-2xl border p-2.5 text-left hover:border-idle'
 export const LIFT = { initial: 'rest', animate: 'rest', whileHover: 'hover', whileTap: { scale: 0.96 } }
 
 export const TileGlow = ({ color }: { color: string | null }) =>

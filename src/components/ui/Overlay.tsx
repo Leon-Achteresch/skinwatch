@@ -94,7 +94,7 @@ export function Dialog({ open, onClose, label, side = 'center', className, child
             )}
           >
             {side !== 'top' && (
-              <span aria-hidden className="absolute top-1.5 left-1/2 z-10 h-1 w-9 -translate-x-1/2 rounded-full bg-neutral-600 md:hidden" />
+              <span aria-hidden className="absolute top-1.5 left-1/2 z-10 h-1 w-9 -translate-x-1/2 rounded-full bg-idle md:hidden" />
             )}
             {children}
           </motion.div>

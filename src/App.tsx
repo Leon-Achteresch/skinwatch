@@ -25,12 +25,14 @@ import { shortcut, usePlatform } from './lib/platform'
 import { useAppState, useFreshInventory, useLiveUpdates } from './lib/queries'
 import { useRefreshPrices } from './lib/refresh'
 
-export type View = 'plan' | 'loadout' | 'tryon' | 'inventory' | 'alerts' | 'markets' | 'settings'
+export type View = 'home' | 'plan' | 'loadout' | 'tryon' | 'inventory' | 'alerts' | 'markets' | 'profile' | 'settings'
+export type SettingsSection = 'account' | 'security' | 'steam' | 'notifications' | 'look' | 'app' | 'data' | 'help' | 'operator'
 
 export interface ViewProps {
   openItem: (name: string) => void
   openSearch: () => void
-  goTo: (view: View) => void
+  goTo: (view: View, section?: SettingsSection) => void
+  section?: SettingsSection
   covered?: boolean
 }
 
@@ -266,7 +268,7 @@ const Unseen = ({ className, children }: { className: string; children: ReactNod
     animate={{ scale: 1 }}
     exit={{ scale: 0 }}
     transition={{ type: 'spring', visualDuration: 0.35, bounce: 0.5 }}
-    className={cx('bg-accent money rounded-full px-1.5 leading-4 font-semibold text-black', className)}
+    className={cx('bg-accent money rounded-full px-1.5 leading-4 font-semibold text-on-accent', className)}
   >
     {children}
   </motion.span>

@@ -102,6 +102,8 @@ export const useSearch = (query: string) => useSearchWith('search_items', query)
 export const useSkinSearch = (query: string) => useSearchWith('search_skins', query)
 
 export const useAccount = () => useQuery({ queryKey: ['account'], queryFn: () => call('get_account') })
+export const useProfile = () => useQuery({ queryKey: ['profile'], queryFn: () => call('get_profile') })
+export const useLegal = () => useQuery({ queryKey: ['legal'], queryFn: () => call('get_legal') })
 export const useService = () => useQuery({ queryKey: ['service'], queryFn: () => call('service_status') })
 
 export const useUpdate = () => useQuery({ queryKey: ['update'], queryFn: () => call('update_status'), enabled: getPlatform().desktop })
@@ -130,6 +132,15 @@ const AFFECTED: Partial<Record<keyof Commands, string[]>> = {
   update_settings: ['state'],
   mark_alerts_seen: ['state', 'alerts', 'notices'],
   remove_device: ['account'],
+  sign_out_others: ['account'],
+  change_password: ['account'],
+  change_email: ['account'],
+  create_recovery_code: ['account'],
+  push_subscribe: ['account'],
+  push_unsubscribe: ['account'],
+  save_profile: ['profile'],
+  earn_badges: ['profile'],
+  save_legal: ['legal'],
   service_set_active: ['service'],
   update_check: ['update'],
 }
@@ -179,6 +190,7 @@ export function useLiveUpdates() {
       on('inventory-updated', () => invalidate(...OWNED)),
       on('entries-updated', () => invalidate(...LISTED)),
       on('loadouts-updated', () => invalidate('loadouts')),
+      on('profile-updated', () => invalidate('profile')),
       on('alert', () => invalidate('alerts', 'state')),
       on('notice', () => invalidate('notices', 'state')),
       on('service-changed', () => invalidate('service')),

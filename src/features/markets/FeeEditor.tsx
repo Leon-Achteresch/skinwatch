@@ -129,7 +129,7 @@ export function FeeEditor({ market }: { market: MarketStatus }) {
                           <p className="text-dim mt-1 text-right text-[11px]">Trag Preis und Gebühr ein oder entferne die Stufe.</p>
                         )}
                         {(fromError || percentError) && (
-                          <ErrorText className="mt-1 text-right text-[11px] text-red-300">
+                          <ErrorText className="mt-1 text-right text-[11px] text-alarm">
                             {fromError ? 'Jede Stufe braucht einen eigenen Preis über 0 €' : PERCENT_ERROR}
                           </ErrorText>
                         )}
@@ -213,7 +213,7 @@ export function FeeEditor({ market }: { market: MarketStatus }) {
         </div>
 
         <footer className="border-line bg-surface sticky bottom-0 z-10 border-t px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-          {error != null && <ErrorText className="mb-2 text-red-300">{errorMessage(error)}</ErrorText>}
+          {error != null && <ErrorText className="mb-2 text-alarm">{errorMessage(error)}</ErrorText>}
           <div className="flex items-center gap-2 max-md:flex-wrap">
             <Button type="submit" variant="primary" busy={command.isPending} disabled={!parsed || (!changed && !unconfirmed)}>
               {!changed && unconfirmed ? 'Gebühren stimmen so' : 'Gebühren speichern'}
@@ -345,7 +345,7 @@ function Field({
         />
       </div>
       {error && (
-        <ErrorText id={errorId} className="mt-1 text-right text-[11px] text-red-300">
+        <ErrorText id={errorId} className="mt-1 text-right text-[11px] text-alarm">
           {error}
         </ErrorText>
       )}

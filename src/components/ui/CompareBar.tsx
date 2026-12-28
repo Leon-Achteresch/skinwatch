@@ -7,7 +7,7 @@ export const CompareBar = ({ label, cents, most, best }: { label: string; cents:
     <dt className={best ? 'font-medium' : 'text-soft'}>{label}</dt>
     <dd aria-hidden className="bg-raised h-2 overflow-hidden rounded-full">
       <motion.span
-        className={cx('block h-full origin-left rounded-full', best ? 'bg-accent' : 'bg-neutral-600')}
+        className={cx('block h-full origin-left rounded-full', best ? 'bg-accent' : 'bg-idle')}
         initial={{ scaleX: 0 }}
         animate={{ scaleX: Math.max(0.04, Math.min(1, cents / most)) }}
         transition={{ type: 'spring', visualDuration: 0.6, bounce: 0.2 }}

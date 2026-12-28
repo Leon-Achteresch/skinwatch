@@ -54,7 +54,7 @@ export function Result({ contract, filled, goal }: { contract: Contract; filled:
             <motion.span
               key={outcome.item.name}
               layout
-              className={isWin(outcome, costCents) ? 'bg-accent' : 'bg-neutral-600'}
+              className={isWin(outcome, costCents) ? 'bg-accent' : 'bg-idle'}
               style={{ flexGrow: outcome.chance, flexBasis: 0 }}
             />
           ))}

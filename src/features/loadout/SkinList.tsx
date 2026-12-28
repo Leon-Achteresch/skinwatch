@@ -250,7 +250,7 @@ const Chip = ({ active, onClick, children }: { active: boolean; onClick: () => v
     whileTap={{ scale: 0.94 }}
     className={cx(
       'touch:h-11 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium whitespace-nowrap',
-      active ? 'border-accent bg-accent/10 text-accent' : 'border-line text-soft hover:text-ink hover:border-neutral-600',
+      active ? 'border-accent bg-accent/10 text-accent' : 'border-line text-soft hover:text-ink hover:border-idle',
     )}
   >
     {children}
@@ -270,8 +270,8 @@ const RarityDot = ({ name, color, active, onClick }: { name: string; color: stri
   >
     <motion.span
       initial={false}
-      animate={{ scale: active ? 1 : 0.8, boxShadow: `0 0 0 ${active ? 2 : 0}px #1a1a1c, 0 0 0 ${active ? 4 : 0}px #ffffff` }}
-      className="size-4 rounded-full"
+      animate={{ scale: active ? 1 : 0.8 }}
+      className={cx('size-4 rounded-full', active && 'ring-ink ring-offset-surface ring-2 ring-offset-2')}
       style={{ backgroundColor: color }}
     />
   </motion.button>

@@ -107,7 +107,7 @@ function Place({ id, label, worn: { current, piece }, active, onClick }: {
       aria-label={`${label}: ${piece.name}`}
       onClick={onClick}
       whileTap={{ scale: 0.98 }}
-      className={cx('border-line relative flex min-w-0 flex-col rounded-2xl border p-2.5 text-left', active ? 'text-ink' : 'hover:border-neutral-600')}
+      className={cx('border-line relative flex min-w-0 flex-col rounded-2xl border p-2.5 text-left', active ? 'text-ink' : 'hover:border-idle')}
     >
       {active && <ActivePill id="tryon-place" value={id} radius={15} />}
       <span className="text-dim relative text-[11px] leading-4">{label}</span>

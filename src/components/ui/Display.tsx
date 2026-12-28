@@ -17,7 +17,7 @@ const TONES = {
   neutral: 'bg-raised text-soft',
   accent: 'bg-accent/10 text-accent',
   warn: 'bg-warn/10 text-warn',
-  bad: 'bg-bad/15 text-red-300',
+  bad: 'bg-bad/15 text-alarm',
 }
 
 export function Badge({ tone = 'neutral', children, title }: {
@@ -37,7 +37,7 @@ export function Badge({ tone = 'neutral', children, title }: {
   )
 }
 
-const DOTS = { good: 'bg-good', warn: 'bg-warn', bad: 'bg-bad', idle: 'bg-neutral-600', busy: 'bg-info' }
+const DOTS = { good: 'bg-good', warn: 'bg-warn', bad: 'bg-bad', idle: 'bg-idle', busy: 'bg-info' }
 const PULSE = { duration: 1.6, ease: 'easeInOut', repeat: Infinity } as const
 
 export function StatusDot({ tone }: { tone: keyof typeof DOTS }) {

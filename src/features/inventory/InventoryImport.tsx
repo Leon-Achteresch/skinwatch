@@ -47,7 +47,7 @@ export function InventoryImport({ onDone }: { onDone: () => void }) {
             <ExternalLink className="size-3.5" aria-hidden />
           </Button>
           {openPage.isError && (
-            <ErrorText className="mt-2 text-red-300">
+            <ErrorText className="mt-2 text-alarm">
               Der Browser lässt sich nicht öffnen: {errorMessage(openPage.error)}
             </ErrorText>
           )}
@@ -78,7 +78,7 @@ export function InventoryImport({ onDone }: { onDone: () => void }) {
               className={cx(
                 'bg-canvas placeholder:text-soft focus:border-accent block h-16 w-full resize-none rounded-lg border border-dashed px-3 text-center outline-none select-text',
                 pasted ? 'py-2' : 'py-5',
-                importInventory.isError ? 'border-bad!' : 'border-neutral-600',
+                importInventory.isError ? 'border-bad!' : 'border-idle',
               )}
             />
             {importInventory.isPending && (
@@ -89,7 +89,7 @@ export function InventoryImport({ onDone }: { onDone: () => void }) {
             )}
           </div>
           {importInventory.isError && (
-            <ErrorText id={errorId} className="mt-2 text-red-300">
+            <ErrorText id={errorId} className="mt-2 text-alarm">
               {errorMessage(error)}
               {isInvalid && ' In Firefox vorher „Rohdaten“ öffnen.'}
             </ErrorText>

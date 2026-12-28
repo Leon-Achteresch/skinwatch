@@ -13,11 +13,11 @@ export function Silhouette({ slot, size, className }: { slot: Pick<LoadoutSlot, 
 }
 
 export const ImageSilhouette = ({ src, size = 'large', className }: { src: string; size?: ImageSize; className?: string }) => (
-  <ItemImage src={src} size={size} className={cx('bg-transparent! [&_img]:brightness-0 [&_img]:invert [&_svg]:hidden', UNCROPPED, className)} />
+  <ItemImage src={src} size={size} className={cx('bg-transparent! [&_img]:brightness-0 [&_img]:invert light:[&_img]:invert-0 [&_svg]:hidden', UNCROPPED, className)} />
 )
 
 const Headphones = ({ className }: { className?: string }) => (
-  <span className={cx('flex shrink-0 items-center justify-center text-white', className)}>
+  <span className={cx('flex shrink-0 items-center justify-center text-ink', className)}>
     <svg viewBox="0 0 64 56" fill="currentColor" aria-hidden className="h-[78%] -rotate-12">
       <path d="M10 33v-4a22 22 0 0 1 44 0v4h-5v-4a17 17 0 0 0-34 0v4z" />
       <rect x="7" y="29" width="13" height="21" rx="6" />

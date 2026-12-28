@@ -31,7 +31,7 @@ export function WearScale({ limits, wear, marks }: {
                 <motion.span
                   className="absolute inset-y-0"
                   initial={false}
-                  animate={{ backgroundColor: candidate.name === wear ? '#b8f03c' : '#737378' }}
+                  animate={{ backgroundColor: candidate.name === wear ? 'var(--color-accent)' : 'var(--color-mute)' }}
                   style={{
                     left: percent((possible.from - candidate.from) / (candidate.to - candidate.from)),
                     width: percent((possible.to - possible.from) / (candidate.to - candidate.from)),

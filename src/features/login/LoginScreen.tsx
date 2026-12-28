@@ -123,7 +123,7 @@ function AccountForm() {
           }}
         >
           {enter.isError && (
-            <Rise className="border-bad/40 bg-bad/10 flex items-center gap-3 rounded-2xl border px-4 py-3 text-red-300">
+            <Rise className="border-bad/40 bg-bad/10 flex items-center gap-3 rounded-2xl border px-4 py-3 text-alarm">
               <CircleAlert className="size-4.5 shrink-0" aria-hidden />
               <p id={errorId} role="alert" className="min-w-0 flex-1 font-medium">
                 {errorMessage(enter.error)}

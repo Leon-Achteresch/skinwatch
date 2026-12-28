@@ -154,7 +154,7 @@ function Goal({ entry, bestCents, loading }: { entry: WatchEntry; bestCents: num
         >
           <Independent>
             <motion.div
-              className={cx('h-full rounded-full', reached ? 'bg-accent' : 'bg-neutral-400')}
+              className={cx('h-full rounded-full', reached ? 'bg-accent' : 'bg-dim')}
               initial={{ width: 0 }}
               animate={{ width: `${share * 100}%` }}
             />

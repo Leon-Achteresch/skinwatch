@@ -73,7 +73,7 @@ export function Onboarding({ state }: { state: AppState }) {
             </div>
           </motion.div>
           {finish.isError && (
-            <ErrorText className="mt-4 text-right text-red-300">Nicht gespeichert: {errorMessage(finish.error)}</ErrorText>
+            <ErrorText className="mt-4 text-right text-alarm">Nicht gespeichert: {errorMessage(finish.error)}</ErrorText>
           )}
           <footer className="mt-7 flex items-center justify-between">
             {step > 0 ? (

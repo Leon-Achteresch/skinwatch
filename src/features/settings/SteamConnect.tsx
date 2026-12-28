@@ -56,7 +56,7 @@ export function SteamConnect() {
             Mit Steam anmelden
           </Button>
           {login.isError && (
-            <ErrorText className="text-red-300">{errorMessage(login.error)}</ErrorText>
+            <ErrorText className="text-alarm">{errorMessage(login.error)}</ErrorText>
           )}
           <p className="text-soft text-center text-xs">Die App sieht dein Passwort nie und kann nicht handeln.</p>
           <div className="text-dim flex items-center gap-3 text-xs before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
@@ -91,7 +91,7 @@ export function SteamConnect() {
         </Button>
       </form>
       {setProfile.isError && (
-        <ErrorText id={errorId} className="text-left text-red-300">
+        <ErrorText id={errorId} className="text-left text-alarm">
           {errorMessage(setProfile.error)}
         </ErrorText>
       )}

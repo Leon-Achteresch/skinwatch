@@ -103,7 +103,7 @@ function BestOffer({ offer, mode, onOpen }: OfferProps) {
         <span className="text-[28px] leading-9 money font-semibold tracking-tight">
           <AnimatedMoney cents={offer.totalCents} format={formatPayout} />
         </span>
-        <span className="mb-0.5 inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-white pr-3 pl-4 font-medium text-black group-hover:bg-neutral-200 touch:h-11 max-md:mb-1 max-md:w-full max-md:justify-center">
+        <span className="mb-0.5 inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-primary pr-3 pl-4 font-medium text-on-primary group-hover:bg-primary-hover touch:h-11 max-md:mb-1 max-md:w-full max-md:justify-center">
           Seite öffnen
           <ArrowUpRight className="size-4" aria-hidden />
         </span>
@@ -141,7 +141,7 @@ function OfferRow({ offer, mode, onOpen, bestCents, barShare }: OfferProps & { b
           <motion.span
             aria-hidden
             data-bar
-            className="h-1.5 shrink-0 rounded-r-[3px] bg-neutral-500"
+            className="h-1.5 shrink-0 rounded-r-[3px] bg-mute"
             initial={{ width: 'calc((100% - 84px) * 0)' }}
             animate={{ width: `calc((100% - 84px) * ${barShare})` }}
             transition={{ type: 'spring', visualDuration: 0.5, bounce: 0 }}

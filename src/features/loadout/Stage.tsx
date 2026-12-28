@@ -60,7 +60,7 @@ export function Stage(props: StageProps) {
         {choice && (
           <span
             aria-hidden
-            className="absolute inset-0 flex items-center justify-center overflow-hidden leading-none font-extrabold tracking-[-0.06em] whitespace-nowrap text-white/[0.045]"
+            className="absolute inset-0 flex items-center justify-center overflow-hidden leading-none font-extrabold tracking-[-0.06em] whitespace-nowrap text-ink/[0.045]"
             style={{ fontSize: `${Math.min(34, 150 / name.length)}cqw` }}
           >
             {name}

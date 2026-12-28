@@ -50,7 +50,7 @@ export function Board({ slots, team, choices, selling, selected, highlight, cele
                   <motion.span
                     key={index}
                     initial={false}
-                    animate={{ backgroundColor: at >= filled ? '#2a2a2d' : filled === own.length ? '#b8f03c' : '#d4d4d8' }}
+                    animate={{ backgroundColor: at >= filled ? 'var(--color-active)' : filled === own.length ? 'var(--color-accent)' : 'var(--color-dim)' }}
                     className="h-1 w-3.5 rounded-full"
                   />
                 ))}
@@ -169,7 +169,7 @@ function Filled({ slot, choice, both, selling, selected, onOpen }: Pick<PlacePro
           </span>
         )}
         {owned ? (
-          <span title="Hast du schon" className="bg-accent flex size-3.5 shrink-0 items-center justify-center rounded-full text-black">
+          <span title="Hast du schon" className="bg-accent flex size-3.5 shrink-0 items-center justify-center rounded-full text-on-accent">
             <Check className="size-2.5" strokeWidth={3.5} aria-hidden />
           </span>
         ) : (

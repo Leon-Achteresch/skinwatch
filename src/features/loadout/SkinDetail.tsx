@@ -176,7 +176,7 @@ function Chosen({
 }
 
 const LeftInBudget = ({ cents }: { cents: number }) => (
-  <p className={cx('money mt-0.5 flex items-center gap-1.5', cents < 0 ? 'text-red-300' : 'text-soft')}>
+  <p className={cx('money mt-0.5 flex items-center gap-1.5', cents < 0 ? 'text-alarm' : 'text-soft')}>
     <Wallet className="size-4 shrink-0" aria-hidden />
     {cents < 0 ? `Damit bist du ${formatMoney(-cents)} über deinem Budget` : `Danach sind noch ${formatMoney(cents)} vom Budget übrig`}
   </p>

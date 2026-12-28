@@ -49,8 +49,8 @@ export function DepotChart({ points, picker, labelOf }: {
       {width > 0 && (
         <svg viewBox={`0 0 ${width} ${HEIGHT}`} height={HEIGHT} className="block w-full" fill="none" aria-hidden>
           <linearGradient id={shade} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#b8f03c" stopOpacity="0.22" />
-            <stop offset="1" stopColor="#b8f03c" stopOpacity="0" />
+            <stop offset="0" className="[stop-color:var(--color-accent)]" stopOpacity="0.22" />
+            <stop offset="1" className="[stop-color:var(--color-accent)]" stopOpacity="0" />
           </linearGradient>
           <motion.path
             key={`area-${first.at}`}
@@ -87,7 +87,7 @@ export function DepotChart({ points, picker, labelOf }: {
             />
           )}
           {picker.isPicking && (
-            <motion.line x1={0} x2={0} y1={TOP - 22} y2={HEIGHT} initial={false} animate={{ x: x(point) }} transition={FOLLOW} className="stroke-neutral-600" />
+            <motion.line x1={0} x2={0} y1={TOP - 22} y2={HEIGHT} initial={false} animate={{ x: x(point) }} transition={FOLLOW} className="stroke-idle" />
           )}
           <motion.circle
             key={`ping-${first.at}`}

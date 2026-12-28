@@ -66,7 +66,7 @@ export function InventoryProblem({ error, busy, onRetry, onImport, onImported }:
         </Button>
       </div>
       {openUrl.isError && (
-        <ErrorText className="text-red-300">Der Browser lässt sich nicht öffnen: {errorMessage(openUrl.error)}</ErrorText>
+        <ErrorText className="text-alarm">Der Browser lässt sich nicht öffnen: {errorMessage(openUrl.error)}</ErrorText>
       )}
     </EmptyState>
   )

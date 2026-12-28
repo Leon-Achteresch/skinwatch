@@ -153,7 +153,7 @@ function SkinCard({ item, active, onClick, children }: { item: CatalogItem; acti
         whileTap={{ scale: 0.98 }}
         className={cx(
           'flex h-40 w-full flex-col rounded-2xl border p-3 text-left',
-          active ? 'border-accent/60 bg-accent/5' : 'border-line bg-surface hover:border-neutral-600',
+          active ? 'border-accent/60 bg-accent/5' : 'border-line bg-surface hover:border-idle',
         )}
       >
         <ItemImage src={item.imageUrl} size="large" className="min-h-0 w-full flex-1 bg-transparent!" />

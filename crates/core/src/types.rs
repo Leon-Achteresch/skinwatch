@@ -540,6 +540,7 @@ pub struct Settings {
     pub autostart: bool,
     pub plan_options: PlanOptions,
     pub onboarding_done: bool,
+    pub muted: Vec<AlertKind>,
 }
 
 impl Default for PlanOptions {
@@ -560,6 +561,7 @@ impl Default for Settings {
             autostart: false,
             plan_options: PlanOptions::default(),
             onboarding_done: false,
+            muted: Vec::new(),
         }
     }
 }
@@ -640,6 +642,50 @@ pub struct Notice {
     #[ts(type = "number")]
     pub at: UnixMs,
     pub seen: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum AlertKind {
+    Goal,
+    Bargain,
+    LocksOpen,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ProfilePicture {
+    #[default]
+    Steam,
+    Skin,
+    Photo,
+    Initials,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Profile {
+    pub name: String,
+    pub picture: ProfilePicture,
+    pub photo: Option<String>,
+    pub favorite: Option<CatalogItem>,
+    #[ts(type = "Record<string, number>")]
+    pub badges: BTreeMap<String, UnixMs>,
+    #[ts(type = "number")]
+    pub since: UnixMs,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProfileDraft {
+    pub name: String,
+    pub picture: ProfilePicture,
+    pub photo: Option<String>,
+    pub favorite: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -45,7 +45,7 @@ export function Budget({ budgetCents, spentCents, saving, onBudget }: {
       <div className="flex items-center gap-2.5">
         <Wallet className="text-dim size-4 shrink-0" aria-hidden />
         <span className="text-soft flex-1">Budget</span>
-        <p className={cx('money truncate text-xs', over ? 'font-medium text-red-300' : limit === null ? 'text-dim' : 'text-ink font-medium')}>
+        <p className={cx('money truncate text-xs', over ? 'font-medium text-alarm' : limit === null ? 'text-dim' : 'text-ink font-medium')}>
           <Swap value={limit === null ? 'none' : String(over)}>
             {limit === null ? 'Zieh am Regler' : `${formatMoney(Math.abs(leftCents))} ${over ? 'drüber' : 'übrig'}`}
           </Swap>
@@ -75,7 +75,7 @@ export function Budget({ budgetCents, spentCents, saving, onBudget }: {
         />
         <div aria-hidden className="pointer-events-none absolute inset-x-2 top-1/2 h-3 -translate-y-1/2 [mask-image:repeating-linear-gradient(90deg,#000_0_5px,transparent_5px_8px)]">
           <span className="bg-raised absolute inset-0" />
-          <motion.span initial={false} animate={{ width: percent(position) }} transition={transition} className="absolute inset-y-0 left-0 bg-neutral-600" />
+          <motion.span initial={false} animate={{ width: percent(position) }} transition={transition} className="absolute inset-y-0 left-0 bg-idle" />
           <motion.span initial={false} animate={{ width: percent(spent) }} transition={transition} className="bg-bad absolute inset-y-0 left-0" />
           <motion.span initial={false} animate={{ width: percent(Math.min(spent, position)) }} transition={transition} className="bg-accent absolute inset-y-0 left-0" />
         </div>

@@ -82,7 +82,7 @@ function StatusSection({ market, isOwner, refreshing }: { market: MarketStatus; 
         </Button>
       </div>
       {error != null && (
-        <ErrorText className="text-red-300">{errorMessage(error)}</ErrorText>
+        <ErrorText className="text-alarm">{errorMessage(error)}</ErrorText>
       )}
     </section>
   )

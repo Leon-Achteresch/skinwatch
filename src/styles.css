@@ -3,6 +3,7 @@
 
 @custom-variant touch (@media (pointer: coarse));
 @custom-variant compact (@media (width < 48rem) or (height < 31.25rem));
+@custom-variant light (&:where([data-theme='light'], [data-theme='light'] *));
 @custom-variant typing (:root:has(input:not([type='checkbox']):focus, textarea:focus) &);
 
 @theme {
@@ -23,6 +24,46 @@
   --color-warn: #f5a524;
   --color-bad: #ef4444;
   --color-good: #22c55e;
+  --color-alarm: #fca5a5;
+  --color-idle: #525252;
+  --color-mute: #737373;
+  --color-primary: #ffffff;
+  --color-primary-hover: #e5e5e5;
+  --color-on-primary: #000000;
+  --color-on-accent: #000000;
+  --text-color-accent: #b8f03c;
+  --text-color-warn: #f5a524;
+  --text-color-good: #22c55e;
+  --text-color-info: #60a5fa;
+  --stroke-accent: #b8f03c;
+  --border-color-accent: #b8f03c;
+  --outline-color-accent: #b8f03c;
+}
+
+:root[data-theme='light'] {
+  --color-canvas: #f5f5f6;
+  --color-sidebar: #fafafa;
+  --color-surface: #ffffff;
+  --color-raised: #f0f0f2;
+  --color-active: #e3e3e7;
+  --color-line: #e2e2e6;
+  --color-ink: #111113;
+  --color-soft: #47474f;
+  --color-dim: #686871;
+  --color-alarm: #b91c1c;
+  --color-idle: #b4b4bb;
+  --color-mute: #8c8c95;
+  --color-primary: #111113;
+  --color-primary-hover: #2c2c31;
+  --color-on-primary: #ffffff;
+  --text-color-accent: #456b00;
+  --text-color-warn: #8f5200;
+  --text-color-good: #15803d;
+  --text-color-info: #1d4ed8;
+  --stroke-accent: #6b9d00;
+  --border-color-accent: #6b9d00;
+  --outline-color-accent: #6b9d00;
+  color-scheme: light;
 }
 
 @layer base {
@@ -56,7 +97,7 @@
     @apply outline-accent outline-2 outline-offset-2;
   }
   ::selection {
-    background: rgb(184 240 60 / 0.3);
+    background: color-mix(in srgb, var(--color-accent) 30%, transparent);
   }
 }
 

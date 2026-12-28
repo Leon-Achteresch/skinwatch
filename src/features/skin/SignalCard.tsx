@@ -25,7 +25,7 @@ function arc([from, to]: readonly [number, number]) {
 
 export function Dial({ trendBps, side }: { trendBps: number | null; side: Side }) {
   const [nudges, setNudges] = useState(0)
-  const colors = side === 'sell' ? ['stroke-warn', 'stroke-neutral-600', 'stroke-accent'] : ['stroke-accent', 'stroke-neutral-600', 'stroke-warn']
+  const colors = side === 'sell' ? ['stroke-warn', 'stroke-idle', 'stroke-accent'] : ['stroke-accent', 'stroke-idle', 'stroke-warn']
   const angle = trendBps === null ? 0 : swingOf(trendBps) * FARTHEST
   const zone = trendBps === null ? -1 : angle < -31 ? 0 : angle > 31 ? 2 : 1
   return (
@@ -47,13 +47,13 @@ export function Dial({ trendBps, side }: { trendBps: number | null; side: Side }
         d={`M${CENTER.x} ${CENTER.y}V13`}
         strokeWidth="3"
         strokeLinecap="round"
-        className={trendBps === null ? 'stroke-neutral-600' : 'stroke-white'}
+        className={trendBps === null ? 'stroke-idle' : 'stroke-ink'}
         style={{ originX: 0.5, originY: 1 }}
         initial={{ rotate: nudges ? angle * 0.3 : -90 }}
         animate={{ rotate: angle }}
         transition={NEEDLE}
       />
-      <circle cx={CENTER.x} cy={CENTER.y} r="4" className="fill-white" />
+      <circle cx={CENTER.x} cy={CENTER.y} r="4" className="fill-ink" />
     </svg>
   )
 }

@@ -19,7 +19,7 @@ export function Toggle({ checked, onChange, label, disabled }: {
       disabled={disabled}
       onClick={() => onChange(!checked)}
       initial={false}
-      animate={{ backgroundColor: checked ? '#b8f03c' : '#525252' }}
+      animate={{ backgroundColor: checked ? 'var(--color-accent)' : 'var(--color-idle)' }}
       whileTap={{ scale: 0.94 }}
       className="touch:after:absolute touch:after:-inset-3 relative h-5 w-9 shrink-0 rounded-full disabled:opacity-40"
     >
@@ -125,7 +125,7 @@ export function MoneyInput({ cents, onCommit, label, placeholder = 'Kein Ziel', 
           role="alert"
           initial={{ opacity: 0, x: 6 }}
           animate={{ opacity: 1, x: 0 }}
-          className={left ? 'mt-1 block w-full text-right text-[11px] leading-4 text-red-300' : 'sr-only'}
+          className={left ? 'mt-1 block w-full text-right text-[11px] leading-4 text-alarm' : 'sr-only'}
         >
           Betrag wie 12,50
         </motion.span>

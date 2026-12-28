@@ -85,7 +85,7 @@ export function Summary({
           <div className="mt-3 grid grid-cols-2 gap-2">
             <Share
               icon={Check}
-              tone="bg-accent text-black"
+              tone="bg-accent text-on-accent"
               label="Schon deins"
               value={!owned.length ? 'Noch nichts' : ownedCents > 0 ? formatRoundMoney(ownedCents) : 'Preis unbekannt'}
               count={owned.length}
@@ -155,7 +155,7 @@ function Share({ icon: Icon, tone, label, value, count, active, onClick }: {
       onClick={onClick}
       whileTap={{ scale: 0.97 }}
       title={count ? `${label} im Raster zeigen` : undefined}
-      className={cx('flex min-w-0 items-center gap-2.5 rounded-xl border p-2.5 text-left', active ? 'border-accent bg-accent/5' : 'border-line bg-canvas enabled:hover:border-neutral-600')}
+      className={cx('flex min-w-0 items-center gap-2.5 rounded-xl border p-2.5 text-left', active ? 'border-accent bg-accent/5' : 'border-line bg-canvas enabled:hover:border-idle')}
     >
       <span className={cx('flex size-7 shrink-0 items-center justify-center rounded-full', count ? tone : 'bg-active text-dim')}>
         <Icon className="size-3.5" strokeWidth={2.5} aria-hidden />

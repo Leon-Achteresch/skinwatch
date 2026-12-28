@@ -11,7 +11,10 @@ import { call } from './lib/api'
 import { keepLastKnown, showLastKnown } from './lib/lastKnown'
 import { getPlatform, host, setConnection } from './lib/platform'
 import { createQueryClient } from './lib/queries'
+import { followTheme } from './lib/theme'
 import './styles.css'
+
+followTheme()
 
 if (host !== 'http') await call('connection_status').then(setConnection, () => undefined)
 

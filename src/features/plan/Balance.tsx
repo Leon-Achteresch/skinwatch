@@ -58,9 +58,9 @@ export function Scales({ degrees = 0, left = [], right = [], className }: {
       }}
       className={cx('relative mx-auto h-27 w-64', className)}
     >
-      <span className="absolute top-2 bottom-0 left-1/2 w-0.5 -translate-x-1/2 rounded-full bg-neutral-600" />
-      <span className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-neutral-600" />
-      <motion.span style={{ rotate: lean }} className="absolute top-[7px] left-1/2 -ml-[84px] h-0.5 w-[168px] rounded-full bg-neutral-400" />
+      <span className="absolute top-2 bottom-0 left-1/2 w-0.5 -translate-x-1/2 rounded-full bg-idle" />
+      <span className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-idle" />
+      <motion.span style={{ rotate: lean }} className="absolute top-[7px] left-1/2 -ml-[84px] h-0.5 w-[168px] rounded-full bg-dim" />
       <span className="bg-accent absolute top-1 left-1/2 size-2 -translate-x-1/2 rounded-full" />
       <Pan lean={lean} direction={-1} items={left} className="left-1" />
       <Pan lean={lean} direction={1} items={right} className="right-1" />
@@ -72,7 +72,7 @@ function Pan({ lean, direction, items, className }: { lean: MotionValue<number>;
   const y = useTransform(lean, (degrees) => Math.sin((degrees * Math.PI) / 180) * HALF_BEAM * direction)
   return (
     <motion.span style={{ y }} className={cx('absolute top-2 flex h-20 w-20 flex-col justify-end', className)}>
-      <svg viewBox="0 0 80 72" fill="none" className="absolute inset-x-0 top-0 h-18 w-20 stroke-neutral-600">
+      <svg viewBox="0 0 80 72" fill="none" className="absolute inset-x-0 top-0 h-18 w-20 stroke-idle">
         <path d="M40 0 5 72M40 0l35 72" />
       </svg>
       <span className="relative flex items-end justify-center -space-x-7">
@@ -91,7 +91,7 @@ function Pan({ lean, direction, items, className }: { lean: MotionValue<number>;
           ))}
         </AnimatePresence>
       </span>
-      <span className="relative h-2 w-20 shrink-0 rounded-b-full bg-neutral-500" />
+      <span className="relative h-2 w-20 shrink-0 rounded-b-full bg-mute" />
     </motion.span>
   )
 }
