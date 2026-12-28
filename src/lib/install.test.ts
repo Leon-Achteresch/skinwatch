@@ -72,23 +72,32 @@ test('takes a no for an answer', async () => {
 })
 
 test.each([
-  ['the finished app in a browser', '/?http', true, true],
-  ['the app in development', '/?http', false, false],
-  ['a program or the sample data', '/', true, false],
-])('gets %s ready for a start without network: %#', async (_, address, finished, ready) => {
+  ['the finished app in a browser', '/?http', true, 'new.js', true, true],
+  ['the finished app while a newer one is already out', '/?http', true, 'newer.js', true, false],
+  ['the app in development', '/?http', false, 'new.js', false, false],
+  ['a program or the sample data', '/', true, 'new.js', false, false],
+])('gets %s ready for a start without network: %#', async (_, address, finished, published, ready, keepsPage) => {
   history.replaceState(null, '', address)
+  document.head.innerHTML = '<script type="module" src="/assets/new.js"></script>'
   const register = vi.fn(async () => undefined)
-  const add = vi.fn(async () => undefined)
+  const steps: string[] = []
+  const add = vi.fn(async () => void steps.push('asset'))
+  const put = vi.fn(async (_: string, page: Response) => void steps.push(await page.text()))
+  const html = `<script type="module" src="/assets/${published}"></script>`
+  vi.stubGlobal('fetch', async () => new Response(html))
   const asset = (name: string) => `${location.origin}/assets/${name}`
   await visit(CHROME)
   vi.stubGlobal('navigator', { userAgent: CHROME, serviceWorker: { register, ready: Promise.resolve() } })
-  vi.stubGlobal('caches', { open: async () => ({ match: async (name: string) => (name === asset('known.js') ? {} : undefined), add }) })
+  vi.stubGlobal('caches', { open: async () => ({ match: async (name: string) => (name === asset('known.js') ? {} : undefined), add, put }) })
   vi.stubEnv('PROD', finished)
   const loaded = [asset('known.js'), asset('new.js'), `${location.origin}/api/session`, 'https://bilder.example/assets/skin.png']
   vi.spyOn(performance, 'getEntriesByType').mockReturnValue(loaded.map((name) => ({ name }) as PerformanceEntry))
   await (await import('./install')).workOffline()
   expect(register.mock.calls).toEqual(ready ? [['/sw.js']] : [])
   expect(add.mock.calls).toEqual(ready ? [[asset('new.js')]] : [])
+  expect(steps).toEqual([...(ready ? ['asset'] : []), ...(keepsPage ? [html] : [])])
+  expect(put.mock.calls.map(([path]) => path)).toEqual(keepsPage ? ['/'] : [])
+  document.head.innerHTML = ''
 })
 
 type Handler = (event: object) => void
@@ -104,9 +113,7 @@ function startWorker(network: (path: string) => Promise<Response>) {
       put: async (request: string | { url: string }, response: Response) => void store.set(nameOf(request), response),
       keys: async () => [...store.keys()],
       delete: async (name: string) => store.delete(name),
-      addAll: async (paths: string[]) => {
-        for (const path of paths) store.set(path, await network(path))
-      },
+      add: async (path: string) => void store.set(path, await network(path)),
     }
   }
   const scope = {
@@ -132,38 +139,53 @@ const file = (text: string, type = 'text/html', status = 200) => new Response(te
 const text = async (visited: Promise<{ response: Response | undefined }>) => (await visited).response?.text()
 
 test('shows the newest page, and the kept one without network or with a broken server', async () => {
-  let page: () => Promise<Response> = async () => file('alt')
-  const app = startWorker((path) => (path === '/theme.js' ? Promise.resolve(file('farben', 'text/javascript')) : page()))
-  await (await app.send('install')).settled()
-
-  page = async () => file('neu')
-  const visited = await app.visit('/impressum')
-  expect(await visited.response?.text()).toBe('neu')
-  await visited.settled()
+  let page: () => Promise<Response> = async () => file('neu')
+  const app = startWorker(() => page())
+  expect(await text(app.visit('/'))).toBe('neu')
+  app.stores.pages!.set('/', file('alt'))
+  expect(await text(app.visit('/impressum'))).toBe('neu')
   page = () => Promise.reject(new TypeError('offline'))
-  expect(await text(app.visit('/'))).toBe('neu')
-  page = async () => file('kaputt', 'text/html', 502)
-  expect(await text(app.visit('/'))).toBe('neu')
-  page = async () => file('{}', 'application/json')
-  await (await app.visit('/')).settled()
-  expect(await app.stores.pages!.get('/')!.clone().text()).toBe('neu')
+  expect(await text(app.visit('/'))).toBe('alt')
+  for (const status of [404, 502]) {
+    page = async () => file('kaputt', 'text/plain', status)
+    expect(await text(app.visit('/'))).toBe('alt')
+  }
 })
 
-test('does not wait long for a slow network, but takes the new page over for the next start', async () => {
-  vi.useFakeTimers()
-  let arrive: (page: Response) => void = () => undefined
-  let slow = false
-  const app = startWorker((path) => (slow && path === '/' ? new Promise((resolve) => (arrive = resolve)) : Promise.resolve(file('alt'))))
+test('leaves it to the running app to replace the kept page', async () => {
+  const app = startWorker(async () => file('neu'))
   await (await app.send('install')).settled()
-  slow = true
+  expect([...app.stores.pages!.keys()]).toEqual(['/theme.js'])
+  app.stores.pages!.set('/', file('alt'))
+  await (await app.visit('/')).settled()
+  expect(await app.stores.pages!.get('/')!.clone().text()).toBe('alt')
+})
+
+test('does not wait long for a slow network', async () => {
+  vi.useFakeTimers()
+  const app = startWorker((path) => (path === '/' ? new Promise(() => undefined) : Promise.resolve(file('farben', 'text/javascript'))))
+  await (await app.send('install')).settled()
+  app.stores.pages!.set('/', file('alt'))
   const visiting = app.visit('/')
   await vi.advanceTimersByTimeAsync(3_000)
-  const visited = await visiting
-  expect(await visited.response?.text()).toBe('alt')
-  arrive(file('neu'))
-  await visited.settled()
-  expect(await app.stores.pages!.get('/')!.clone().text()).toBe('neu')
+  expect(await text(visiting)).toBe('alt')
   vi.useRealTimers()
+})
+
+test('starts with the kept colours at once and takes over new ones for the next start', async () => {
+  let colours = file('alt', 'text/javascript')
+  const app = startWorker(async () => colours)
+  await (await app.send('install')).settled()
+  const kept = () => app.stores.pages!.get('/theme.js')!.clone().text()
+  const load = async () => {
+    const visited = await app.visit('/theme.js', { mode: 'no-cors' })
+    await visited.settled()
+    return visited.response?.text()
+  }
+  colours = file('kaputt', 'text/plain', 404)
+  expect([await load(), await kept()]).toEqual(['alt', 'alt'])
+  colours = file('neu', 'text/javascript')
+  expect([await load(), await kept()]).toEqual(['alt', 'neu'])
 })
 
 test('loads a file of the app once and never keeps more than 200', async () => {

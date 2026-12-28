@@ -54,7 +54,7 @@ const KEPT: { icon: LucideIcon; title: string; what: string; why: string; basis:
     what: 'Nur wenn du einen erstellst: ein Hash des Codes mit deiner E-Mail-Adresse und dem Zeitpunkt.',
     why: 'Damit du ein vergessenes Passwort neu setzen kannst',
     basis: CONTRACT,
-    until: 'Bis du ihn benutzt, einen neuen erstellst oder dein Konto gelöscht wird',
+    until: 'Bis du ihn benutzt, einen neuen erstellst, mit einem neuen Passwort die anderen Geräte abmeldest oder dein Konto gelöscht wird',
   },
   {
     icon: Globe,

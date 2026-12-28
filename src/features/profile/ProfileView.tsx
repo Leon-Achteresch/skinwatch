@@ -51,7 +51,7 @@ export function ProfileView({ openItem, goTo }: ViewProps) {
         <Card className="overflow-hidden">
           <Cover item={me.profile.favorite ?? showcase[0]?.item ?? null} onOpen={openItem} />
           <Person me={me} onEdit={() => setEditing(true)} />
-          <Numbers items={items ?? []} />
+          <Numbers items={items} />
         </Card>
       </Rise>
       <More goTo={goTo} />
@@ -120,19 +120,19 @@ function Person({ me, onEdit }: { me: Me; onEdit: () => void }) {
   )
 }
 
-function Numbers({ items }: { items: InventoryItem[] }) {
-  const { alerts } = useKnown()
-  const { gainCents } = useMemo(() => balanceOf(items), [items])
-  const totalCents = items.reduce((sum, owned) => sum + (stackValue(owned) ?? 0), 0)
-  const hits = alerts.length
+function Numbers({ items }: { items: InventoryItem[] | undefined }) {
+  const goals = useKnown().entries.filter(({ targetCents }) => targetCents !== null).length
+  const { gainCents } = useMemo(() => balanceOf(items ?? []), [items])
+  const totalCents = (items ?? []).reduce((sum, owned) => sum + (stackValue(owned) ?? 0), 0)
+  const pieces = items && countPieces(items)
   return (
     <dl className="border-line divide-line grid grid-cols-4 divide-x border-t max-md:grid-cols-2 max-md:[&>*:nth-child(-n+2)]:border-b max-md:[&>*:nth-child(2)]:border-r-0">
       <Figure label="Depotwert" tone="own-money">{totalCents ? <AnimatedMoney cents={totalCents} format={formatRoundMoney} /> : 'offen'}</Figure>
-      <Figure label={countPieces(items) === 1 ? 'Skin' : 'Skins'}>{formatCount(countPieces(items))}</Figure>
+      <Figure label={pieces === 1 ? 'Skin' : 'Skins'}>{pieces === undefined ? 'offen' : formatCount(pieces)}</Figure>
       <Figure label="Gewinn" tone={gainCents === null ? undefined : cx('own-money', gainCents < 0 ? 'text-warn' : 'text-accent')}>
         {gainCents === null ? 'offen' : formatSignedMoney(gainCents)}
       </Figure>
-      <Figure label={hits === 1 ? 'Ziel erreicht' : 'Ziele erreicht'}>{formatCount(hits)}</Figure>
+      <Figure label={goals === 1 ? 'Ziel gesetzt' : 'Ziele gesetzt'}>{formatCount(goals)}</Figure>
     </dl>
   )
 }

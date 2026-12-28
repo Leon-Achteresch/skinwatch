@@ -56,7 +56,7 @@ test('promises no notifications on the iPhone', async () => {
   renderWithBackend(<Harness />)
   await userEvent.click(await screen.findByRole('button', { name: 'Ohne Steam weiter' }))
   await userEvent.click(screen.getByRole('button', { name: 'Weiter' }))
-  expect(screen.getByText('In der App unter „Alarme“, als Mitteilung nur am Computer')).toBeInTheDocument()
+  expect(screen.getByText('In der App unter „Alarme“. Aufs Handy kommen sie, wenn du die Webseite aus Safari auf den Home-Bildschirm legst.')).toBeInTheDocument()
   expect(screen.queryByRole('switch', { name: 'Mitteilungen' })).not.toBeInTheDocument()
 })
 

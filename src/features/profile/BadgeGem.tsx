@@ -7,7 +7,7 @@ import type { Badge } from './badges'
 const dayFormat = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short', year: 'numeric' })
 
 export function BadgeGem({ badge, earnedAt, reached }: { badge: Badge; earnedAt: number | undefined; reached: number }) {
-  const { name, text, icon: Icon, shape, colors, target, left } = badge
+  const { name, text, icon: Icon, shape, colors, target, left, isMoney } = badge
   const earned = earnedAt !== undefined
   const id = useId()
   const tilt = useTilt(16)
@@ -61,7 +61,7 @@ export function BadgeGem({ badge, earnedAt, reached }: { badge: Badge; earnedAt:
         {earned ? (
           <span className="text-dim money mt-1.5 text-[11px] leading-4">{dayFormat.format(earnedAt)}</span>
         ) : (
-          <span className="mt-2.5 block w-full px-2">
+          <span className={cx('mt-2.5 block w-full px-2', isMoney && 'own-money')}>
             <span aria-hidden className="bg-active block h-1 overflow-hidden rounded-full">
               <span className="bg-accent block h-full rounded-full" style={{ width: `${share * 100}%` }} />
             </span>

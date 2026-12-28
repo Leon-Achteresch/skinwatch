@@ -6,7 +6,7 @@ const ONLY_ONLINE = /^\/(api|3d|steam)(\/|$)/
 
 self.addEventListener('install', (event) => {
   self.skipWaiting()
-  event.waitUntil(caches.open(PAGES).then((cache) => cache.addAll(['/', '/theme.js'])))
+  event.waitUntil(caches.open(PAGES).then((cache) => cache.add('/theme.js')))
 })
 
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
@@ -16,23 +16,30 @@ self.addEventListener('fetch', (event) => {
   const { origin, pathname } = new URL(url)
   if (method !== 'GET' || origin !== self.location.origin || ONLY_ONLINE.test(pathname)) return
   if (pathname.startsWith('/assets/')) event.respondWith(assetFor(event))
-  else if (mode === 'navigate') event.respondWith(freshOrKept(event, '/', 'text/html', PATIENCE_MS))
-  else if (pathname === '/theme.js') event.respondWith(freshOrKept(event, pathname, 'javascript', 0))
+  else if (mode === 'navigate') event.respondWith(pageFor(event))
+  else if (pathname === '/theme.js') event.respondWith(themeFor(event))
 })
 
-async function freshOrKept(event, key, type, patience) {
+async function pageFor(event) {
   const cache = await caches.open(PAGES)
-  const kept = await cache.match(key)
+  const kept = await cache.match('/')
+  if (!kept) return fetch(event.request)
+  const fresh = fetch(event.request).then((response) => (response.status >= 400 ? kept : response))
+  const waited = new Promise((resolve) => setTimeout(resolve, PATIENCE_MS, kept))
+  return Promise.race([fresh, waited]).catch(() => kept)
+}
+
+async function themeFor(event) {
+  const cache = await caches.open(PAGES)
+  const kept = await cache.match('/theme.js')
   const fresh = fetch(event.request).then((response) => {
-    if (response.status >= 500 && kept) return kept
-    const belongs = response.ok && response.headers.get('content-type')?.includes(type)
-    if (belongs) event.waitUntil(cache.put(key, response.clone()))
+    const isScript = response.ok && response.headers.get('content-type')?.includes('javascript')
+    if (isScript) event.waitUntil(cache.put('/theme.js', response.clone()))
     return response
   })
   if (!kept) return fresh
   event.waitUntil(fresh.catch(() => undefined))
-  const waited = new Promise((resolve) => setTimeout(resolve, patience, kept))
-  return Promise.race([fresh, waited]).catch(() => kept)
+  return kept
 }
 
 async function assetFor(event) {

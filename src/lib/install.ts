@@ -68,7 +68,10 @@ export async function workOffline() {
   if (!import.meta.env.PROD || host !== 'http' || !navigator.serviceWorker) return
   await navigator.serviceWorker.register('/sw.js')
   await navigator.serviceWorker.ready
-  const kept = await caches.open('assets')
+  const [assets, pages] = await Promise.all([caches.open('assets'), caches.open('pages')])
   const loaded = performance.getEntriesByType('resource').filter(({ name }) => name.startsWith(`${location.origin}/assets/`))
-  await Promise.all(loaded.map(async ({ name }) => (await kept.match(name)) ?? kept.add(name)))
+  await Promise.all(loaded.map(async ({ name }) => (await assets.match(name)) ?? assets.add(name)))
+  const page = await fetch('/')
+  const running = document.querySelector('script[type=module]')?.getAttribute('src')
+  if (running && (await page.clone().text()).includes(running)) await pages.put('/', page)
 }

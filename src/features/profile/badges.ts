@@ -27,6 +27,7 @@ export interface Badge {
   target: number
   reach: (known: Known) => number
   left?: (reached: number) => string
+  isMoney?: boolean
 }
 
 const SHAPES = {
@@ -58,7 +59,7 @@ export const BADGES: Badge[] = [
   },
   {
     id: 'thousand', name: 'Vierstellig', text: 'Depot über 1.000 €', icon: Gem, shape: SHAPES.pentagon, colors: ['#6ee7b7', '#059669'],
-    target: FOUR_DIGITS, reach: ({ items }) => items.reduce((sum, owned) => sum + (stackValue(owned) ?? 0), 0), left: (reached) => `${formatRoundMoney(reached)} von 1.000 €`,
+    target: FOUR_DIGITS, reach: ({ items }) => items.reduce((sum, owned) => sum + (stackValue(owned) ?? 0), 0), left: (reached) => `${formatRoundMoney(reached)} von 1.000 €`, isMoney: true,
   },
   {
     id: 'loadout', name: 'Voll ausgerüstet', text: 'Eine Seite im Loadout komplett', icon: ShieldCheck, shape: SHAPES.shield, colors: ['#fdba74', '#ea580c'],

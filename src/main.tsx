@@ -43,7 +43,7 @@ if (host !== 'mock' && !page) {
 async function findSession() {
   if (showsLanding) void loadLanding().catch(() => undefined)
   const answer = await fetch('/api/session', { signal: AbortSignal.timeout(SESSION_MS) }).catch(() => null)
-  if (!answer?.ok) setConnection({ device: 'browser', mode: 'none', online: true })
+  if (answer?.status === 401) setConnection({ device: 'browser', mode: 'none', online: true })
 }
 
 function Content() {

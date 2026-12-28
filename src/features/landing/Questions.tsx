@@ -36,7 +36,7 @@ const QUESTIONS: { question: string; answer: ReactNode }[] = [
     question: 'Was passiert mit meinen Daten?',
     answer: (
       <>
-        Sie liegen in deinem Konto auf dem Server, ohne Werbung und ohne Tracking. Mitnehmen und löschen kannst du sie selbst in den Einstellungen.
+        Sie liegen in deinem Konto auf dem Server, ohne Werbung und ohne Tracking. Mitnehmen und löschen kannst du sie in den Einstellungen.
         Alles Weitere steht in der{' '}
         <PageLink page="datenschutz" className="text-ink underline underline-offset-3">
           Datenschutzerklärung

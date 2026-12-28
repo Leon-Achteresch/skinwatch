@@ -7,7 +7,7 @@ const MOST = 110
 
 const isAtTop = (from: EventTarget, root: Element) => {
   for (let node = from instanceof Element ? from : null; node; node = node.parentElement) {
-    if (node.scrollTop > 0) return false
+    if (node.scrollTop > 0 || node.localName === 'dialog') return false
     if (node === root) return true
   }
   return false

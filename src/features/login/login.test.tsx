@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { expectKeptNowhere, renderWithBackend } from '@/features/settings/testing'
 import { setBackend } from '@/lib/api'
 import { type ConnectionStatus, getPlatform, setConnection } from '@/lib/platform'
+import { setPrivate } from '@/lib/privacy'
 import { createQueryClient, useAppState } from '@/lib/queries'
 import { LoginGate } from './LoginGate'
 import { LoginScreen } from './LoginScreen'
@@ -283,6 +284,7 @@ test('asks for the server only in an app that was built without one', async () =
 
 test('comes back to the login when the server ends the session and forgets what it knew', async () => {
   for (const key of ['last', 'recent', 'tryon', 'steps', 'theme', 'news']) localStorage.setItem(`skinwatch.${key}`, '{}')
+  setPrivate(true)
   const { client } = renderWithBackend(
     <LoginGate login={<LoginScreen />}>
       <Content />
@@ -294,6 +296,7 @@ test('comes back to the login when the server ends the session and forgets what 
   expect(getPlatform().mode).toBe('none')
   expect(client.getQueryCache().getAll()).toEqual([])
   expect(Object.keys(localStorage).sort()).toEqual(['skinwatch.news', 'skinwatch.theme'])
+  expect(document.documentElement).not.toHaveAttribute('data-private')
 })
 
 test('follows a login and a logout in the other window', async () => {

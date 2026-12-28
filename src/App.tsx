@@ -28,7 +28,7 @@ import { TryOnView } from './features/tryon/TryOnView'
 import { errorCode, on } from './lib/api'
 import { cx } from './lib/cx'
 import { formatAgo, splitName } from './lib/format'
-import { useViewInHistory } from './lib/navigation'
+import { closeLayers, useViewInHistory } from './lib/navigation'
 import { shortcut, usePlatform } from './lib/platform'
 import { setPrivate, usePrivate } from './lib/privacy'
 import { PULL_DISTANCE, usePull } from './lib/pull'
@@ -61,6 +61,7 @@ const VIEWS: { id: View; label: string; short?: string; words?: string; icon: Lu
   { id: 'settings', label: 'Einstellungen', icon: Settings2, component: SettingsView },
 ]
 
+const TITLE = document.title
 const VIEW_IDS = VIEWS.map(({ id }) => id)
 const SIDEBAR = VIEWS.filter(({ id }) => id !== 'profile' && id !== 'settings')
 const TABS = VIEWS.filter(({ id }) => ['home', 'plan', 'loadout', 'inventory', 'profile'].includes(id))
@@ -77,7 +78,7 @@ function takeLinkedItem(): string | null {
 
 export function App() {
   const [viewId, setViewInHistory] = useViewInHistory(VIEW_IDS, 'home')
-  const [place, setPlace] = useState<{ name?: SettingsSection | AlertTab; visit: number }>({ visit: 0 })
+  const [place, setPlace] = useState<{ view?: View; name?: SettingsSection | AlertTab; visit: number }>({ visit: 0 })
   const [skin, setSkin] = useState<{ name: string; id: number } | null>(null)
   const [searching, setSearching] = useState(false)
   const [notified, setNotified] = useState(false)
@@ -90,32 +91,43 @@ export function App() {
   useCopiedLists()
   useFreshInventory(online && !!state.data?.account)
 
-  const openItem = useCallback((name: string) => setSkin((current) => ({ name, id: (current?.id ?? 0) + 1 })), [])
+  const spot = place.view === viewId ? place.name : undefined
+  const opened = useRef(0)
+  const openItem = useCallback((name: string) => {
+    closeLayers()
+    setSkin({ name, id: ++opened.current })
+  }, [])
   const closeItem = () => setSkin(null)
   const goTo = useCallback<ViewProps['goTo']>(
     (id, name) => {
       setSkin(null)
-      setNotified(false)
-      setPlace(({ visit }) => ({ name, visit: visit + 1 }))
+      setPlace(({ visit }) => ({ view: id, name, visit: visit + 1 }))
       setViewInHistory(id)
     },
     [setViewInHistory],
   )
-  useEarnBadges(goTo, !!state.data?.settings.onboardingDone)
+  const jumpTo = useCallback<ViewProps['goTo']>(
+    (...target) => {
+      closeLayers()
+      goTo(...target)
+    },
+    [goTo],
+  )
+  useEarnBadges(jumpTo, !!state.data?.settings.onboardingDone)
   const theme = useTheme()
   const hides = usePrivate()
   const actions = useMemo<Action[]>(
     () => [
-      ...VIEWS.map(({ id, label, words, icon }, index) => ({ label, words, icon, hint: <Kbd>{shortcut(id === 'settings' ? ',' : String(index + 1))}</Kbd>, run: () => goTo(id) })),
+      ...VIEWS.map(({ id, label, words, icon }, index) => ({ label, words, icon, hint: <Kbd>{shortcut(id === 'settings' ? ',' : String(index + 1))}</Kbd>, run: () => jumpTo(id) })),
       { label: 'Preise aktualisieren', words: 'neu laden', icon: RefreshCw, hint: <Kbd>{shortcut('R')}</Kbd>, run: refreshPrices },
       { label: theme === 'light' ? 'Dunkel anzeigen' : 'Hell anzeigen', words: 'Aussehen Theme Modus hell dunkel', icon: Contrast, run: () => setTheme(theme === 'light' ? 'dark' : 'light') },
       { label: hides ? 'Depotwert anzeigen' : 'Depotwert verbergen', words: 'Beträge Geld ausblenden privat', icon: hides ? Eye : EyeOff, run: () => setPrivate(!hides) },
-      { label: 'Passwort und Sicherheit', words: 'Geräte Code Konto', icon: KeyRound, run: () => goTo('settings', 'security') },
-      { label: 'Mitteilungen einstellen', words: 'Benachrichtigungen Push', icon: BellRing, run: () => goTo('settings', 'notifications') },
-      { label: 'Daten exportieren', words: 'Konto löschen Datenschutz Export', icon: Download, run: () => goTo('settings', 'data') },
-      { label: 'Hilfe', words: 'Fragen Tastenkürzel Fehler melden', icon: LifeBuoy, run: () => goTo('settings', 'help') },
+      { label: 'Passwort und Sicherheit', words: 'Geräte Code Konto', icon: KeyRound, run: () => jumpTo('settings', 'security') },
+      { label: 'Mitteilungen einstellen', words: 'Benachrichtigungen Push', icon: BellRing, run: () => jumpTo('settings', 'notifications') },
+      { label: 'Daten exportieren', words: 'Konto löschen Datenschutz Export', icon: Download, run: () => jumpTo('settings', 'data') },
+      { label: 'Hilfe', words: 'Fragen Tastenkürzel Fehler melden', icon: LifeBuoy, run: () => jumpTo('settings', 'help') },
     ],
-    [goTo, refreshPrices, theme, hides],
+    [jumpTo, refreshPrices, theme, hides],
   )
 
   useEffect(() => {
@@ -128,14 +140,14 @@ export function App() {
       }),
       on('open-view', (path) => {
         const [id, name] = path.split('/') as [View, SettingsSection | AlertTab | undefined]
-        if (VIEW_IDS.includes(id)) goTo(id, name)
+        if (VIEW_IDS.includes(id)) jumpTo(id, name)
       }),
     ]
     return () => {
       window.removeEventListener('popstate', takeLinkedItem)
       for (const subscription of subscriptions) void subscription.then((stop) => stop())
     }
-  }, [openItem, goTo])
+  }, [openItem, jumpTo])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -143,14 +155,14 @@ export function App() {
       const view = VIEWS[Number(event.key) - 1]
       if (event.key === 'k') setSearching(true)
       else if (event.key === 'r') refreshPrices()
-      else if (event.key === ',') goTo('settings')
-      else if (view) goTo(view.id)
+      else if (event.key === ',') jumpTo('settings')
+      else if (view) jumpTo(view.id)
       else return
       event.preventDefault()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [refreshPrices, goTo])
+  }, [refreshPrices, jumpTo])
 
   const data = state.data
   const unseen = data?.unseenAlerts ?? 0
@@ -159,6 +171,13 @@ export function App() {
     document.title = `${unseen ? `(${unseen}) ` : ''}${label} · Skinwatch`
     void (unseen ? navigator.setAppBadge?.(unseen) : navigator.clearAppBadge?.())?.catch(() => undefined)
   }, [unseen, label])
+  useEffect(
+    () => () => {
+      document.title = TITLE
+      void navigator.clearAppBadge?.().catch(() => undefined)
+    },
+    [],
+  )
 
   if (data && !data.settings.onboardingDone) return <Onboarding state={data} />
 
@@ -168,10 +187,10 @@ export function App() {
   const refreshing = online && data?.refreshing
   const freshness = unreachable ? 'Keine Verbindung' : data?.lastRefreshAt ? `Preise ${formatAgo(data.lastRefreshAt)}` : 'Noch keine Preise'
   const parent = PARENT[viewId]
-  const back = viewId === 'settings' && place.name ? 'settings' : parent
+  const back = viewId === 'settings' && spot ? 'settings' : parent
   const greets = viewId === 'home' && !skin
   const choose = (id: View) => {
-    if (id === viewId && !skin && !place.name) main.current?.scrollTo({ top: 0, behavior: 'smooth' })
+    if (id === viewId && !skin && !spot) main.current?.scrollTo({ top: 0, behavior: 'smooth' })
     else goTo(id)
   }
 
@@ -279,7 +298,7 @@ export function App() {
             {(handlers) => (
               <motion.main
                 ref={main}
-                key={place.name ? `${viewId}-${place.visit}` : viewId}
+                key={spot ? `${viewId}-${place.visit}` : viewId}
                 layoutScroll
                 inert={skin !== null}
                 initial={{ opacity: 0, y: 8 }}
@@ -294,8 +313,8 @@ export function App() {
                     openItem={openItem}
                     openSearch={() => setSearching(true)}
                     goTo={goTo}
-                    section={viewId === 'settings' ? (place.name as SettingsSection) : undefined}
-                    tab={viewId === 'alerts' ? (place.name as AlertTab) : undefined}
+                    section={viewId === 'settings' ? (spot as SettingsSection) : undefined}
+                    tab={viewId === 'alerts' ? (spot as AlertTab) : undefined}
                     covered={skin !== null}
                   />
                 )}

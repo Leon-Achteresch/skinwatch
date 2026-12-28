@@ -239,3 +239,46 @@ test('shows what happened behind the bell and jumps on from there', async () => 
   expect(screen.queryByRole('dialog', { name: 'Mitteilungen' })).not.toBeInTheDocument()
   expect(await screen.findByRole('radio', { name: /^Schnäppchen/ })).toBeChecked()
 })
+
+test('a tapped message comes to the front of everything that is open', async () => {
+  const { emit } = renderWithBackend(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: /^Mitteilungen/ }))
+  await userEvent.keyboard('{Meta>}k{/Meta}')
+  expect(screen.getAllByRole('dialog')).toHaveLength(2)
+  emit('open-item', 'AWP | Asiimov (Field-Tested)')
+  expect(screen.getByRole('region', { name: /^Skin AWP/ })).toBeInTheDocument()
+  await settled()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await back()
+  expect(screen.queryByRole('region', { name: /^Skin AWP/ })).not.toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: /^Mitteilungen/ }))
+  emit('open-view', 'alerts/bargains')
+  expect(await screen.findByRole('radio', { name: /^Schnäppchen/ })).toBeChecked()
+  await settled()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('going back opens the view as usual, not at the place of the view before', async () => {
+  startAt('/#alerts')
+  renderWithBackend(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: /^Mitteilungen/ }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Mitteilungen einstellen' }))
+  expect(await screen.findByRole('heading', { name: 'Einstellungen' })).toBeInTheDocument()
+  await settled()
+  await back()
+  expect(await screen.findByRole('radio', { name: /^Ziele/ })).toBeChecked()
+})
+
+test('leaves neither a number nor a view in the title after signing out', async () => {
+  const [setAppBadge, clearAppBadge] = [vi.fn(async () => undefined), vi.fn(async () => undefined)]
+  Object.assign(navigator, { setAppBadge, clearAppBadge })
+  const { unmount } = renderWithBackend(<App />)
+  await waitFor(() => expect(document.title).toMatch(/^\(\d+\) Start · Skinwatch$/))
+  expect(setAppBadge).toHaveBeenCalled()
+  clearAppBadge.mockClear()
+  unmount()
+  expect(document.title).not.toMatch(/Start|\d/)
+  expect(clearAppBadge).toHaveBeenCalled()
+  Object.assign(navigator, { setAppBadge: undefined, clearAppBadge: undefined })
+})

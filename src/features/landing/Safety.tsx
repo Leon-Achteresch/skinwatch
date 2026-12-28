@@ -18,7 +18,7 @@ const HIDDEN: { icon: LucideIcon; text: string }[] = [
 const PROMISES: { icon: LucideIcon; title: string; text: string }[] = [
   { icon: Hand, title: 'Handelt nie selbst', text: 'Skinwatch rechnet und verlinkt. Jeden Kauf und jeden Verkauf machst du selbst.' },
   { icon: Code, title: 'Nichts versteckt', text: 'Der ganze Quellcode liegt offen auf GitHub. Jeder kann nachsehen, was Skinwatch tut.' },
-  { icon: Trash2, title: 'Jederzeit weg', text: 'Du kannst deine Daten mitnehmen und dein Konto selbst löschen, ohne jemanden zu fragen.' },
+  { icon: Trash2, title: 'Jederzeit weg', text: 'Du kannst deine Daten mitnehmen und dein Konto löschen, wann immer du willst.' },
 ]
 
 export const Safety = () => (

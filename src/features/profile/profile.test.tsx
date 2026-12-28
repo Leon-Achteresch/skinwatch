@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { InventoryItem } from '@/bindings/InventoryItem'
@@ -7,6 +7,7 @@ import { renderWithBackend } from '@/features/settings/testing'
 import { createMockBackend } from '@/lib/mock'
 import { earnedNow, type Known, mostFilled } from './badges'
 import { ProfileEditor } from './ProfileEditor'
+import { ProfileView } from './ProfileView'
 import { useEarnBadges } from './useEarnBadges'
 import { nameOf, pictureOf } from './useMe'
 
@@ -89,4 +90,16 @@ test('asks once for all new badges together and says so', async () => {
   expect(goTo).toHaveBeenCalledWith('profile')
   const asked = call.mock.calls.filter(([name]) => name === 'earn_badges')
   expect(asked).toEqual([['earn_badges', { ids: expect.arrayContaining(['steam', 'goal', 'hit']) }]])
+})
+
+test('does not claim an empty inventory while it is unknown, and hides how much is missing for a badge', async () => {
+  const mock = createMockBackend()
+  const inventory = await mock.call('get_inventory')
+  const view = <ProfileView openItem={vi.fn()} openSearch={vi.fn()} goTo={vi.fn()} />
+  renderWithBackend(view, { get_inventory: () => Promise.reject({ code: 'steam_busy', message: 'Steam antwortet nicht.' }) })
+  const skins = await screen.findByText('Skins')
+  expect(skins.nextSibling).toHaveTextContent('offen')
+  cleanup()
+  renderWithBackend(view, { get_inventory: async () => ({ ...inventory, items: inventory.items.slice(0, 1) }) })
+  expect((await screen.findByText(/ von 1\.000 €$/)).closest('.own-money')).toBeInTheDocument()
 })
