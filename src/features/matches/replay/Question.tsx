@@ -27,7 +27,7 @@ export function Question({ scene, count, all, onDone }: { scene: Scene; count: n
       initial={{ opacity: 0, y: 30, scale: 0.95 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 16 }}
-      className="border-line bg-surface absolute inset-x-3 bottom-3 mx-auto max-w-140 rounded-2xl border p-4"
+      className="border-line bg-surface pointer-events-auto mx-auto w-[calc(100%-1.5rem)] max-w-140 rounded-2xl border p-4"
     >
       <p className="label-mono">
         Frage {Math.min(count + 1, all)} von {all}

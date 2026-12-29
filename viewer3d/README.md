@@ -12,17 +12,22 @@ Modelle, Texturen und Shader gehören Valve und sind nur für den privaten Gebra
 
 ## Dateien bauen
 
-Voraussetzung: macOS, 45 GB frei, `node` ab 24, `git`, `curl` und `cwebp` (`brew install webp`). Ein Steam-Konto oder das Spiel braucht es nicht.
+Voraussetzung: macOS, 45 GB frei, `node` ab 24, `bun`, `git`, `curl` und `cwebp` (`brew install webp`). Ein Steam-Konto oder das Spiel braucht es nicht.
 
 1. `nice -n 15 viewer3d/build.sh`
-2. Etwa zwei Stunden warten. Beim ersten Mal lädt es rund 11 GB, danach macht es nur Neues.
+2. Etwa drei Stunden warten. Beim ersten Mal lädt es rund 11 GB, danach macht es nur Neues.
 3. Der fertige Ordner ist `viewer3d/work/delivery`.
 
 Alles landet in `viewer3d/work`. Mit `CS2_DIR=/anderer/ordner` liegt es woanders. `EXTRACT_JOBS` und `PACK_JOBS` sagen, wie viele Prozesse gleichzeitig rechnen (sonst 3).
 
 ## Nur die Karten für Matches
 
-`cd viewer3d/pipeline && node maps.mjs` lädt etwa 100 MB und schreibt Wände und Übersichtsbilder nach `delivery/maps`. Das dauert wenige Minuten und braucht nur `node` und `cwebp`. Der Server gibt die Karten erst heraus, wenn im selben Ordner auch die `index.html` aus dem ganzen Bau liegt.
+1. `cd viewer3d/pipeline && node maps.mjs` lädt etwa 100 MB und schreibt Wände und Übersichtsbilder nach `delivery/maps`. Das dauert wenige Minuten und braucht nur `node` und `cwebp`.
+2. `bun light.ts ../work/delivery/maps` rechnet Farben, Flächen und Licht jeder Karte vor und schreibt `<Karte>.world`. Das dauert 1 bis 6 Minuten pro Karte. Einzelne Karten: `bun light.ts ../work/delivery/maps de_mirage de_nuke`. `WORKERS=3` begrenzt, wie viele Kerne rechnen.
+
+Fehlt eine `.world`-Datei, baut das Gerät die Karte aus den Wänden selbst, mit gröberem Licht. Nach Änderungen an `src/features/matches/replay/world` (Flächen, Licht, Farben, Dateiformat) laufen beide Schritte neu. Texturen, Himmel, Waffen, Figuren und Töne der Match-Ansicht rechnet die App selbst aus, dafür gibt es keine Dateien.
+
+Der Server gibt die Karten erst heraus, wenn im selben Ordner auch die `index.html` aus dem ganzen Bau liegt.
 
 ## Auf den Server bringen
 

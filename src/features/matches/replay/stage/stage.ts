@@ -1,0 +1,594 @@
+import { ACESFilmicToneMapping, Color, GridHelper, Matrix4, PCFShadowMap, PerspectiveCamera, PMREMGenerator, PointLight, Scene, type Texture, Vector3, WebGLRenderer } from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { SunLight } from 'three/addons/lights/SunLight.js'
+import type { MatchReport } from '@/bindings/MatchReport'
+import { type Pose, poseAt, type Recording } from '../decode'
+import { newAround, thingMaterial } from '../world/shading'
+import { newSky } from '../world/sky'
+import type { News, Task } from '../world/worker'
+import { World } from '../world/world'
+import { Effects } from './effects'
+import { type Fall, fallen, simulate } from './fall'
+import { Figure } from './figure'
+import { factsOf } from './guns'
+import { Pace } from './pace'
+import { aimOf, type Doing, eyesOf, type Posture, RADIANS, smooth, standing } from './posture'
+import { chance, Puffs } from './puffs'
+import { Screen } from './screen'
+import { floorOf } from './spread'
+import { lastBefore, type Story } from './story'
+import { type Moves, ViewModel } from './view'
+
+export type CameraMode = 'eyes' | 'follow' | 'fly' | 'above'
+
+export interface Wish {
+  round: number
+  tick: number
+  mode: CameraMode
+  focus: number | null
+  seesThrough: boolean
+}
+
+export interface Progress {
+  part: number
+  isDone: boolean
+  hasFailed: boolean
+}
+
+const FOV = 74
+const FOV_HANDS = 55
+const FOV_ABOVE = 42
+const NARROW = 1.25
+const WIDEST = 104
+const EXPOSURE = 0.54
+const CUT_ABOVE = 112
+const THROW = [-22, 10] as const
+const SWING = 28
+const PLANT = 205
+const JUMP = 48
+const HURT = 44
+const FLY = 620
+const FLASH_LIGHT = 5
+const NEVER = Infinity
+const SHARP = { small: 1.5, large: 2 }
+const MOST_PIXELS = 4_200_000
+
+const nearest = (from: number, to: number, share: number) => from + (to - from) * share
+
+export class Stage {
+  readonly ears = { at: new Vector3(), ahead: new Vector3(1, 0, 0), up: new Vector3(0, 0, 1) }
+  private readonly recording: Recording
+  private readonly report: MatchReport
+  private readonly renderer: WebGLRenderer
+  private readonly scene = new Scene()
+  private readonly inner = new Scene()
+  private readonly camera = new PerspectiveCamera(FOV, 1, 2, 30_000)
+  private readonly close = new PerspectiveCamera(FOV_HANDS, 1, 0.4, 400)
+  private readonly orbit = new PerspectiveCamera()
+  private readonly above: OrbitControls
+  private readonly around: OrbitControls
+  private readonly world: World
+  private readonly figures: Figure[]
+  private readonly effects: Effects
+  private readonly view: ViewModel
+  private readonly flash: Puffs
+  private readonly light = new PointLight(0xffb45e, 0, 420, 1.6)
+  private readonly lit = newAround()
+  private readonly near = newAround()
+  private readonly screen = new Screen()
+  private readonly pace = new Pace(() => (this.isStale = true))
+  private readonly environment: Texture
+  private readonly resize: ResizeObserver
+  private readonly keys = new Set<string>()
+  private readonly falls = new Map<number, Fall>()
+  private readonly postures: (Posture | null)[] = []
+  private worker: Worker | null = null
+  private mode: CameraMode | null = null
+  private focus: number | null = null
+  private round = -1
+  private tick = -NEVER
+  private last = 0
+  private yaw = 0
+  private fov = FOV
+  private cut = NaN
+  private poses: (Pose | null)[] = []
+  private reach = 0
+  private hasGround = false
+  private isStale = false
+  private unit = 1
+
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly story: Story, private readonly me: number | null, private readonly isSmall: boolean) {
+    const { recording, report } = story
+    this.recording = recording
+    this.report = report
+    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+    const { renderer, scene, inner } = this
+    renderer.toneMapping = ACESFilmicToneMapping
+    renderer.toneMappingExposure = EXPOSURE
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = PCFShadowMap
+    for (const camera of [this.camera, this.close, this.orbit]) camera.up.set(0, 0, 1)
+    this.world = new World(report.map, scene, Math.min(isSmall ? 4 : 8, renderer.capabilities.getMaxAnisotropy()), !isSmall)
+    const { mood, air, detail } = this.world
+    const heaven = new Scene()
+    heaven.add(newSky(mood, air, { value: null }, { value: 0 }))
+    const maker = new PMREMGenerator(renderer)
+    this.environment = maker.fromScene(heaven, 0, 1, 30_000).texture
+    maker.dispose()
+    scene.environment = inner.environment = this.environment
+    this.figures = report.players.map(({ name }, index) => new Figure(scene, air, name, index === me))
+    this.effects = new Effects(air, detail, this.story, (x, y, z, into) => this.world.around(x, y, z, into), mood.sun)
+    scene.add(this.effects.group, this.light)
+    this.view = new ViewModel(thingMaterial({}, air, this.lit))
+    this.flash = new Puffs(air, detail, 24)
+    const sun = new SunLight(new Color(...mood.sunlight), Math.PI)
+    sun.position.set(...mood.sun)
+    inner.add(this.view.root, this.flash.mesh, sun)
+    this.above = new OrbitControls(this.camera, canvas)
+    Object.assign(this.above, { enableDamping: true, dampingFactor: 0.12, maxPolarAngle: 1.45, minDistance: 160, maxDistance: 9_000, zoomToCursor: true })
+    this.around = new OrbitControls(this.orbit, canvas)
+    Object.assign(this.around, { enableDamping: true, dampingFactor: 0.14, enablePan: false, minPolarAngle: 0.08, maxPolarAngle: 3.06 })
+    canvas.ownerDocument.addEventListener('keydown', this.press)
+    canvas.ownerDocument.addEventListener('keyup', this.press)
+    this.resize = new ResizeObserver(() => (this.isStale = true))
+    this.resize.observe(canvas.parentElement ?? canvas)
+    this.fit()
+  }
+
+  private readonly press = ({ type, code, metaKey, ctrlKey }: KeyboardEvent) => {
+    if (type === 'keydown' && this.mode === 'fly' && !metaKey && !ctrlKey) this.keys.add(code)
+    else this.keys.delete(code)
+  }
+
+  private fit() {
+    this.isStale = false
+    const { clientWidth, clientHeight } = this.canvas.parentElement ?? this.canvas
+    if (!clientWidth || !clientHeight) return
+    const sharp = Math.min(devicePixelRatio, this.isSmall ? SHARP.small : SHARP.large, Math.sqrt(MOST_PIXELS / (clientWidth * clientHeight)))
+    this.renderer.setPixelRatio(sharp * this.pace.share)
+    this.renderer.setSize(clientWidth, clientHeight, false)
+    this.camera.aspect = this.close.aspect = clientWidth / clientHeight
+    this.close.fov = this.widened(FOV_HANDS)
+    this.close.updateProjectionMatrix()
+    this.camera.updateProjectionMatrix()
+  }
+
+  private widened(fov: number) {
+    const { aspect } = this.camera
+    return aspect >= NARROW ? fov : Math.min(WIDEST, (2 * Math.atan((Math.tan((fov / 2) * RADIANS) * NARROW) / aspect)) / RADIANS)
+  }
+
+  build(walls: ArrayBuffer | null, world: ArrayBuffer | null, onProgress: (progress: Progress) => void) {
+    const giveUp = () => {
+      this.flat()
+      onProgress({ part: 1, isDone: true, hasFailed: true })
+    }
+    if (!walls) return giveUp()
+    const worker = new Worker(new URL('../world/worker.ts', import.meta.url), { type: 'module' })
+    this.worker = worker
+    worker.onerror = giveUp
+    worker.onmessage = ({ data }: MessageEvent<News>) => {
+      if ('failed' in data) return giveUp()
+      this.world.take(data)
+      if ('rays' in data) {
+        this.falls.clear()
+        this.effects.setRays(this.world.rays)
+      }
+      const isDone = this.world.isShown && this.world.rays !== null
+      onProgress({ part: 'part' in data ? data.part : isDone ? 1 : 0, isDone, hasFailed: false })
+      if (isDone) worker.terminate()
+    }
+    worker.postMessage({ map: this.report.map, walls, world } satisfies Task)
+  }
+
+  private flat() {
+    if (this.hasGround) return
+    this.hasGround = true
+    const grid = new GridHelper(8_000, 80, 0x525252, 0x2a2a2d)
+    const first = this.recording.rounds[0]?.tracks[0]
+    grid.rotation.x = Math.PI / 2
+    grid.position.set(first?.x[0] ?? 0, first?.y[0] ?? 0, (first?.z[0] ?? 0) - 1)
+    this.scene.add(grid)
+  }
+
+  private sideOf(player: number) {
+    return this.report.rounds[this.round]?.sides[this.report.players[player]!.team] ?? 't'
+  }
+
+  private outfitOf(player: number, helmet: boolean) {
+    return { side: this.sideOf(player), helmet, isMe: player === this.me }
+  }
+
+  private throwOf(player: number, tick: number): number | null {
+    for (const { path } of this.story.throws[player]!) {
+      const since = tick - path[0]![0]
+      if (since >= THROW[0] && since <= THROW[1]) return since
+    }
+    return null
+  }
+
+  private doingOf(player: number, pose: Pose, tick: number): Doing {
+    const { story } = this
+    const facts = factsOf(pose.weapon)
+    const shot = story.since(story.shots[player]!, tick)
+    const loading = story.since(story.reloads[player]!, tick)
+    const swing = story.since(story.swings[player]!, tick) / SWING
+    const thrown = facts.hold === 'throw' ? this.throwOf(player, tick) : null
+    const isLoading = loading <= pose.drawn && loading <= shot && loading < facts.reload * 64
+    return {
+      facts,
+      sinceShot: shot <= pose.drawn ? shot : NEVER,
+      reload: isLoading ? loading / (facts.reload * 64) : null,
+      throwing: thrown === null ? null : (thrown - THROW[0]) / (THROW[1] - THROW[0]),
+      stab: swing < 1 ? swing : null,
+    }
+  }
+
+  private fallOf(player: number, end: number): Fall | null {
+    const key = this.round * 100 + player
+    let fall = this.falls.get(key)
+    if (!fall) {
+      const pose = poseAt(this.recording, this.round, player, end)
+      if (!pose) return null
+      const kill = this.story.deathOf(this.round, player, end + 32)
+      const killer = kill && kill.killer !== null && kill.killer !== player ? poseAt(this.recording, this.round, kill.killer, end) : null
+      const push = killer ? new Vector3(pose.x - killer.x, pose.y - killer.y, (pose.z - killer.z) * 0.4).normalize().multiplyScalar(1.7).setZ(0.25) : new Vector3(chance(end) - 0.5, chance(end + 1) - 0.5, 0.6)
+      fall = simulate(standing(pose, this.doingOf(player, pose, end), this.world.rays), end, new Vector3(pose.vx, pose.vy, pose.vz), push, !!kill?.headshot, pose.z, this.world.rays)
+      this.falls.set(key, fall)
+    }
+    return fall
+  }
+
+  private figure(player: number, tick: number, { mode, focus, seesThrough }: Wish, pace: number) {
+    const figure = this.figures[player]!
+    const pose = this.poses[player] ?? null
+    this.postures[player] = null
+    const [first, end] = this.story.spanOf(this.round, player)
+    if (!pose || tick < first) return figure.hide()
+    const isAlive = pose.alive || tick <= end
+    const fall = isAlive ? null : this.fallOf(player, end)
+    if (!isAlive && !fall) return figure.hide()
+    const posture = fall ? fallen(fall, tick) : standing(pose, this.doingOf(player, pose, tick), this.world.rays)
+    this.postures[player] = posture
+    const { x, y, z } = posture.at.chest
+    this.world.around(x, y, z, figure.around, pace)
+    const isOwn = mode === 'eyes' && player === focus
+    const weapon = fall ? (poseAt(this.recording, this.round, player, end)?.weapon ?? '') : pose.weapon
+    figure.show(posture, { side: this.sideOf(player), helmet: pose.helmet }, weapon, {
+      isAlive, hasLabel: mode !== 'eyes', hasRing: mode === 'above', isFocused: player === focus, isGhost: (seesThrough || mode === 'above') && !isOwn,
+      unit: this.unit, away: this.camera.position.distanceTo(posture.at.pelvis), yaw: pose.yaw * RADIANS,
+    })
+    figure.material.colorWrite = figure.material.depthWrite = !(isOwn && isAlive)
+  }
+
+  private movesOf(player: number, pose: Pose, tick: number, doing: Doing): Moves {
+    const { story } = this
+    const shots = story.shots[player]!
+    const index = lastBefore(shots, tick)
+    const turn = [3, 6, 9].reduce((sum, back) => {
+      const old = poseAt(this.recording, this.round, player, tick - back)
+      return [sum[0]! + (old ? pose.yaw - old.yaw : 0) / 3, sum[1]! + (old ? pose.pitch - old.pitch : 0) / 3]
+    }, [0, 0])
+    const held = (value: number) => Math.max(-14, Math.min(14, value))
+    const planting = story.since(story.plants[player]!, tick) / PLANT
+    const { sinceShot, reload, throwing, stab, facts } = doing
+    return {
+      sinceShot, reload, throwing, swing: stab,
+      shots: sinceShot === NEVER ? 0 : story.spray(player, tick, facts.gap) + 1,
+      thrown: throwing !== null && throwing >= -THROW[0] / (THROW[1] - THROW[0]),
+      planting: planting < 1 && facts.hold === 'bomb' ? planting : null,
+      lagYaw: held(-turn[0]!), lagPitch: held(turn[1]!),
+      shells: Array.from({ length: 5 }, (_, back) => shots[index - back]).filter((at) => at !== undefined && tick - at <= pose.drawn).map((at) => ({ since: tick - at!, seed: chance(at!) })),
+    }
+  }
+
+  private hands(player: number, pose: Pose, tick: number) {
+    const doing = this.doingOf(player, pose, tick)
+    const { facts, sinceShot } = doing
+    this.view.show(pose, pose.weapon, this.outfitOf(player, pose.helmet), this.movesOf(player, pose, tick, doing))
+    this.flash.begin(tick)
+    if (sinceShot < 2.2 && !facts.quiet && facts.hold !== 'zap') {
+      const seed = chance(tick - sinceShot)
+      const at = this.view.muzzle.clone().applyMatrix4(this.view.root.matrix)
+      const bright = 1 - sinceShot / 2.6
+      this.flash.add('star', at.x, at.y, at.z, 2.6 + facts.kick * 0.9 + seed, seed * 6.3, [5.2, 3.4, 1.4], bright * 0.9, seed)
+      this.flash.add('glow', at.x, at.y, at.z, 7.5 + facts.kick * 2.4, 0, [4.2, 1.6, 0.34], bright * 0.34, 0)
+    }
+  }
+
+  private aim(at: Vector3, yaw: number, pitch: number, roll = 0) {
+    const { ahead, left, up } = aimOf(yaw, Math.max(-89.9, Math.min(89.9, pitch)))
+    this.camera.position.copy(at)
+    this.camera.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(left.negate(), up, ahead.negate()))
+    if (roll) this.camera.rotateZ(roll * RADIANS)
+  }
+
+  private lens(fov: number, pace = 1) {
+    this.fov = nearest(this.fov, fov, pace)
+    const wanted = this.widened(this.fov)
+    this.unit = (2 * Math.tan((wanted / 2) * RADIANS)) / Math.max(1, this.canvas.clientHeight)
+    if (Math.abs(this.camera.fov - wanted) < 0.01) return
+    this.camera.fov = wanted
+    this.camera.updateProjectionMatrix()
+  }
+
+  private tremor(at: Vector3, tick: number) {
+    let strong = 0
+    const feel = (x: number, y: number, z: number, since: number, power: number, reach: number) => {
+      if (since < 0 || since > 90) return
+      strong = Math.max(strong, power * Math.max(0, 1 - Math.hypot(at.x - x, at.y - y, at.z - z) / reach) * Math.exp(-since / (8 + power * 3)))
+    }
+    for (const { kind, burst, path } of this.recording.grenades) {
+      if (kind === 'he' && burst !== null && path.length) feel(path.at(-1)![1], path.at(-1)![2], path.at(-1)![3], tick - burst, 1.6, 620)
+    }
+    const { end, reason } = this.report.rounds[this.round]!
+    const bomb = reason === 'exploded' && tick >= end ? this.story.bombIn(this.round, tick) : null
+    if (bomb && bomb.kind !== 'carried') feel(bomb.at.x, bomb.at.y, bomb.at.z, tick - end, 5, 3_200)
+    return strong
+  }
+
+  private fromEyes(player: number, pose: Pose, tick: number, pace: number) {
+    const facts = factsOf(pose.weapon)
+    const shot = this.story.since(this.story.shots[player]!, tick)
+    const kick = shot < 30 && shot <= pose.drawn ? facts.kick * Math.exp(-shot / 5) * smooth(-0.6, 1.4, shot) : 0
+    let [nod, roll] = [kick * 0.5, 0]
+    for (const [at, , victim, damage] of this.recording.hurts ?? []) {
+      const since = tick - at
+      if (victim !== player || since < 0 || since > 30) continue
+      const hit = Math.min(1, damage / 50) * Math.exp(-since / 6) * smooth(-0.5, 2, since)
+      nod += hit * 1.6
+      roll += hit * (chance(at) - 0.5) * 5
+    }
+    const eyes = eyesOf(pose)
+    const shaken = this.tremor(eyes, tick)
+    nod += shaken * Math.sin(tick * 1.1)
+    roll += shaken * Math.sin(tick * 0.83 + 1)
+    this.aim(eyes, pose.yaw + shaken * 0.6 * Math.sin(tick * 0.97 + 2), pose.pitch - nod, roll)
+    this.lens(pose.zoom && facts.zooms ? (facts.zooms[pose.zoom - 1] ?? facts.zooms.at(-1)!) : FOV, pace)
+  }
+
+  private limited(from: Vector3, way: Vector3, far: number) {
+    const free = this.world.rays?.far(from.x, from.y, from.z, way.x, way.y, way.z, far + 12) ?? Infinity
+    return Math.max(4, Math.min(far, free - 10))
+  }
+
+  private fromDeath(player: number, end: number, tick: number) {
+    const posture = this.postures[player]
+    const pose = poseAt(this.recording, this.round, player, end)
+    if (!posture || !pose) return
+    const since = tick - end
+    const kill = this.story.deathOf(this.round, player, end + 32)
+    const killer = kill && kill.killer !== null && kill.killer !== player ? (this.postures[kill.killer]?.at.head ?? null) : null
+    const eyes = eyesOf(pose)
+    const body = posture.at.chest.clone()
+    const start = aimOf(pose.yaw, pose.pitch).ahead
+    const wanted = killer ? killer.clone().sub(body).normalize() : start.clone().setZ(-0.3).normalize()
+    const away = wanted.clone().setZ(0).normalize().multiplyScalar(-1).setZ(0.62).normalize()
+    const part = smooth(6, 60, since)
+    const seat = body.clone().addScaledVector(away, this.limited(body.clone().setZ(body.z + 6), away, 118)).lerp(eyes, 1 - part)
+    const look = (killer ? killer.clone().lerp(body, 0.12) : body).sub(seat).normalize()
+    const way = start.clone().lerp(look, smooth(10, 70, since)).normalize()
+    this.aim(seat, Math.atan2(way.y, way.x) / RADIANS, -Math.asin(way.z) / RADIANS, (1 - part) * smooth(0, 14, since) * 9)
+    this.lens(FOV)
+  }
+
+  private fromBehind(pose: Pose, pace: number, isNew: boolean) {
+    const posture = this.focus === null ? null : this.postures[this.focus]
+    if (isNew || Math.abs(pose.yaw - this.yaw) > 200) this.yaw = pose.yaw
+    this.yaw = nearest(this.yaw, pose.yaw, pace)
+    const center = posture ? posture.at.neck.clone() : eyesOf(pose)
+    if (pose.alive) center.set(pose.x, pose.y, eyesOf(pose).z + 7).addScaledVector(aimOf(this.yaw, 0).left, -13)
+    const offset = this.orbit.position.clone().applyAxisAngle(new Vector3(0, 0, 1), this.yaw * RADIANS)
+    const far = offset.length()
+    offset.normalize()
+    this.camera.position.copy(center).addScaledVector(offset, this.limited(center, offset, far))
+    this.camera.lookAt(center)
+    this.lens(62, pace)
+  }
+
+  private flying(seconds: number) {
+    const way = this.orbit.position.clone().normalize().negate()
+    const far = this.orbit.position.length()
+    const has = (...codes: string[]) => (codes.some((code) => this.keys.has(code)) ? 1 : 0)
+    const step = FLY * seconds * (has('ShiftLeft', 'ShiftRight') ? 2.6 : 1)
+    const side = new Vector3(way.y, -way.x, 0).normalize()
+    this.camera.position
+      .addScaledVector(way, (has('KeyW') - has('KeyS')) * step + (this.reach - far) * 5)
+      .addScaledVector(side, (has('KeyD') - has('KeyA')) * step)
+      .addScaledVector(this.camera.up, (has('KeyE') - has('KeyQ')) * step)
+    this.reach = far
+    this.camera.lookAt(this.camera.position.clone().add(way))
+    this.lens(FOV)
+  }
+
+  private fromAbove(isNew: boolean, pace: number) {
+    const alive = this.poses.filter((pose) => pose !== null && pose.alive).map((pose) => pose!)
+    const seen = alive.length ? alive : this.poses.filter((pose) => pose !== null)
+    if (seen.length) {
+      const middle = seen.reduce((sum, { x, y, z }) => sum.add(new Vector3(x, y, z)), new Vector3()).divideScalar(seen.length)
+      const height = Math.max(...seen.map(({ z }) => z)) + CUT_ABOVE
+      this.cut = isNew || Number.isNaN(this.cut) ? height : nearest(this.cut, height, pace * 0.5)
+      if (isNew) {
+        this.above.target.copy(middle)
+        this.camera.position.copy(middle).add(new Vector3(0, -1_900, 3_300).multiplyScalar(Math.max(1, NARROW / this.camera.aspect)))
+      }
+    }
+    this.lens(FOV_ABOVE)
+    this.above.update()
+  }
+
+  private enter(mode: CameraMode, before: CameraMode | null) {
+    this.above.enabled = mode === 'above'
+    this.around.enabled = mode === 'follow' || mode === 'fly'
+    this.around.minDistance = mode === 'fly' ? 20 : 46
+    this.around.maxDistance = mode === 'fly' ? 2_000 : 900
+    this.keys.clear()
+    if (mode === 'follow') this.orbit.position.set(-112, 0, 22)
+    if (mode === 'fly') {
+      const way = this.camera.getWorldDirection(new Vector3())
+      if (before === 'above' || before === null) way.setZ(Math.max(way.z, -0.5)).normalize()
+      this.orbit.position.copy(way).multiplyScalar(-400)
+      this.reach = 400
+    }
+    this.around.update()
+  }
+
+  recenter() {
+    this.mode = null
+  }
+
+  show(wish: Wish): (Pose | null)[] {
+    const { round, tick, mode, focus } = wish
+    const now = performance.now()
+    const seconds = Math.min(0.1, (now - this.last) / 1_000)
+    if (this.world.isShown) this.pace.note(now - this.last)
+    if (this.isStale) this.fit()
+    this.last = now
+    const hasJumped = round !== this.round || Math.abs(tick - this.tick) > JUMP || focus !== this.focus
+    const isNew = mode !== this.mode
+    this.round = round
+    this.tick = tick
+    this.focus = focus
+    if (isNew) this.enter(mode, this.mode)
+    this.mode = mode
+    const pace = (rate: number) => (hasJumped || isNew ? 1 : 1 - Math.exp(-seconds * rate))
+    this.poses = this.figures.map((_, player) => poseAt(this.recording, round, player, tick))
+    this.world.time.value = tick / 64
+    for (let player = 0; player < this.figures.length; player++) this.figure(player, tick, wish, pace(5))
+
+    const pose = focus === null ? null : (this.poses[focus] ?? null)
+    const end = focus === null ? NEVER : this.story.spanOf(round, focus)[1]
+    const isInside = mode === 'eyes' && !!pose && focus !== null && (pose.alive || tick <= end)
+    const isAbove = mode === 'above' || (mode !== 'fly' && !pose)
+    this.around.update()
+    if (isAbove) this.fromAbove(isNew, pace(5))
+    else if (mode === 'fly') this.flying(seconds)
+    else if (mode === 'follow') this.fromBehind(pose!, pace(7), hasJumped || isNew)
+    else if (isInside) this.fromEyes(focus!, pose!, tick, pace(26))
+    else this.fromDeath(focus!, end, tick)
+    this.camera.updateMatrixWorld()
+    this.world.open(isAbove ? this.cut : null)
+
+    this.expose(pace(2.2), isAbove)
+    if (isInside) this.hands(focus!, pose!, tick)
+    this.effects.update({ round, tick, poses: this.poses, muzzleOf: (player) => this.muzzleOf(player, isInside), focus, eye: this.camera.position, isInside, isAbove })
+    this.effects.finish(this.camera)
+    this.lighten(round, tick)
+    this.overlay(isInside, pose, tick, end)
+    this.draw(isInside, pose)
+    this.listen()
+    return this.poses
+  }
+
+  private muzzleOf(player: number, isInside: boolean): Vector3 | null {
+    const pose = this.poses[player]
+    if (isInside && player === this.focus) {
+      const { x, y, z } = this.view.muzzle
+      const wider = Math.tan((this.camera.fov / 2) * RADIANS) / Math.tan((this.close.fov / 2) * RADIANS)
+      return new Vector3(x, y * wider, z * wider).applyMatrix4(this.view.root.matrix)
+    }
+    const posture = this.postures[player]
+    return pose && posture ? new Vector3(...factsOf(pose.weapon).muzzle).applyMatrix4(posture.gun) : null
+  }
+
+  private expose(pace: number, isAbove: boolean) {
+    const { x, y, z } = this.camera.position
+    if (!isAbove) this.world.around(x, y, z, this.near, pace)
+    for (const side of ['uAbove', 'uBelow'] as const) this.lit[side].value.copy(this.near[side].value).multiplyScalar(1.25).addScalar(0.09)
+    const { mood, rays } = this.world
+    const [sx, sy, sz] = mood.sun
+    const isSunny = !rays || rays.open(x, y, z, sx, sy, sz, 8_000) ? 1 : 0
+    this.lit.uSunny.value = nearest(this.lit.uSunny.value, isSunny, Math.min(1, pace * 4))
+    const { r, g, b } = this.near.uAbove.value
+    const bright = 0.3 * r + 0.55 * g + 0.15 * b
+    const wanted = isAbove ? EXPOSURE * 1.05 : EXPOSURE * Math.max(0.94, Math.min(1.42, (0.6 / Math.max(0.05, bright)) ** 0.36))
+    this.renderer.toneMappingExposure = nearest(this.renderer.toneMappingExposure, wanted, pace)
+  }
+
+  private lighten(round: number, tick: number) {
+    const { lamp } = this.effects
+    this.light.intensity = lamp.power
+    this.light.position.copy(lamp.at)
+    for (const { tick: at, facts, eyes, ahead } of this.story.shotsIn(round, this.world.rays)) {
+      if (at > tick) break
+      if (tick - at > FLASH_LIGHT || facts.quiet || facts.hold === 'zap') continue
+      const strong = 1_300 * (1 - (tick - at) / FLASH_LIGHT)
+      if (eyes.distanceTo(this.camera.position) > 1_400 || strong < this.light.intensity) continue
+      this.light.intensity = strong
+      this.light.position.copy(eyes).addScaledVector(ahead, 34)
+    }
+  }
+
+  private overlay(isInside: boolean, pose: Pose | null, tick: number, end: number) {
+    const { look } = this.screen
+    look.uGrey.value = this.mode === 'above' ? 0 : this.effects.fogAt(this.camera.position, tick) * 0.965
+    look.uEdge.value = this.mode === 'above' ? 0 : 0.6
+    look.uFlash.value = isInside ? this.story.blindness(this.focus!, tick) : 0
+    look.uDead.value = this.mode === 'eyes' && !isInside ? smooth(0, 30, tick - end) * 0.55 : 0
+    look.uScope.value = look.uSight.value = 0
+    look.uHurt.value.set(0, 0, 0, 0)
+    if (!isInside || !pose) return
+    const facts = factsOf(pose.weapon)
+    const isSniper = (facts.zooms?.length ?? 0) > 1
+    if (pose.zoom && facts.zooms) look.uScope.value = isSniper ? 1 : 2
+    else if (!isSniper && facts.hold !== 'bomb' && !pose.defusing) look.uSight.value = 0.95
+    const shot = this.story.since(this.story.shots[this.focus!]!, tick)
+    look.uGap.value = 2.2 + Math.min(1, Math.hypot(pose.vx, pose.vy) / 250) * 7 * (1 - pose.duck * 0.5) + (pose.airborne ? 11 : 0) + (shot < 40 ? facts.kick * 5 * Math.exp(-shot / 9) : 0)
+    for (const [at, by, victim, damage] of this.recording.hurts ?? []) {
+      const since = tick - at
+      if (victim !== this.focus || since < 0 || since > HURT) continue
+      const strong = Math.min(0.75, 0.25 + damage / 70) * (1 - since / HURT)
+      const foe = by === null || by === victim ? null : poseAt(this.recording, this.round, by, at)
+      const turn = foe ? Math.atan2(foe.y - pose.y, foe.x - pose.x) - pose.yaw * RADIANS : 0
+      const sides = foe ? [Math.cos(turn), -Math.sin(turn), -Math.cos(turn), Math.sin(turn)] : [0.5, 0.5, 0.5, 0.5]
+      const old = look.uHurt.value.toArray()
+      look.uHurt.value.fromArray(old.map((value, side) => Math.max(value, Math.max(0, sides[side]!) * strong)))
+    }
+  }
+
+  private draw(isInside: boolean, pose: Pose | null) {
+    const { renderer, screen, close, camera } = this
+    renderer.autoClear = true
+    renderer.render(this.scene, camera)
+    renderer.autoClear = false
+    if (isInside && !(pose!.zoom && factsOf(pose!.weapon).zooms)) {
+      close.position.copy(camera.position)
+      close.quaternion.copy(camera.quaternion)
+      close.updateMatrixWorld()
+      this.flash.end(close)
+      renderer.clearDepth()
+      renderer.render(this.inner, close)
+    }
+    screen.render(renderer)
+  }
+
+  private listen() {
+    this.ears.at.copy(this.camera.position)
+    this.camera.getWorldDirection(this.ears.ahead)
+    this.ears.up.set(0, 1, 0).applyQuaternion(this.camera.quaternion)
+  }
+
+  floorBelow(x: number, y: number, z: number) {
+    return floorOf(this.world.rays, x, y, z)
+  }
+
+  get rays() {
+    return this.world.rays
+  }
+
+  dispose() {
+    this.worker?.terminate()
+    this.resize.disconnect()
+    this.canvas.ownerDocument.removeEventListener('keydown', this.press)
+    this.canvas.ownerDocument.removeEventListener('keyup', this.press)
+    this.above.dispose()
+    this.around.dispose()
+    for (const figure of this.figures) figure.dispose()
+    this.effects.dispose()
+    this.flash.dispose()
+    this.screen.dispose()
+    this.world.dispose()
+    this.environment.dispose()
+    this.renderer.dispose()
+  }
+}
