@@ -3,11 +3,12 @@ import { motion } from 'motion/react'
 import { type KeyboardEvent, useRef, useState } from 'react'
 import type { Skin } from '@/bindings/Skin'
 import type { SkinVariant } from '@/bindings/SkinVariant'
+import type { Decorated } from '@/components/ui/Decor'
 import { Badge, ItemImage } from '@/components/ui/Display'
 import { ActivePill, Independent } from '@/components/ui/Motion'
 import { Dialog, DialogHeader } from '@/components/ui/Overlay'
 import { Look } from '@/features/tryon/Look'
-import { floatOf, type Piece, pieceOf } from '@/features/tryon/model'
+import { decorOptions, floatOf, type Piece, pieceOf } from '@/features/tryon/model'
 import { cx } from '@/lib/cx'
 import { wearNamed } from '@/lib/skins'
 import { SkinStage } from './SkinStage'
@@ -57,9 +58,9 @@ function Viewer({ title, piece, skin, current, siblings, solid, own, onChange, o
         <>
           <SkinStage
             name={piece.name}
-            options={{ float: String(floatOf(piece, skin?.details ?? null)), seed: String(piece.seed) }}
+            options={{ float: String(floatOf(piece, skin?.details ?? null)), seed: String(piece.seed), ...decorOptions(piece) }}
             label={`${title} in 3D, drehen mit A und D`}
-            picture={<ItemImage src={imageUrl} size="full" className="mx-auto size-full max-w-4xl bg-transparent! p-6 max-md:p-2" />}
+            picture={<ItemImage src={imageUrl} size="full" decor={piece} className="mx-auto size-full max-w-4xl bg-transparent! p-6 max-md:p-2" />}
             onError={() => setFailed(true)}
             className="bg-canvas min-h-0 flex-1"
           />
@@ -71,7 +72,7 @@ function Viewer({ title, piece, skin, current, siblings, solid, own, onChange, o
         </>
       ) : (
         <>
-          <Picture name={name} imageUrl={imageUrl} className={solid ? 'min-h-0 flex-1' : 'aspect-[4/3] max-h-[62vh]'} />
+          <Picture name={name} imageUrl={imageUrl} decor={piece} className={solid ? 'min-h-0 flex-1' : 'aspect-[4/3] max-h-[62vh]'} />
           {siblings.length > 1 && (
             <div role="radiogroup" aria-label="Zustand im Bild" className="border-line grid auto-cols-fr grid-flow-col gap-1 border-t p-2">
               {siblings.map((variant) => {
@@ -106,7 +107,7 @@ function Viewer({ title, piece, skin, current, siblings, solid, own, onChange, o
   )
 }
 
-function Picture({ name, imageUrl, className }: { name: string; imageUrl: string | null; className: string }) {
+function Picture({ name, imageUrl, decor, className }: { name: string; imageUrl: string | null; decor: Decorated; className: string }) {
   const [zoomed, setZoomed] = useState(false)
   const frame = useRef<HTMLDivElement>(null)
   const dragged = useRef(false)
@@ -129,7 +130,7 @@ function Picture({ name, imageUrl, className }: { name: string; imageUrl: string
       >
         <Independent>
           <motion.span key={name} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="absolute inset-0 flex">
-            <ItemImage src={imageUrl} size="full" className="mx-auto size-full max-w-4xl rounded-none! bg-transparent! [&_img]:p-6 max-md:[&_img]:p-2" />
+            <ItemImage src={imageUrl} size="full" decor={decor} className="mx-auto size-full max-w-4xl rounded-none! bg-transparent! [&>img]:p-6 max-md:[&>img]:p-2" />
           </motion.span>
         </Independent>
       </motion.button>

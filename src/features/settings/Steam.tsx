@@ -43,8 +43,8 @@ function LoadedSkins({ onOpen }: { onOpen: () => void }) {
     <Group title="Dein Inventar" index={1}>
       <button type="button" onClick={onOpen} className="hover:bg-raised/60 active:bg-raised block w-full rounded-2xl p-4 text-left -outline-offset-2">
         <span className="grid grid-cols-6 gap-2 max-md:grid-cols-3">
-          {best.map(({ assetId, item }) => (
-            <ItemImage key={assetId} src={item.imageUrl} glow={item.rarityColor} className="h-16 w-full rounded-xl" />
+          {best.map(({ assetId, item, ...owned }) => (
+            <ItemImage key={assetId} src={item.imageUrl} glow={item.rarityColor} decor={owned} className="h-16 w-full rounded-xl" />
           ))}
         </span>
         <span className="mt-3 flex items-center gap-3">

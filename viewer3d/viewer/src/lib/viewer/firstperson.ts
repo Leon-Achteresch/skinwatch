@@ -347,7 +347,7 @@ export function handIK(pose: ViewmodelPose): ViewmodelPose {
 
 export interface RigPart { skeleton: ArmsSkeleton; geometries: SkinnedGeometry[] }
 
-export interface WeaponRig { skeleton: ArmsSkeleton; geometries: SkinnedGeometry[]; model: string }
+export interface WeaponRig { skeleton: ArmsSkeleton; geometries: SkinnedGeometry[]; world: THREE.Matrix4 | null; model: string }
 
 const ownTrack = (rig: WeaponRig, skeleton: string) => {
   const name = /([^/]+)\.vnmskel$/.exec(skeleton)?.[1]
@@ -373,7 +373,7 @@ export function poseRig(parts: RigPart[], pose: ViewmodelPose, weapon?: THREE.Ob
     const skin = skinMatrices(rig.skeleton, { clip: pose.clip, viewmodel: held })
     for (const g of rig.geometries) g.pose(skin)
     weapon.matrix.identity()
-    ;(weapon.userData.onPosed as (() => void) | undefined)?.()
+    ;(weapon.userData.onPosed as ((skin: THREE.Matrix4[]) => void) | undefined)?.(skin)
     return
   }
   weapon.matrix.copy(weaponMatrix(pose, bind))

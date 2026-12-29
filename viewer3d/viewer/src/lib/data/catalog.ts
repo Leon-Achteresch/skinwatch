@@ -22,12 +22,16 @@ export interface DrawCall {
 }
 
 export interface Place { pos: number[]; rot: number[] }
+type ModulePlace = (Place & { legacy?: Place }) | null
+export interface StickerSpot { at: number[]; size: number; turn: number }
 
 interface ItemData {
   type: 'Weapon' | 'Knife' | 'Gloves'
   glb: string
   meshes: Record<string, DrawCall[]>
-  stattrak?: (Place & { legacy?: Place }) | null
+  stattrak?: ModulePlace
+  nametag?: ModulePlace
+  stickers?: Record<string, (StickerSpot | null)[]>
 }
 
 type TextureFiles = Record<string, string | null | undefined>
@@ -72,6 +76,8 @@ export interface WeaponItem extends BaseItem {
   mesh: string
   paints: Record<string, Paint>
   stattrak: (Place & { knife: boolean }) | null
+  nametag: Place | null
+  spots: (StickerSpot | null)[]
 }
 
 export interface GloveItem extends BaseItem {
@@ -175,9 +181,11 @@ export function catalogItem(id: string, item: ItemData, kit: KitData): Item {
   const wanted = kit.legacyModel ? 'body_legacy' : 'body_hd'
   const mesh = wanted in item.meshes ? wanted : Object.keys(item.meshes).find((name) => name.startsWith('body'))!
   const painted = kit.passes ? item.meshes[mesh].filter((call, i) => call.composite && (i === 0 || !/scope/i.test(call.material))) : []
-  const place = (mesh === 'body_legacy' && item.stattrak?.legacy) || item.stattrak
+  const placed = (module: ModulePlace | undefined) => (mesh === 'body_legacy' && module?.legacy) || module || null
+  const place = placed(item.stattrak)
   return {
     ...base, kind: 'weapon', mesh, paints: Object.fromEntries(painted.map((call) => [call.material, paintOf(kit, call)])),
-    stattrak: place ? { pos: place.pos, rot: place.rot, knife: item.type === 'Knife' } : null,
+    stattrak: place && { pos: place.pos, rot: place.rot, knife: item.type === 'Knife' },
+    nametag: placed(item.nametag), spots: item.stickers?.[mesh] ?? [],
   }
 }

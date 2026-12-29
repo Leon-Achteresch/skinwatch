@@ -47,9 +47,11 @@ App und Viewer reden über `postMessage`. Die App schickt:
 
 | Nachricht | Inhalt |
 |---|---|
-| `cs3d:load` | `id`, `name` und `options`: `float`, `seed`, `stattrak` (Zählerstand), `view: 'fpv'` für die Hand, `loadout_weapon`, `loadout_gloves`, `loadout_agent`. Statt des Namens gehen auch `def` und `paint` |
+| `cs3d:load` | `id`, `name` und `options`: `float`, `seed`, `stattrak` (Zählerstand), `nametag` (Text auf dem Namensschild), `stickers` (JSON-Liste aus `name`, `slot`, `x`, `y`, `rotation` in Grad und `wear` von 0 bis 1), `view: 'fpv'` für die Hand, `loadout_weapon`, `loadout_gloves`, `loadout_agent`. Statt des Namens gehen auch `def` und `paint` |
 | `cs3d:inspect` | spielt die Inspektion ab |
 | `cs3d:reset` | stellt die Ansicht zurück |
+
+Stickerbilder lädt der Viewer von `sticker/<Name>` neben seiner `index.html`. In der App liefert sie der Server.
 
 Der Viewer antwortet:
 

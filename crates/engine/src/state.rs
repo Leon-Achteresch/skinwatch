@@ -6,9 +6,10 @@ use serde::{Deserialize, Serialize};
 use skinwatch_core::names::{market_hash_name, split_phase};
 use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{
-    AppState, CatalogItem, Cents, Comparison, FeeProfile, MarketAccess, MarketHealth, MarketInfo,
-    MarketLink, MarketStatus, Offer, Plan, PlanOptions, PriceRange, Quote, SalesWindow, Settings,
-    Side, Skin, SkinHit, SkinVariant, SteamAccount, UnixMs, WatchEntry,
+    AppState, AppliedSticker, CatalogItem, Cents, Comparison, FeeProfile, MarketAccess,
+    MarketHealth, MarketInfo, MarketLink, MarketStatus, Offer, Plan, PlanOptions, PriceRange,
+    Quote, SalesWindow, Settings, ShownSticker, Side, Skin, SkinHit, SkinVariant, SteamAccount,
+    StickerSpot, UnixMs, WatchEntry,
 };
 use skinwatch_markets::priority::steam::Averages;
 use skinwatch_markets::{Coverage, Fetched, MarketQuote, SharedMarket, Trigger};
@@ -959,6 +960,23 @@ impl View {
             category: None,
             rarity_color: None,
         })
+    }
+
+    pub fn shown_stickers(
+        &self,
+        stickers: &[AppliedSticker],
+        spots: &[StickerSpot],
+    ) -> Vec<ShownSticker> {
+        let shown = stickers
+            .iter()
+            .enumerate()
+            .map(|(index, sticker)| ShownSticker {
+                name: sticker.name.clone(),
+                scraped: sticker.scraped,
+                image_url: self.item(&sticker.name).image_url,
+                spot: spots.get(index).copied(),
+            });
+        shown.collect()
     }
 
     pub fn entry(&self, entry: &Entry) -> WatchEntry {

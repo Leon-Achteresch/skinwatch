@@ -5,7 +5,7 @@ import type { ImageSize } from '@/lib/images'
 import { silhouetteUrl } from './silhouettes'
 
 export const FADE_OUT = '[mask-image:linear-gradient(#000_72%,transparent)]'
-export const UNCROPPED = '[container-type:size] [&_img]:h-auto! [&_img]:w-[min(100cqw,133cqh)]!'
+export const UNCROPPED = '[container-type:size] [&>img]:h-auto! [&>img]:w-[min(100cqw,133cqh)]!'
 
 export function Silhouette({ slot, size, className }: { slot: Pick<LoadoutSlot, 'team' | 'group' | 'weapon'>; size?: ImageSize; className?: string }) {
   const url = silhouetteUrl(slot)

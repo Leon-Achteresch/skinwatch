@@ -192,9 +192,9 @@ function OwnRow({ owned }: { owned: InventoryItem }) {
   ]
   return (
     <li className="grid grid-cols-[52px_minmax(0,1fr)_112px_136px_120px] items-center gap-x-3 px-3.5 py-2.5 max-md:grid-cols-[52px_minmax(0,0.8fr)_minmax(0,1fr)] max-md:gap-y-2">
-      <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-10 w-13" />
+      <ItemImage src={item.imageUrl} glow={item.rarityColor} decor={owned} className="h-10 w-13" />
       <div className="min-w-0 max-md:col-span-2">
-        <ItemName item={item} />
+        <ItemName item={item} nameTag={owned.nameTag} />
         <p className="text-dim money truncate text-[11px] leading-4">{facts.filter(Boolean).join(' · ')}</p>
       </div>
       <div className="max-md:col-start-2 max-[359px]:col-span-2">

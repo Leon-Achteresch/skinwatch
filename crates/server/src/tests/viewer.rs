@@ -147,3 +147,26 @@ async fn without_the_folder_there_is_no_link() {
     let answer = setup.call(&session, "viewer_link", json!({})).await;
     expect_error(answer, StatusCode::NOT_FOUND, "viewer_unavailable").await;
 }
+
+#[tokio::test]
+async fn sticker_pictures_need_the_link_and_a_known_name() {
+    let dir = TempDir::new().unwrap();
+    folder(dir.path());
+    let setup = start(dir.path(), None).await;
+    let session = setup.sign_in().await;
+    let base = link(&setup, &session).await;
+    let name = "Sticker%20%7C%201%2F2%20100%25%20%7C%20Rio%202022";
+    let answer = get(&setup, &format!("{base}/sticker/{name}"), "gzip").await;
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    for expected in ["content-type: image/webp", "max-age=31536000", "WEBPbild"] {
+        assert!(answer.contains(expected), "{expected} in {answer}");
+    }
+    for path in [
+        format!("{base}/sticker/Seite"),
+        format!("{base}/sticker/Unbekannt"),
+        format!("/3d/falsch/sticker/{name}"),
+    ] {
+        let answer = get(&setup, &path, "gzip").await;
+        assert!(answer.starts_with("HTTP/1.1 404"), "{path}: {answer}");
+    }
+}

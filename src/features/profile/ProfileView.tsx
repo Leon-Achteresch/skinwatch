@@ -9,6 +9,7 @@ import { Card, ItemImage, MarketMark, Skeleton } from '@/components/ui/Display'
 import { Dots, useTilt } from '@/components/ui/Effects'
 import { AnimatedMoney, Rise } from '@/components/ui/Motion'
 import { Heading } from '@/features/home/Heading'
+import { OwnImage } from '@/features/inventory/OwnImage'
 import { balanceOf } from '@/features/inventory/depot'
 import { countPieces, stackValue } from '@/features/inventory/model'
 import { NewsDialog, useNews } from '@/features/news/News'
@@ -80,7 +81,7 @@ function Cover({ item, onOpen }: { item: CatalogItem | null; onOpen: (name: stri
           whileTap={{ scale: 0.97 }}
           className="absolute top-1/2 right-[6%] -mt-22 h-44 w-60 max-md:-right-2 max-md:-mt-17 max-md:h-34 max-md:w-48"
         >
-          <ItemImage src={item.imageUrl} size="large" className="size-full bg-transparent! drop-shadow-[0_14px_18px_rgb(0_0_0/0.45)]" />
+          <OwnImage name={item.name} src={item.imageUrl} size="large" className="size-full bg-transparent! drop-shadow-[0_14px_18px_rgb(0_0_0/0.45)]" />
         </motion.button>
       )}
     </div>
@@ -157,7 +158,8 @@ function Showcase({ skins, openItem, onAll }: { skins: InventoryItem[]; openItem
   )
 }
 
-function Showpiece({ owned: { item, bestSellCents }, index, onOpen }: { owned: InventoryItem; index: number; onOpen: () => void }) {
+function Showpiece({ owned, index, onOpen }: { owned: InventoryItem; index: number; onOpen: () => void }) {
+  const { item, bestSellCents } = owned
   const tilt = useTilt(index ? 8 : 5)
   const { title, subtitle, wear } = splitName(item.name)
   return (
@@ -176,7 +178,7 @@ function Showpiece({ owned: { item, bestSellCents }, index, onOpen }: { owned: I
         className="border-line bg-surface hover:border-idle relative isolate flex w-full flex-col overflow-hidden rounded-2xl border p-3 text-left"
       >
         <span aria-hidden className="absolute inset-0 -z-10 opacity-20 [background:radial-gradient(80%_70%_at_50%_100%,currentColor,transparent)]" />
-        <ItemImage src={item.imageUrl} size="large" className={cx('w-full bg-transparent!', index ? 'h-24' : 'h-24 md:h-auto md:min-h-52 md:flex-1')} />
+        <ItemImage src={item.imageUrl} size="large" decor={owned} className={cx('w-full bg-transparent!', index ? 'h-24' : 'h-24 md:h-auto md:min-h-52 md:flex-1')} />
         <span className={cx('text-ink block truncate font-semibold', !index && 'md:text-base')}>{title}</span>
         <span className="flex items-baseline gap-2 text-xs">
           <span className="text-dim min-w-0 flex-1 truncate">{[subtitle, wear].filter(Boolean).join(' ')}</span>

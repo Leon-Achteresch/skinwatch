@@ -4,10 +4,11 @@ import { motion } from 'motion/react'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { IconButton } from '@/components/ui/Button'
 import { MoneyInput, Toggle } from '@/components/ui/Controls'
-import { Badge, ItemImage, ItemName, MarketName, PriceRange, Skeleton } from '@/components/ui/Display'
+import { Badge, ItemName, MarketName, PriceRange, Skeleton } from '@/components/ui/Display'
 import { Burst } from '@/components/ui/Effects'
 import { AnimatedMoney, Independent, ListRow } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
+import { OwnImage } from '@/features/inventory/OwnImage'
 import { errorMessage } from '@/lib/api'
 import { rangeOf } from '@/features/compare/ranking'
 import { cx } from '@/lib/cx'
@@ -50,7 +51,7 @@ export function GoalRow({ entry, onOpen }: { entry: WatchEntry; onOpen: () => vo
     <ListRow className="hover:bg-raised/60 first:rounded-t-2xl last:rounded-b-2xl">
       <div className="relative grid min-h-16 grid-cols-[minmax(0,1fr)_150px_140px_104px_36px] items-center gap-x-4 min-[1100px]:grid-cols-[minmax(0,1fr)_160px_220px_112px_36px] px-4 py-2.5 max-desk:grid-cols-[minmax(0,1fr)_minmax(0,8rem)_36px] max-desk:gap-y-2 max-desk:py-3">
         <div className="flex min-w-0 items-center gap-3 max-desk:col-span-2">
-          <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-14 w-18" />
+          <OwnImage name={side === 'sell' ? item.name : null} src={item.imageUrl} glow={item.rarityColor} className="h-14 w-18" />
           <div className="min-w-0">
             <button type="button" onClick={onOpen} className={ROW_BUTTON}>
               <ItemName item={item} />

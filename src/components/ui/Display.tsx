@@ -6,6 +6,7 @@ import { cx } from '@/lib/cx'
 import { formatPayout, splitName } from '@/lib/format'
 import { type ImageSize, imageSources, isPadded } from '@/lib/images'
 import { marketLogo } from '@/lib/logos'
+import { Decor, type Decorated, isDecorated, NameTag } from './Decor'
 import { Dots } from './Effects'
 import { Independent } from './Motion'
 
@@ -109,15 +110,17 @@ export function EmptyState({ icon, picture, title, text, children }: {
   )
 }
 
-export function ItemImage({ src, size = 'small', glow, className }: {
+export function ItemImage({ src, size = 'small', glow, decor, className }: {
   src: string | null
   size?: ImageSize
   glow?: string | null
+  decor?: Decorated
   className?: string
 }) {
   const [failed, setFailed] = useState<string[]>([])
   const [loaded, setLoaded] = useState<string | null>(null)
   const source = src ? imageSources(src, size).find((candidate) => !failed.includes(candidate)) : undefined
+  const decorated = decor !== undefined && isDecorated(decor)
   if (!source) {
     return (
       <span className={cx('bg-raised text-dim flex shrink-0 items-center justify-center rounded-lg', className)}>
@@ -126,7 +129,7 @@ export function ItemImage({ src, size = 'small', glow, className }: {
     )
   }
   return (
-    <span className={cx('bg-raised flex shrink-0 items-center justify-center rounded-lg', glow && 'relative isolate overflow-hidden', className)}>
+    <span className={cx('bg-raised flex shrink-0 items-center justify-center rounded-lg', decorated && 'relative', glow && 'relative isolate overflow-hidden', className)}>
       {glow && (
         <span
           aria-hidden
@@ -147,15 +150,19 @@ export function ItemImage({ src, size = 'small', glow, className }: {
           className={isPadded(source) ? 'aspect-[4/3] h-full max-w-full object-cover p-0.5' : 'size-full object-contain p-0.5'}
         />
       </Independent>
+      {decorated && <Decor on={decor} />}
     </span>
   )
 }
 
-export function ItemName({ item: { name, rarityColor, category }, wearless = false }: { item: CatalogItem; wearless?: boolean }) {
+export function ItemName({ item: { name, rarityColor, category }, wearless = false, nameTag }: { item: CatalogItem; wearless?: boolean; nameTag?: string | null }) {
   const { title, subtitle, wear } = splitName(name)
   return (
     <span className="flex min-w-0 flex-col" title={wearless ? undefined : name}>
-      <span className="truncate font-medium">{title}</span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate font-medium">{title}</span>
+        {nameTag && <NameTag text={nameTag} className="max-w-[55%] shrink-0" />}
+      </span>
       <span className="text-dim flex min-w-0 items-center gap-1.5 text-[11px] leading-4">
         {rarityColor && (
           <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: rarityColor }} />

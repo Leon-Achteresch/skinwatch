@@ -35,6 +35,7 @@ fn owned(asset_id: &str, name: &str, quantity: u32, marketable: bool) -> OwnedIt
         paint_seed: Some(661),
         stickers: Vec::new(),
         charm: None,
+        name_tag: None,
         inspect_url: None,
     }
 }
@@ -736,6 +737,16 @@ async fn dispatch_knows_every_command_of_the_interface() {
         ("find_trade_ups", json!({ "maxCostCents": null }), None),
         ("case_values", Value::Null, None),
         ("list_cases", json!({ "prices": "steam" }), None),
+        (
+            "float_offers",
+            json!({ "query": { "name": "Fremd", "order": "lowestFloat", "minFloat": null, "maxFloat": null, "paintSeed": null, "maxPriceCents": null } }),
+            Some("invalid_input"),
+        ),
+        (
+            "float_sales",
+            json!({ "name": "Fremd" }),
+            Some("invalid_input"),
+        ),
         (
             "specimen",
             json!({ "query": { "name": REDLINE, "floatValue": null, "paintSeed": null, "stickers": [], "askSales": false } }),

@@ -5,7 +5,7 @@ import { readData, type GloveItem, type WeaponItem } from '@/lib/data/catalog'
 import { adoptAncestors, poseRig, samplePose, SkinnedGeometry, type InspectClip, type RigPart, type WeaponBind } from '@/lib/viewer/firstperson'
 import type { ModelLoader } from '@/lib/viewer/model-loader'
 
-export async function loadAgent(loader: ModelLoader, id: string, glove: GloveItem | null, weapon: WeaponItem | null): Promise<{ root: THREE.Object3D; animate(now: number): void }> {
+export async function loadAgent(loader: ModelLoader, id: string, glove: GloveItem | null, weapon: WeaponItem | null): Promise<{ root: THREE.Object3D; held: THREE.Object3D | null; animate(now: number): void }> {
   const { agents, models } = await loadAgents()
   const { model: key, team } = agents.find((agent) => agent.id === id)!
   const model = models[key]
@@ -45,5 +45,5 @@ export async function loadAgent(loader: ModelLoader, id: string, glove: GloveIte
     parts.push({ skeleton: { ...adoptAncestors(arms, model.skeleton), twists: model.skeleton.twists }, geometries })
   }
   const start = performance.now()
-  return { root, animate: (now) => poseRig(parts, samplePose(clip, ((now - start) / 1000) % clip.duration), held, binds[weaponName]) }
+  return { root, held, animate: (now) => poseRig(parts, samplePose(clip, ((now - start) / 1000) % clip.duration), held, binds[weaponName]) }
 }

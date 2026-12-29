@@ -1,3 +1,5 @@
+import type { InventoryItem } from '@/bindings/InventoryItem'
+import type { ShownSticker } from '@/bindings/ShownSticker'
 import type { SkinVariant } from '@/bindings/SkinVariant'
 import type { SlotGroup } from '@/bindings/SlotGroup'
 import { weaponsFor } from '@/features/loadout/slots'
@@ -17,6 +19,8 @@ export interface Piece {
   name: string
   float: number | null
   seed: number
+  stickers?: ShownSticker[]
+  nameTag?: string | null
 }
 
 export interface Outfit {
@@ -27,6 +31,15 @@ export interface Outfit {
 export const MAX_SEED = 1000
 
 export const pieceOf = (name: string, float: number | null = null, seed: number | null = null): Piece => ({ name, float, seed: seed ?? 1 })
+
+export const ownPiece = ({ item, floatValue, paintSeed, stickers, nameTag }: InventoryItem): Piece => ({ ...pieceOf(item.name, floatValue, paintSeed), stickers, nameTag })
+
+const SCRAPED = 0.5
+
+export function decorOptions({ stickers = [], nameTag }: Pick<Piece, 'stickers' | 'nameTag'>): Record<string, string> {
+  const placed = stickers.map(({ name, scraped, spot }, slot) => ({ name, ...(spot ?? { slot, x: 0, y: 0, rotation: 0, wear: scraped ? SCRAPED : 0 }) }))
+  return { ...(placed.length > 0 && { stickers: JSON.stringify(placed) }), ...(nameTag && { nametag: nameTag }) }
+}
 
 export const START: Outfit = {
   held: 'weapon',
@@ -74,7 +87,7 @@ export interface Scene {
   options: Record<string, string>
 }
 
-type Shown = Pick<Piece, 'name' | 'seed'> & { float: number }
+type Shown = Omit<Piece, 'float'> & { float: number }
 
 const worn = (role: string, { name, float, seed }: Shown) => ({
   [role]: name,
@@ -83,22 +96,27 @@ const worn = (role: string, { name, float, seed }: Shown) => ({
 })
 
 export function sceneOf(look: Look, held: Shown, gloves: Shown, agent: string): Scene {
-  const own = { float: held.float.toFixed(3), seed: String(held.seed) }
+  const decor = decorOptions(held)
+  const own = { float: held.float.toFixed(3), seed: String(held.seed), ...decor }
   if (look === 'alone') return { name: held.name, options: { ...own, view: 'orbit' } }
   if (look === 'hand') return { name: held.name, options: { ...own, view: 'fpv', loadout_agent: agent, ...worn('loadout_gloves', gloves) } }
-  return { name: agent, options: { view: 'orbit', ...worn('loadout_weapon', held), ...worn('loadout_gloves', gloves) } }
+  return { name: agent, options: { view: 'orbit', ...decor, ...worn('loadout_weapon', held), ...worn('loadout_gloves', gloves) } }
 }
 
 const KEY = 'skinwatch.tryon'
 
+const isSticker = (value: unknown): value is ShownSticker => typeof (value as ShownSticker | null)?.name === 'string'
+
 function toPiece(value: unknown): Piece | null {
   if (typeof value !== 'object' || value === null) return null
-  const { name, float, seed } = value as Record<string, unknown>
+  const { name, float, seed, stickers, nameTag } = value as Record<string, unknown>
   if (typeof name !== 'string' || !name) return null
   return {
     name,
     float: typeof float === 'number' && float >= 0 && float <= 1 ? float : null,
     seed: Number.isInteger(seed) && (seed as number) >= 0 && (seed as number) <= MAX_SEED ? (seed as number) : 1,
+    ...(Array.isArray(stickers) && { stickers: stickers.filter(isSticker) }),
+    ...(typeof nameTag === 'string' && { nameTag }),
   }
 }
 

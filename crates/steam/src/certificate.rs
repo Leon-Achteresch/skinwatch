@@ -1,6 +1,7 @@
+use skinwatch_core::types::StickerSpot;
+
 const MAX_HEX_CHARS: usize = 8192;
 const STICKER: u64 = 12;
-const STICKER_WEAR: u64 = 3;
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Certificate {
@@ -9,7 +10,7 @@ pub struct Certificate {
     pub paint_index: u64,
     pub wear_bits: u64,
     pub seed: u64,
-    pub sticker_wear: Vec<f32>,
+    pub stickers: Vec<StickerSpot>,
 }
 
 impl Certificate {
@@ -41,8 +42,8 @@ impl Certificate {
                 2 => {
                     let length = usize::try_from(varint(&mut rest)?).ok()?;
                     if tag >> 3 == STICKER {
-                        let wear = sticker_wear(rest.get(..length)?)?;
-                        certificate.sticker_wear.push(wear);
+                        let spot = sticker_spot(rest.get(..length)?)?;
+                        certificate.stickers.push(spot);
                     }
                     length
                 }
@@ -59,20 +60,29 @@ impl Certificate {
     }
 }
 
-fn sticker_wear(mut rest: &[u8]) -> Option<f32> {
-    let mut wear = 0.0;
+fn sticker_spot(mut rest: &[u8]) -> Option<StickerSpot> {
+    let mut spot = StickerSpot::default();
     while !rest.is_empty() {
         let tag = varint(&mut rest)?;
         let skipped = match tag & 7 {
             0 => {
-                varint(&mut rest)?;
+                let value = varint(&mut rest)?;
+                if tag >> 3 == 1 {
+                    spot.slot = value.try_into().ok()?;
+                }
                 0
             }
             1 => 8,
             2 => usize::try_from(varint(&mut rest)?).ok()?,
             5 => {
-                if tag >> 3 == STICKER_WEAR {
-                    wear = f32::from_le_bytes(rest.get(..4)?.try_into().ok()?);
+                let value = f32::from_le_bytes(rest.get(..4)?.try_into().ok()?);
+                let value = f64::from(Some(value).filter(|value| value.is_finite())?);
+                match tag >> 3 {
+                    3 => spot.wear = value,
+                    5 => spot.rotation = value,
+                    7 => spot.x = value,
+                    8 => spot.y = value,
+                    _ => {}
                 }
                 4
             }
@@ -80,7 +90,7 @@ fn sticker_wear(mut rest: &[u8]) -> Option<f32> {
         };
         rest = rest.get(skipped..)?;
     }
-    Some(wear)
+    Some(spot)
 }
 
 fn varint(rest: &mut &[u8]) -> Option<u64> {
@@ -131,18 +141,28 @@ mod tests {
     }
 
     #[test]
-    fn sticker_wear_follows_the_order_of_the_stickers() {
+    fn stickers_keep_their_order_wear_and_place() {
+        let wear = |certificate: &Certificate| -> Vec<_> {
+            let stickers = certificate.stickers.iter();
+            stickers.map(|spot| spot.wear as f32).collect()
+        };
         let scraped = Certificate::decode(
             "0010D5FBA3D5CA011807209A0228053004389CFDEFF10340BC02620A08001098081D00000000620A08011086151D28D63A3F620A080210A4101D00000000620A0803108D011D00000000728CF640",
         )
         .unwrap();
         assert_eq!((scraped.item_id, scraped.seed), (54_402_809_301, 316));
-        assert_eq!(scraped.sticker_wear, [0.0, 0.729_830_27, 0.0, 0.0]);
+        assert_eq!(wear(&scraped), [0.0, 0.729_830_27, 0.0, 0.0]);
         let placed = Certificate::decode(
             "0010B5AAA0EACB011807209A022805300438D0A6DBF50340ED04620A080010BE021D00000000620A080110BE021D00000000620A080210BE021D00000000620A080310BE021D000000006219080210B4441D0000803F2D000087423DA4975C3D455410A23DA2011C080010121D000000003DA2C1EB4045414A4B3F4D1B67BE3F50AFC4011FA90FD2",
         )
         .unwrap();
-        assert_eq!(placed.sticker_wear, [0.0, 0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(wear(&placed), [0.0, 0.0, 0.0, 0.0, 1.0]);
+        let slots: Vec<_> = placed.stickers.iter().map(|spot| spot.slot).collect();
+        assert_eq!(slots, [0, 1, 2, 3, 2]);
+        assert_eq!(placed.stickers[0], StickerSpot::default());
+        let moved = placed.stickers[4];
+        assert_eq!((moved.rotation, moved.wear), (67.5, 1.0));
+        assert!((moved.x - 0.053_85).abs() < 1e-4 && (moved.y - 0.079_13).abs() < 1e-4);
     }
 
     #[test]

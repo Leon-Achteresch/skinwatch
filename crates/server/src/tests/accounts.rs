@@ -560,7 +560,7 @@ impl Real {
         let config = EngineConfig {
             rates_url: nowhere.into(),
             steam_url: nowhere.into(),
-            history_url: nowhere.into(),
+            csfloat_url: nowhere.into(),
             averages_url: nowhere.into(),
             markets: Vec::new(),
             ..EngineConfig::new(data_dir.into())

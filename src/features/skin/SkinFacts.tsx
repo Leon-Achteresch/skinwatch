@@ -5,11 +5,12 @@ import type { Skin } from '@/bindings/Skin'
 import type { SkinSource } from '@/bindings/SkinSource'
 import type { SkinVariant } from '@/bindings/SkinVariant'
 import { Button } from '@/components/ui/Button'
+import { NameTag } from '@/components/ui/Decor'
 import { Badge, Card, ItemImage } from '@/components/ui/Display'
 import { Reveal } from '@/components/ui/Motion'
 import { formatFloat } from '@/features/inventory/model'
 import { Gain, PaidInput } from '@/features/inventory/PaidInput'
-import { type Piece, pieceOf } from '@/features/tryon/model'
+import { ownPiece, type Piece } from '@/features/tryon/model'
 import { formatPayout } from '@/lib/format'
 import { useSpecimen } from '@/lib/insights'
 import { possibleFloats, wearNamed, WEARS } from '@/lib/skins'
@@ -101,10 +102,11 @@ function OwnedRow({ copy, onView, onOpen }: OwnedProps & { copy: InventoryItem }
   return (
     <li className="px-4 py-2.5">
       <div className="flex items-center gap-3">
-        <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-11 w-14" />
+        <ItemImage src={item.imageUrl} glow={item.rarityColor} decor={copy} className="h-14 w-18" />
         <div className="min-w-0 flex-1">
           <p className="money font-medium">{floatValue === null ? `${quantity} Stück` : `Float ${formatFloat(floatValue)}`}</p>
           <p className="text-dim money text-[11px] leading-4">{facts.filter(Boolean).join(' · ')}</p>
+          {copy.nameTag && <NameTag text={copy.nameTag} className="mt-0.5" />}
           {stickers.length > 0 && (
             <p className="text-dim truncate text-[11px] leading-4" title={stickers.map(({ name }) => name).join('\n')}>
               {stickersText(stickers)}
@@ -137,7 +139,7 @@ function OwnedRow({ copy, onView, onOpen }: OwnedProps & { copy: InventoryItem }
             </Button>
           )}
           {onView && (
-            <Button className="px-3!" aria-label="In 3D ansehen" title="Genau dein Muster in 3D" onClick={() => onView(pieceOf(item.name, floatValue, paintSeed))}>
+            <Button className="px-3!" aria-label="In 3D ansehen" title="Genau dein Muster in 3D" onClick={() => onView(ownPiece(copy))}>
               <Rotate3d className="size-4" aria-hidden /> 3D
             </Button>
           )}

@@ -14,8 +14,9 @@ import { PriceHistory } from '@/features/compare/PriceHistory'
 import { marketsByRelevance, rangeOf } from '@/features/compare/ranking'
 import { rarityName } from '@/features/compare/rarity'
 import { ContractDialog } from '@/features/contract/ContractDialog'
+import { FloatsCard } from '@/features/floats/FloatsCard'
 import { rememberItem } from '@/features/search/recent'
-import { type Piece, pieceOf } from '@/features/tryon/model'
+import { ownPiece, type Piece, pieceOf } from '@/features/tryon/model'
 import { call, errorCode, errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { splitName } from '@/lib/format'
@@ -164,7 +165,7 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
           <motion.button
             type="button"
             aria-label={solid ? 'In 3D drehen' : 'Bild groß ansehen'}
-            onClick={() => view(pieceOf(name, ownCopy?.floatValue, ownCopy?.paintSeed))}
+            onClick={() => view(ownCopy ? ownPiece(ownCopy) : pieceOf(name))}
             whileHover="hover"
             whileTap={{ scale: 0.99 }}
             className="border-line bg-surface relative aspect-[4/3] w-full self-start overflow-hidden rounded-2xl border max-md:aspect-[3/2]"
@@ -181,7 +182,7 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
                 {skin.isPending && comparison.isPending ? (
                   <Skeleton className="size-full rounded-none!" />
                 ) : (
-                  <ItemImage src={item.imageUrl} size="full" className="size-full rounded-none! bg-transparent! [&_img]:p-5" />
+                  <ItemImage src={item.imageUrl} size="full" decor={ownCopy} className="size-full rounded-none! bg-transparent! [&>img]:p-5" />
                 )}
               </motion.span>
             </AnimatePresence>
@@ -395,6 +396,7 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
                 </section>
               )}
             </Card>
+            {solid && !unsellable && <FloatsCard key={name} name={name} onOpen={open} />}
           </div>
 
           <div className="flex min-w-0 flex-col gap-4">

@@ -397,6 +397,90 @@ pub struct AppliedSticker {
     pub scraped: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StickerSpot {
+    pub slot: u32,
+    pub x: f64,
+    pub y: f64,
+    pub rotation: f64,
+    pub wear: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ShownSticker {
+    pub name: String,
+    pub scraped: bool,
+    pub image_url: Option<String>,
+    pub spot: Option<StickerSpot>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum FloatOrder {
+    LowestPrice,
+    BestDeal,
+    LowestFloat,
+    HighestFloat,
+    Newest,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FloatQuery {
+    pub name: String,
+    pub order: FloatOrder,
+    pub min_float: Option<f64>,
+    pub max_float: Option<f64>,
+    pub paint_seed: Option<u32>,
+    #[ts(type = "number | null")]
+    pub max_price_cents: Option<Cents>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FloatPiece {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    #[ts(type = "number")]
+    pub price_cents: Cents,
+    #[ts(type = "number | null")]
+    pub usual_cents: Option<Cents>,
+    #[ts(type = "number | null")]
+    pub at: Option<UnixMs>,
+    pub auction: bool,
+    pub float_value: f64,
+    pub paint_seed: Option<u32>,
+    pub low_rank: Option<u32>,
+    pub high_rank: Option<u32>,
+    pub fade_percent: Option<f64>,
+    pub fade_rank: Option<u32>,
+    pub blue_front_percent: Option<f64>,
+    pub blue_back_percent: Option<f64>,
+    pub image_url: Option<String>,
+    pub photo_url: Option<String>,
+    pub stickers: Vec<ShownSticker>,
+    pub charm: Option<String>,
+    pub charm_image_url: Option<String>,
+    pub name_tag: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FloatPieces {
+    pub pieces: Vec<FloatPiece>,
+    #[ts(type = "number")]
+    pub loaded_at: UnixMs,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -431,8 +515,10 @@ pub struct InventoryItem {
     pub tradable_after: Option<UnixMs>,
     pub float_value: Option<f64>,
     pub paint_seed: Option<u32>,
-    pub stickers: Vec<AppliedSticker>,
+    pub stickers: Vec<ShownSticker>,
     pub charm: Option<String>,
+    pub charm_image_url: Option<String>,
+    pub name_tag: Option<String>,
     pub inspect_url: Option<String>,
     #[ts(type = "number | null")]
     pub best_sell_cents: Option<Cents>,

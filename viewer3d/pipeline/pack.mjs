@@ -46,7 +46,7 @@ for (const file of readdirSync(path.join(VIEWER_DATA, 'kits'))) {
     for (const [name, each] of Object.entries(layer.textures ?? {})) use(each, name, name === 'g_tPattern' && style >= FIRST_PAINTED_STYLE)
   }
 }
-for (const { glb, drawCalls } of Object.values(readJson('stattrak.json'))) {
+for (const { glb, drawCalls } of [...Object.values(readJson('stattrak.json')), ...(existsSync(path.join(VIEWER_DATA, 'nametag.json')) ? [readJson('nametag.json')] : [])]) {
   use(glb)
   drawCalls.forEach((call) => useCall(call))
 }

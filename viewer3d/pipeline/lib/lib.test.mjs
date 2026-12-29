@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { halve } from './halve.mjs'
+import { stickerSpots } from './stickers.mjs'
 import { readVpk } from './vpk.mjs'
 
 test('liest Pfad, Prüfsumme und Lage aus einem VPK-Index', () => {
@@ -45,4 +46,17 @@ test('halbiert ein Bild über den Mittelwert von vier Punkten', () => {
     [8, 0, 0, 255], [4, 8, 12, 255], [10, 10, 10, 0], [14, 10, 10, 0],
   ].flat())
   assert.deepEqual(halve({ width: 4, height: 2, data }), { width: 2, height: 1, data: Buffer.from([4, 4, 6, 255, 11, 10, 10, 0]) })
+})
+
+test('liest die Stickerplätze je Modell und in ihrer Reihenfolge', () => {
+  const text = `<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:generic:version{7412167c-06e9-4698-aff2-e63eb59037e7} -->
+{
+  StickerMarkup =
+  [
+    { Index = 1 Mesh = "body_hd" Offset = [ 0.25, -0.125 ] Scale = 4.0 Rotation = 0.5 },
+    { Index = 0 Mesh = "body_hd" Offset = [ 0.0, 0.1 ] Scale = 8.0 },
+  ]
+}`
+  assert.deepEqual(stickerSpots(text), { body_hd: [{ at: [0, 0.1], size: 0.125, turn: 0 }, { at: [0.25, -0.125], size: 0.25, turn: 0.5 }] })
+  assert.deepEqual(stickerSpots(undefined), {})
 })

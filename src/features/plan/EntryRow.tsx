@@ -8,11 +8,12 @@ import type { SkinInsight } from '@/bindings/SkinInsight'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { Button } from '@/components/ui/Button'
 import { MoneyInput, Toggle } from '@/components/ui/Controls'
-import { Badge, ItemImage, ItemName, PriceRange, Skeleton } from '@/components/ui/Display'
+import { Badge, ItemName, PriceRange, Skeleton } from '@/components/ui/Display'
 import { AnimatedMoney, ListRow, Reveal } from '@/components/ui/Motion'
 import { lockText } from '@/features/inventory/model'
 import { describeSignal } from '@/features/skin/signal'
 import { useWorthMore } from '@/features/skin/specimen'
+import { OwnImage } from '@/features/inventory/OwnImage'
 import { cx } from '@/lib/cx'
 import { formatMoney } from '@/lib/format'
 import { WARNING_TEXT, warningTone } from '@/lib/labels'
@@ -95,7 +96,7 @@ export function EntryRow({ entry, plan, planPending, options, insights, onUpdate
     <ListRow>
       <div className="hover:bg-raised/40 relative grid grid-cols-[64px_minmax(0,1fr)] gap-x-3 px-3 py-3">
         <motion.span initial={false} animate={{ opacity: entry.inPlan ? 1 : 0.5 }}>
-          <ItemImage src={entry.item.imageUrl} glow={entry.item.rarityColor} className="h-12 w-16" />
+          <OwnImage name={entry.side === 'sell' ? name : null} src={entry.item.imageUrl} glow={entry.item.rarityColor} className="h-12 w-16" />
         </motion.span>
         <div className="min-w-0">
           <div className={cx('flex min-w-0 items-center gap-3', !entry.inPlan && 'text-dim')}>

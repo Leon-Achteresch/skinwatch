@@ -57,7 +57,7 @@ export class TextureSource {
       return this.upload(t)
     }
     return this.withPicture(path.replace(/\.png$/, '.webp'), show)
-      .catch(() => this.withPicture(path, show))
+      .catch((error) => { if (!path.endsWith('.png')) throw error; return this.withPicture(path, show) })
       .catch(() => { throw new Error('Missing ' + path) })
   }
 

@@ -99,6 +99,7 @@ pub(super) fn owned(asset_id: &str, name: &str, quantity: u32) -> OwnedItem {
         paint_seed: None,
         stickers: Vec::new(),
         charm: None,
+        name_tag: None,
         inspect_url: None,
     }
 }
@@ -467,7 +468,9 @@ async fn a_special_copy_is_worth_more_than_the_normal_price() {
         .chain([json!({"price": 1, "item": {}})])
         .collect();
     Mock::given(method("GET"))
-        .and(path("/AK-47%20%7C%20Redline%20%28Field-Tested%29/sales"))
+        .and(path(
+            "/history/AK-47%20%7C%20Redline%20%28Field-Tested%29/sales",
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(rows))
         .expect(1)
         .mount(&server)
@@ -475,7 +478,7 @@ async fn a_special_copy_is_worth_more_than_the_normal_price() {
     let crown = "Sticker | Crown (Foil)";
     let market = Arc::new(fake("a", &[(REDLINE, 2_001), (crown, 50_000)]));
     let config = EngineConfig {
-        history_url: server.uri(),
+        csfloat_url: server.uri(),
         ..config(dir.path(), &[&market])
     };
     let app = open_at(config, Arc::default(), START).unwrap();

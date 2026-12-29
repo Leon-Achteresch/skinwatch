@@ -13,6 +13,7 @@ use axum::http::{HeaderMap, HeaderValue};
 use axum::response::{IntoResponse, Response};
 use skinwatch_core::now_ms;
 use skinwatch_core::types::UnixMs;
+use skinwatch_engine::kind_of_picture;
 use subtle::ConstantTimeEq;
 use tokio::fs::File;
 use tokio::io::AsyncReadExt;
@@ -24,6 +25,7 @@ use crate::{Peer, Shared};
 const PAGE: &str = "index.html";
 const BLOCK_MS: UnixMs = 30 * 24 * 60 * 60 * 1000;
 const CHUNK: usize = 64 * 1024;
+const FOREVER: &str = "private, max-age=31536000, immutable";
 pub const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
     img-src 'self' blob: data:; base-uri 'none'; form-action 'none'; \
     frame-ancestors 'self' tauri://localhost http://tauri.localhost https://tauri.localhost";
@@ -85,6 +87,32 @@ fn is_plain(path: &str) -> bool {
             .all(|part| !part.is_empty() && !part.starts_with('.'))
 }
 
+fn enter(shared: &Shared, peer: &Peer, token: &str) -> Option<Option<String>> {
+    let devices = shared.devices();
+    let device = visitor(&devices, token, now_ms())?;
+    peer.welcome(device);
+    Some(device.guest().map(Into::into))
+}
+
+pub async fn sticker(
+    State(shared): State<Arc<Shared>>,
+    Extension(peer): Extension<Peer>,
+    Path((token, name)): Path<(String, String)>,
+) -> Result<Response, Failure> {
+    let guest = shared.viewer_dir.as_ref();
+    let guest = guest.and_then(|_| enter(&shared, &peer, &token));
+    let guest = guest.ok_or_else(Failure::not_found)?;
+    let picture = shared.backend.picture(guest, name).await;
+    let picture = picture.map_err(|_| Failure::not_found())?;
+    let kind = kind_of_picture(&picture).ok_or_else(Failure::not_found)?;
+    let headers = [
+        (CONTENT_TYPE, kind),
+        (CACHE_CONTROL, FOREVER),
+        (CONTENT_SECURITY_POLICY, POLICY),
+    ];
+    Ok((headers, picture).into_response())
+}
+
 pub async fn file(
     State(shared): State<Arc<Shared>>,
     Extension(peer): Extension<Peer>,
@@ -94,11 +122,7 @@ pub async fn file(
     let root = shared
         .viewer_dir
         .clone()
-        .filter(|_| {
-            let devices = shared.devices();
-            let visitor = visitor(&devices, &token, now_ms()).filter(|_| is_plain(&path));
-            visitor.inspect(|device| peer.welcome(device)).is_some()
-        })
+        .filter(|_| is_plain(&path) && enter(&shared, &peer, &token).is_some())
         .ok_or_else(Failure::not_found)?;
     let packed = headers
         .get_all(ACCEPT_ENCODING)
@@ -126,11 +150,7 @@ pub async fn file(
         chunk.truncate(read);
         Ok::<_, io::Error>((read > 0).then(|| (Bytes::from(chunk), file)))
     });
-    let cache = if path == PAGE {
-        "no-cache"
-    } else {
-        "private, max-age=31536000, immutable"
-    };
+    let cache = if path == PAGE { "no-cache" } else { FOREVER };
     let mut response = Body::from_stream(chunks).into_response();
     let headers = response.headers_mut();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static(mime(&path)));

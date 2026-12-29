@@ -102,6 +102,15 @@ impl Backend for Fake {
         .boxed()
     }
 
+    fn picture(&self, _guest: Option<String>, name: String) -> Answer<Vec<u8>> {
+        let picture = match &*name {
+            "Sticker | 1/2 100% | Rio 2022" => Ok(b"RIFF0000WEBPbild".to_vec()),
+            "Seite" => Ok(b"<html>".to_vec()),
+            _ => Err(EngineError::new("not_found", "Unbekannt.")),
+        };
+        async { picture }.boxed()
+    }
+
     fn finish_steam_login(&self, query: String) -> Answer<()> {
         async move {
             let code = match &*query {

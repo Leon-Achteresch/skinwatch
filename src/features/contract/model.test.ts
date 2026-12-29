@@ -16,6 +16,8 @@ const owned = (assetId: string, name: string, quantity = 1): InventoryItem => ({
   paintSeed: null,
   stickers: [],
   charm: null,
+  charmImageUrl: null,
+  nameTag: null,
   inspectUrl: null,
   patientSellCents: null,
   patientSellMarket: null,

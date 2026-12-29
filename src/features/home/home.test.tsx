@@ -70,7 +70,7 @@ test('sums the pieces of a skin and sorts by worth or by what moved it', () => {
   const items = [owned('loser'), owned('riser'), bought, owned('silent'), { ...owned('coin'), marketable: false }]
   const positions = positionsOf(items, [insight('riser', 1_200, 1_000), insight('loser', 700, 1_000)])
   expect(ordered(positions, 'value').map(({ item: { name } }) => name)).toEqual(['riser', 'loser', 'silent'])
-  expect(ordered(positions, 'up')).toEqual([{ item: item('riser'), pieces: 2, valueCents: 4_500, gainCents: 500, trendBps: 2_000, changeCents: 400 }])
+  expect(ordered(positions, 'up')).toEqual([{ item: item('riser'), decor: {}, pieces: 2, valueCents: 4_500, gainCents: 500, trendBps: 2_000, changeCents: 400 }])
   expect(ordered(positions, 'down').map(({ item: { name }, changeCents }) => [name, changeCents])).toEqual([['loser', -300]])
 })
 

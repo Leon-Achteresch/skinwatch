@@ -127,7 +127,7 @@ function GridCard({ owned, amount, listed, warning, marketId, onAmount, openItem
         amount ? 'border-accent' : 'border-line hover:border-idle',
       )}
     >
-      <ItemImage src={item.imageUrl} glow={item.rarityColor} size="large" className="h-30 w-full rounded-none! [&_img]:p-2" />
+      <ItemImage src={item.imageUrl} glow={item.rarityColor} decor={owned} size="large" className="h-30 w-full rounded-none! [&>img]:p-2" />
       <div className="absolute top-2 right-2 flex flex-col items-end gap-1">
         {hold && <OnImage><Badge tone="warn">{hold}</Badge></OnImage>}
         {listed && <OnImage><ListedBadge /></OnImage>}
@@ -204,14 +204,14 @@ function TableRow({ owned, amount, listed, warning, marketId, onAmount, openItem
         <SelectBox owned={owned} amount={amount} onAmount={onAmount} />
       </span>
       <span role="cell" className="flex min-w-0 items-center gap-3">
-        <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-10 w-13" />
+        <ItemImage src={item.imageUrl} glow={item.rarityColor} decor={owned} className="h-10 w-13" />
         <button
           type="button"
           aria-label={`${item.name} vergleichen`}
           onClick={() => openItem(item.name)}
           className={cx('min-w-0 flex-1 text-left after:rounded-lg', COVER)}
         >
-          <ItemName item={item} />
+          <ItemName item={item} nameTag={owned.nameTag} />
         </button>
       </span>
       <span role="cell" className="money text-dim flex flex-col items-start">
@@ -253,14 +253,14 @@ function CompactRow({ owned, amount, listed, warning, marketId, onAmount, openIt
         <SelectBox owned={owned} amount={amount} onAmount={onAmount} />
       </span>
       <span role="cell" className="contents">
-        <ItemImage src={item.imageUrl} glow={item.rarityColor} className="row-span-2 h-11 w-14 self-start" />
+        <ItemImage src={item.imageUrl} glow={item.rarityColor} decor={owned} className="row-span-2 h-11 w-14 self-start" />
         <button
           type="button"
           aria-label={`${item.name} vergleichen`}
           onClick={() => openItem(item.name)}
           className={cx('min-w-0 text-left after:rounded-lg', COVER)}
         >
-          <ItemName item={item} />
+          <ItemName item={item} nameTag={owned.nameTag} />
         </button>
       </span>
       <span role="cell" className="money flex min-w-0 flex-col items-end">

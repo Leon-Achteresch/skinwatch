@@ -56,14 +56,14 @@ export function Positions({ openItem, goTo }: Pick<ViewProps, 'openItem' | 'goTo
   )
 }
 
-function Row({ position: { item, pieces, valueCents, gainCents, trendBps, changeCents }, index, onOpen }: { position: Position; index: number; onOpen: () => void }) {
+function Row({ position: { item, decor, pieces, valueCents, gainCents, trendBps, changeCents }, index, onOpen }: { position: Position; index: number; onOpen: () => void }) {
   return (
     <OrderedRow index={index} className="hover:bg-raised/60 last:rounded-b-2xl">
       <div className={cx(COLUMNS, 'relative min-h-14 py-2')}>
         <div className="flex min-w-0 items-center gap-3">
-          <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-10 w-13 shrink-0" />
+          <ItemImage src={item.imageUrl} glow={item.rarityColor} decor={decor} className="h-10 w-13 shrink-0" />
           <button type="button" onClick={onOpen} className={ROW_BUTTON}>
-            <ItemName item={item} />
+            <ItemName item={item} nameTag={decor.nameTag} />
           </button>
           {pieces > 1 && <span className="text-dim money shrink-0 text-xs">× {pieces}</span>}
         </div>

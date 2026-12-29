@@ -89,7 +89,7 @@ function Chosen({
     <>
       <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="relative min-h-48 flex-1">
-          <Showcase id={familyOf(item.name)} imageUrl={item.imageUrl} slot={slot} className="absolute inset-x-4 -bottom-2 top-1" />
+          <Showcase id={familyOf(item.name)} name={item.name} imageUrl={item.imageUrl} slot={slot} className="absolute inset-x-4 -bottom-2 top-1" />
         </div>
         <div className="space-y-4 p-4 pt-0">
           <div>

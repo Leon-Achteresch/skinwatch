@@ -80,6 +80,10 @@ const RECEIVERS: { name: string; text: string }[] = [
     text: 'Bist du angemeldet, lädt dein Gerät die Bilder der Skins direkt von Steam. Dabei sieht Steam deine IP-Adresse. Verbindest du dein Profil, fragt der Server Steam nach deinem Namen, deinem Bild und deinem Inventar.',
   },
   {
+    name: 'CSFloat',
+    text: 'Öffnest du bei einem einzelnen Exemplar das Foto von CSFloat, lädt dein Gerät es direkt dort. Dabei sieht CSFloat deine IP-Adresse. Angebote und Verkäufe fragt der Server selbst ab, ohne Angaben zu dir.',
+  },
+  {
     name: 'GitHub (GitHub, Inc., USA)',
     text: 'Manche Bilder kommen von GitHub, und die Mac-App sucht dort nach neuen Versionen. GitHub sieht dabei deine IP-Adresse.',
   },

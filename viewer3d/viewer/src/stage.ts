@@ -10,7 +10,9 @@ import { disposeMaterials } from '@/lib/viewer/dispose'
 import { ModelLoader, type LoadSink } from '@/lib/viewer/model-loader'
 import { TextureSource } from '@/lib/viewer/textures'
 import { handsFov, loadHands } from './hands'
+import { addNameTag } from './nametag'
 import { addStatTrak } from './stattrak'
+import { addStickers, type Sticker } from './stickers'
 import { studioLight } from './studio'
 
 export interface Part<T> {
@@ -25,6 +27,8 @@ export interface Plan {
   glove: Part<GloveItem> | null
   agent: string
   kills: number | null
+  stickers: Sticker[]
+  nametag: string
 }
 
 interface Shown {
@@ -46,7 +50,8 @@ const KEY_LIGHT = new THREE.Vector3(3, 4, 5)
 const RIM_LIGHT = new THREE.Vector3(-4, 2, -3)
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
-const keyOf = ({ view, weapon, glove, agent, kills }: Plan) => [view, weapon?.item.id, glove?.item.id, view === 'orbit' ? '' : agent, kills !== null].join('/')
+const keyOf = ({ view, weapon, glove, agent, kills, stickers, nametag }: Plan) =>
+  JSON.stringify([view, weapon?.item.id, glove?.item.id, view === 'orbit' ? '' : agent, kills !== null, stickers, nametag])
 const clampFloat = ({ item, float }: Part<GloveItem | WeaponItem>) => Math.min(item.floatMax, Math.max(item.floatMin, float))
 
 export class Stage {
@@ -142,19 +147,31 @@ export class Stage {
     this.enter(next)
   }
 
-  private async build({ view, weapon, glove, agent, kills }: Plan, loader: ModelLoader, sink: LoadSink): Promise<Shown> {
-    if (view === 'agent') return { view, sink, ...(await loadAgent(loader, agent, glove?.item ?? null, weapon?.item ?? null)) }
+  private async build(plan: Plan, loader: ModelLoader, sink: LoadSink): Promise<Shown> {
+    const { view, weapon, glove, agent, kills } = plan
+    if (view === 'agent') {
+      const { held, ...agentView } = await loadAgent(loader, agent, glove?.item ?? null, weapon?.item ?? null)
+      if (held && weapon) await this.decorate(loader, held, weapon.item, plan)
+      return { view, sink, ...agentView }
+    }
     if (view === 'hands' && weapon) {
       const hands = await loadHands(loader, weapon.item, glove?.item ?? null, agent)
+      await this.decorate(loader, hands.weapon, weapon.item, plan)
       return { view, sink, ...hands, count: await this.counter(loader, hands.weapon, weapon.item, kills) }
     }
     if (weapon) {
       const root = await loader.weapon(weapon.item)
+      await this.decorate(loader, root, weapon.item, plan)
       return { view, root, sink, count: await this.counter(loader, root, weapon.item, kills) }
     }
     const root = await loader.gloves(glove!.item)
     for (const { side, mesh } of sink.hands) mesh.rotation.set(0, side === 'right' ? -Math.PI / 2 : Math.PI / 2, Math.PI)
     return { view, root, sink }
+  }
+
+  private async decorate(loader: ModelLoader, root: THREE.Object3D, { spots, nametag }: WeaponItem, plan: Plan): Promise<void> {
+    await addStickers(loader, root, spots, plan.stickers)
+    if (nametag && plan.nametag) await addNameTag(loader, root, nametag, plan.nametag).catch(() => undefined)
   }
 
   private counter(loader: ModelLoader, root: THREE.Object3D, { stattrak }: WeaponItem, kills: number | null) {

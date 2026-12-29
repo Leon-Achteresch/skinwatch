@@ -75,12 +75,12 @@ function OpeningDay({ day, index, openItem }: { day: LockDay; index: number; ope
           </p>
         </header>
         <ul className="divide-line border-line divide-y border-t">
-          {items.map(({ assetId, item, quantity, bestSellCents }) => (
+          {items.map(({ assetId, item, quantity, bestSellCents, ...owned }) => (
             <li key={assetId} className="hover:bg-raised/60 relative flex items-center gap-3 px-4 py-2 last:rounded-b-2xl">
-              <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-10 w-13" />
+              <ItemImage src={item.imageUrl} glow={item.rarityColor} decor={owned} className="h-10 w-13" />
               <span className="min-w-0 flex-1">
                 <button type="button" className={ROW_BUTTON} onClick={() => openItem(item.name)}>
-                  <ItemName item={item} />
+                  <ItemName item={item} nameTag={owned.nameTag} />
                 </button>
               </span>
               <span className="money text-soft">

@@ -57,6 +57,8 @@ pub const COMMANDS: &[&str] = &[
     "case_values",
     "list_cases",
     "specimen",
+    "float_offers",
+    "float_sales",
     "get_depot",
     "set_purchase",
     "settle_purchase",
@@ -226,6 +228,11 @@ impl Engine {
             "case_values" => reply(self.case_values().await?),
             "list_cases" => reply(self.list_cases(source(args)?).await?),
             "specimen" => reply(self.specimen(arg(args, "query")?).await?),
+            "float_offers" => reply(self.float_offers(arg(args, "query")?).await?),
+            "float_sales" => {
+                let name: String = arg(args, "name")?;
+                reply(self.float_sales(&name).await?)
+            }
             _ => Err(EngineError::new(
                 "unsupported",
                 "Das geht nur in der Desktop-App.",

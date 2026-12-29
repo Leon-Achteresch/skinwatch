@@ -106,13 +106,17 @@ fn parse(body: &[u8], rates: &Rates) -> Result<Vec<MarketQuote>, MarketError> {
 impl Market for CsFloat {
     fn info(&self) -> MarketInfo {
         MarketInfo {
-            note: Some("Kaufgebote kommen über CSGO Trader und sind bis 24 h alt.".into()),
+            note: Some(
+                "Mit Schlüssel siehst du auch jedes einzelne Angebot mit Float und Stickern."
+                    .into(),
+            ),
+            key_url: Some("https://csfloat.com/profile".into()),
             ..market_info(
                 "csfloat",
                 "CSFloat",
                 "https://csfloat.com",
                 MarketKind::PeerToPeer,
-                MarketAccess::Public,
+                MarketAccess::OptionalKey,
             )
         }
     }

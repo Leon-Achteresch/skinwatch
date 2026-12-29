@@ -3,8 +3,9 @@ import { motion } from 'motion/react'
 import { type ReactNode, useMemo } from 'react'
 import type { CaseReturn } from '@/bindings/CaseReturn'
 import type { InventoryItem } from '@/bindings/InventoryItem'
-import { Card, ItemImage } from '@/components/ui/Display'
+import { Card } from '@/components/ui/Display'
 import { Rise } from '@/components/ui/Motion'
+import { OwnImage } from './OwnImage'
 import { isCase } from '@/features/cases/model'
 import { cx } from '@/lib/cx'
 import { formatMoney, formatSignedMoney, formatTrend, splitName } from '@/lib/format'
@@ -95,7 +96,7 @@ function Row({ item, amount, detail, tone, onClick }: {
         onClick={onClick}
         className="hover:bg-raised flex w-full items-center gap-2.5 rounded-lg px-2 py-1 text-left touch:min-h-11"
       >
-        <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-8 w-10.5" />
+        <OwnImage name={item.name} src={item.imageUrl} glow={item.rarityColor} className="h-8 w-10.5" />
         <span className="min-w-0 flex-1 truncate" title={item.name}>
           {title} <span className="text-dim text-[11px]">{[subtitle, wear].filter(Boolean).join(' ')}</span>
         </span>

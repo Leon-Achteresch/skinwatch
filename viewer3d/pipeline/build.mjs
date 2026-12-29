@@ -7,6 +7,7 @@ import { filterGlb } from './lib/glb.mjs'
 import { parseKv1, parseLocalization } from './lib/kv1.mjs'
 import { boneHash, parseKv3 } from './lib/kv3.mjs'
 import { EXTRACTED, GAME_ROOT, VIEWER_DATA, WORK, insideRoot, parseArgs } from './lib/paths.mjs'
+import { stickerSpots } from './lib/stickers.mjs'
 
 const FAMILIES = ['weapons', 'knives', 'gloves', 'agents', 'animations']
 const INDEX = path.join(VIEWER_DATA, 'index.json')
@@ -108,7 +109,8 @@ keepKits([...weapons, ...knives], 'vcompmat', findCompmat('weapons/paints/'))
 keepKits(gloves, 'vcompmat', findCompmat('gloves/paints/'))
 
 const statTrakModels = weapons.length || knives.length ? [...FILES.keys()].filter((file) => /stat_?trak[^/]*\.vmdl_c$/i.test(file)).map(strip) : []
-const models = [...new Set([...[...knives, ...weapons, ...gloves].map(({ def }) => def.model_player), ...agents.map((agent) => agent.model_player), ...statTrakModels])]
+const nameTagModels = weapons.length || knives.length ? ['weapons/models/shared/nametag/nametag_module.vmdl'] : []
+const models = [...new Set([...[...knives, ...weapons, ...gloves].map(({ def }) => def.model_player), ...agents.map((agent) => agent.model_player), ...statTrakModels, ...nameTagModels])]
 {
   const entries = extract(models.map((model) => ({ kind: 'model', path: model, out: path.join(GAME_ROOT, model.replace(/\.vmdl$/, '.json')) })), path.join(WORK, 'jobs-models'))
   const isGood = ({ name, model_player: model }) => {
@@ -369,7 +371,7 @@ function pointsIn(value) {
   if (typeof value.m_name === 'string' && (value.m_influenceNames || value.m_vInfluenceOffsets)) return [value]
   return Object.values(value).flatMap(pointsIn)
 }
-function statTrakPoint(model) {
+function modulePoint(model, name) {
   const entry = attachments.get(model)
   if (entry.error) return null
   const data = readJson(entry.out)
@@ -381,8 +383,8 @@ function statTrakPoint(model) {
     const [pos, rot] = compose(at, turn, point.m_vInfluenceOffsets?.[0] ?? [0, 0, 0], point.m_vInfluenceRotations?.[0] ?? [0, 0, 0, 1])
     return { pos: pos.map((x) => +x.toFixed(4)), rot: rot.map((x) => +x.toFixed(6)) }
   }
-  const main = place(/^stat_?trac?k$/i)
-  const legacy = place(/^stat_?trac?k_legacy$/i)
+  const main = place(new RegExp(`^${name}$`, 'i'))
+  const legacy = place(new RegExp(`^${name}_legacy$`, 'i'))
   return main && { ...main, ...(legacy && { legacy }) }
 }
 
@@ -433,7 +435,9 @@ for (const [type, groups] of [['Knife', knives], ['Weapon', weapons], ['Gloves',
   const displayName = tr(def.item_name)
   index.items[def.name] = { displayName, type, defindex: def.index }
   writeJson(`items/${def.name}.json`, {
-    displayName, type, class: def.name, glb: glbPath(model), meshes: meshDrawCalls(info), ...(type !== 'Gloves' && { stattrak: statTrakPoint(model) }),
+    displayName, type, class: def.name, glb: glbPath(model), meshes: meshDrawCalls(info), ...(type !== 'Gloves' && {
+      stattrak: modulePoint(model, 'stat_?trac?k'), nametag: modulePoint(model, 'nametag'), stickers: stickerSpots(info.keyValueText),
+    }),
   })
   if (type === 'Gloves') armsModels[model] = skeletonOf(info)
   for (const kit of kits) {
@@ -447,6 +451,7 @@ for (const [type, groups] of [['Knife', knives], ['Weapon', weapons], ['Gloves',
 writeJson('index.json', index)
 writeJson('texture_average.json', Object.fromEntries([...averaged].sort().filter((file) => averages[file]).map((file) => [file, averages[file]])))
 writeJson('stattrak.json', Object.fromEntries(statTrakModels.map((model) => [/knife/.test(model) ? 'knife' : 'weapon', { glb: glbPath(model), drawCalls: Object.values(meshDrawCalls(modelInfo(model))).flat() }])))
+for (const model of nameTagModels) writeJson('nametag.json', { glb: glbPath(model), drawCalls: Object.values(meshDrawCalls(modelInfo(model))).flat() })
 
 if (families.has('agents')) {
   const all = { agents: [], models: {} }

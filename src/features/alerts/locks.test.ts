@@ -15,6 +15,8 @@ const owned = (assetId: string, tradableAfter: number | null, bestSellCents: num
   paintSeed: null,
   stickers: [],
   charm: null,
+  charmImageUrl: null,
+  nameTag: null,
   inspectUrl: null,
   patientSellCents: null,
   patientSellMarket: null,

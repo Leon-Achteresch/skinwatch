@@ -1,13 +1,14 @@
 import { CircleCheck } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { LoadoutSlot } from '@/bindings/LoadoutSlot'
-import { ItemImage, MarketName } from '@/components/ui/Display'
+import { MarketName } from '@/components/ui/Display'
 import { Dots, useTilt } from '@/components/ui/Effects'
+import { OwnImage } from '@/features/inventory/OwnImage'
 import { cx } from '@/lib/cx'
 import type { Choice } from './model'
 import { FADE_OUT, Silhouette, UNCROPPED } from './Silhouette'
 
-const LONG_GUN = '[container-type:size] [&_img]:h-auto! [&_img]:w-[min(100cqw,180cqh)]!'
+const LONG_GUN = '[container-type:size] [&>img]:h-auto! [&>img]:w-[min(100cqw,180cqh)]!'
 
 export function Backdrop({ color }: { color: string | null }) {
   return (
@@ -30,7 +31,7 @@ export function Backdrop({ color }: { color: string | null }) {
   )
 }
 
-export function Showcase({ id, imageUrl, slot, className }: { id: string; imageUrl: string | null; slot: LoadoutSlot; className: string }) {
+export function Showcase({ id, name, imageUrl, slot, className }: { id: string; name?: string; imageUrl: string | null; slot: LoadoutSlot; className: string }) {
   const { style, ...pointer } = useTilt(16)
   return (
     <div {...pointer} className={className}>
@@ -45,7 +46,8 @@ export function Showcase({ id, imageUrl, slot, className }: { id: string; imageU
         >
           <motion.span style={style} className="flex size-full">
             {imageUrl ? (
-              <ItemImage
+              <OwnImage
+                name={name ?? id}
                 src={imageUrl}
                 size="full"
                 className={cx('size-full bg-transparent!', slot.group === 'agent' && FADE_OUT, slot.group === 'rifle' ? LONG_GUN : UNCROPPED)}

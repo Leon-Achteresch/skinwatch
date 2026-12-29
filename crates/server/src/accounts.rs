@@ -257,6 +257,15 @@ impl Backend for Arc<Accounts> {
         async move { engine.contribute(&from, packed).await }.boxed()
     }
 
+    fn picture(&self, guest: Option<String>, name: String) -> Answer<Vec<u8>> {
+        let accounts = Arc::clone(self);
+        async move {
+            let room = accounts.room(guest.as_deref()).await?;
+            room.engine.sticker_picture(&name).await
+        }
+        .boxed()
+    }
+
     fn finish_steam_login(&self, query: String) -> Answer<()> {
         let accounts = Arc::clone(self);
         async move {

@@ -4,8 +4,9 @@ import { type ReactNode, useMemo, useState } from 'react'
 import type { Inventory } from '@/bindings/Inventory'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Controls'
-import { Card, ItemImage } from '@/components/ui/Display'
+import { Card } from '@/components/ui/Display'
 import { AnimatedMoney, Reveal, Rise, Spin } from '@/components/ui/Motion'
+import { OwnImage } from './OwnImage'
 import { cx } from '@/lib/cx'
 import { formatAgo, formatCount, formatMoney, formatRoundMoney, formatShare, formatSignedMoney, formatTrend, splitName } from '@/lib/format'
 import { usePlatform } from '@/lib/platform'
@@ -235,7 +236,7 @@ function LargestTile({ balance: { largest }, openItem }: { balance: Balance; ope
   const { title, subtitle } = splitName(largest.item.name)
   return (
     <Tile
-      icon={<ItemImage src={largest.item.imageUrl} className="size-9 bg-transparent! [&_img]:p-0.5!" />}
+      icon={<OwnImage name={largest.item.name} src={largest.item.imageUrl} className="size-9 bg-transparent! [&>img]:p-0.5!" />}
       label="Größter Posten"
       value={formatShare(largest.share)}
       note={[title, subtitle].filter(Boolean).join(' · ')}

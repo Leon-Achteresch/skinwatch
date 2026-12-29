@@ -1,6 +1,7 @@
 import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import type { SkinInsight } from '@/bindings/SkinInsight'
+import { type Decorated, isDecorated } from '@/components/ui/Decor'
 import { gainOf } from '@/features/inventory/depot'
 import { countPieces, stackValue } from '@/features/inventory/model'
 import { groupBy } from '@/lib/group'
@@ -9,6 +10,7 @@ export type Order = 'value' | 'up' | 'down'
 
 export interface Position {
   item: CatalogItem
+  decor: Decorated
   pieces: number
   valueCents: number | null
   gainCents: number | null
@@ -27,6 +29,7 @@ export function positionsOf(items: InventoryItem[], insights: SkinInsight[]): Po
     const { trendBps = null, weekMedianCents: week = null, monthMedianCents: month = null } = signal && signal.advice !== 'tooFewSales' ? signal : {}
     return {
       item: owned[0]!.item,
+      decor: owned.find(isDecorated) ?? {},
       pieces,
       valueCents: total(owned.flatMap((stack) => stackValue(stack) ?? [])),
       gainCents: total(owned.flatMap((stack) => gainOf(stack) ?? [])),

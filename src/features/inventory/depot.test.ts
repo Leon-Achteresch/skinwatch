@@ -14,6 +14,8 @@ const owned = (name: string, rest: Partial<InventoryItem>): InventoryItem => ({
   paintSeed: null,
   stickers: [],
   charm: null,
+  charmImageUrl: null,
+  nameTag: null,
   inspectUrl: null,
   patientSellCents: null,
   patientSellMarket: null,

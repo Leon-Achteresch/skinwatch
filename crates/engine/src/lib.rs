@@ -7,6 +7,7 @@ mod commands;
 mod contribute;
 mod db;
 mod depot;
+mod floats;
 mod guest;
 mod insight;
 mod loadouts;
@@ -34,6 +35,8 @@ pub use archive::{ARCHIVE_REFUSED, ArchivedPrices, PriceArchive};
 pub use contribute::{Contribution, Demand};
 use db::Db;
 pub use depot::{StoredNotice, StoredPurchase};
+pub use floats::kind_of_picture;
+use floats::{CSFLOAT_URL, FloatMemory, PICTURES_AT_ONCE};
 use guest::{Guest, Visits};
 use insight::BargainCache;
 use login::Login;
@@ -47,7 +50,6 @@ use skinwatch_markets::priority::steam::AVERAGES_URL;
 use skinwatch_markets::{SharedMarket, all_markets};
 use skinwatch_steam::catalog::Catalog;
 use skinwatch_steam::profile::COMMUNITY_URL;
-use specimen::{HISTORY_URL, SalesMemory};
 pub use state::{Entry, Price, Prices, StoredInventory};
 use state::{MarketState, State};
 use tokio::sync::mpsc::UnboundedSender;
@@ -60,7 +62,7 @@ pub struct EngineConfig {
     pub data_dir: PathBuf,
     pub rates_url: String,
     pub steam_url: String,
-    pub history_url: String,
+    pub csfloat_url: String,
     pub averages_url: String,
     pub markets: Vec<SharedMarket>,
     pub archive: Option<Arc<dyn PriceArchive>>,
@@ -74,7 +76,7 @@ impl EngineConfig {
             data_dir,
             rates_url: RATES_URL.into(),
             steam_url: COMMUNITY_URL.into(),
-            history_url: HISTORY_URL.into(),
+            csfloat_url: CSFLOAT_URL.into(),
             averages_url: AVERAGES_URL.into(),
             markets: all_markets(),
             archive: None,
@@ -92,7 +94,7 @@ impl EngineConfig {
             data_dir,
             rates_url: main.rates_url.clone(),
             steam_url: main.steam_url.clone(),
-            history_url: main.history_url.clone(),
+            csfloat_url: main.csfloat_url.clone(),
             averages_url: main.averages_url.clone(),
             markets: Vec::new(),
             archive: None,
@@ -151,7 +153,7 @@ type Clock = Box<dyn Fn() -> UnixMs + Send + Sync>;
 pub struct Engine {
     rates_url: String,
     steam_url: String,
-    history_url: String,
+    csfloat_url: String,
     averages_url: String,
     catalog_file: PathBuf,
     http: Http,
@@ -166,8 +168,10 @@ pub struct Engine {
     plans: tokio::sync::Mutex<PlanCache>,
     bargains: tokio::sync::Mutex<BargainCache>,
     ideas: tokio::sync::Mutex<HashMap<PriceSource, IdeaCache>>,
-    sold: tokio::sync::Mutex<SalesMemory>,
+    floats: tokio::sync::Mutex<FloatMemory>,
     requests: Semaphore,
+    pictures: tokio::sync::Mutex<HashMap<String, Vec<u8>>>,
+    picture_turns: Semaphore,
     inventory_slot: Semaphore,
     rates_loading: watch::Sender<bool>,
     login: watch::Sender<Login>,
@@ -235,7 +239,7 @@ impl Engine {
         let engine = Arc::new(Self {
             rates_url: config.rates_url,
             steam_url: config.steam_url,
-            history_url: config.history_url,
+            csfloat_url: config.csfloat_url,
             averages_url: config.averages_url,
             catalog_file,
             http: match &config.main {
@@ -253,8 +257,10 @@ impl Engine {
             plans: tokio::sync::Mutex::default(),
             bargains: tokio::sync::Mutex::default(),
             ideas: tokio::sync::Mutex::default(),
-            sold: tokio::sync::Mutex::default(),
+            floats: tokio::sync::Mutex::default(),
             requests: Semaphore::new(PARALLEL_REQUESTS),
+            pictures: tokio::sync::Mutex::default(),
+            picture_turns: Semaphore::new(PICTURES_AT_ONCE),
             inventory_slot: Semaphore::new(1),
             rates_loading: watch::Sender::new(false),
             login: watch::Sender::default(),

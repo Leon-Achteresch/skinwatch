@@ -1,11 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import type { ContractPick } from '@/bindings/ContractPick'
+import type { FloatQuery } from '@/bindings/FloatQuery'
 import type { PriceSource } from '@/bindings/PriceSource'
 import type { SpecimenQuery } from '@/bindings/SpecimenQuery'
 import { call } from './api'
 import { usePriceSource } from './prices'
 
 const MOST_NAMES = 300
+const OFFERS_STAY_MS = 5 * 60_000
+const SALES_STAY_MS = 60 * 60_000
 
 export const useInsights = (names: string[]) => {
   const wanted = [...new Set(names)].slice(0, MOST_NAMES).sort()
@@ -31,6 +34,18 @@ export const useSpecimen = (query: SpecimenQuery, enabled = true) =>
     enabled,
     placeholderData: (previous) => previous,
   })
+
+export const useFloatOffers = (query: FloatQuery, enabled: boolean) =>
+  useQuery({
+    queryKey: ['float-offers', query],
+    queryFn: () => call('float_offers', { query }),
+    enabled,
+    staleTime: OFFERS_STAY_MS,
+    placeholderData: (previous) => (previous && enabled ? previous : undefined),
+  })
+
+export const useFloatSales = (name: string, enabled: boolean) =>
+  useQuery({ queryKey: ['float-sales', name], queryFn: () => call('float_sales', { name }), enabled, staleTime: SALES_STAY_MS })
 
 export const useBargains = () => useQuery({ queryKey: ['bargains'], queryFn: () => call('list_bargains') })
 

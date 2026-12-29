@@ -6,9 +6,10 @@ import type { Plan } from '@/bindings/Plan'
 import type { PlanStep } from '@/bindings/PlanStep'
 import type { SkinInsight } from '@/bindings/SkinInsight'
 import { Button } from '@/components/ui/Button'
-import { Card, ItemImage, MarketMark } from '@/components/ui/Display'
+import { Card, MarketMark } from '@/components/ui/Display'
 import { AnimatedMoney, ListRow, Rise } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
+import { OwnImage } from '@/features/inventory/OwnImage'
 import { errorMessage } from '@/lib/api'
 import { formatMoney } from '@/lib/format'
 import { isSerious, WARNING_TEXT } from '@/lib/labels'
@@ -86,7 +87,7 @@ export function StepList({ plan, insights, headingRef }: { plan: Plan; insights:
                       <span className="border-line bg-raised money flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-medium">
                         {number}
                       </span>
-                      <ItemImage src={step.item.imageUrl} glow={step.item.rarityColor} className="h-10 w-13" />
+                      <OwnImage name={step.side === 'sell' ? step.item.name : null} src={step.item.imageUrl} glow={step.item.rarityColor} className="h-10 w-13" />
                       <div className="min-w-0 flex-1 max-md:basis-1/2">
                         <p className="truncate font-medium max-md:whitespace-normal" title={step.item.name}>
                           {step.quantity > 1 && <span className="money">{step.quantity} × </span>}

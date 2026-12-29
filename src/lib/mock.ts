@@ -14,6 +14,7 @@ import type { SkinVariant } from '@/bindings/SkinVariant'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import type { Account, Backend, Commands, CopiedLists, Events, Legal, ServiceStatus, UpdateStatus } from './api'
 import { mockDepot } from './mockDepot'
+import { MOCK_CHARM, mockFloats, mockStickers } from './mockFloats'
 import { mockImage } from './mockImages'
 import { mockInsights } from './mockInsights'
 import { LOADOUT_ITEMS, mockLoadouts } from './mockLoadouts'
@@ -176,18 +177,18 @@ export function createMockBackend(): Backend {
         name,
         homepage: `https://${id}.example`,
         kind: id === 'steam' ? 'steam' : id === 'lisskins' ? 'shop' : 'peerToPeer',
-        access: status.health === 'linkOnly' ? 'linkOnly' : id === 'dmarket' ? 'requiresKey' : id === 'buff163' ? 'aggregated' : 'public',
+        access: status.health === 'linkOnly' ? 'linkOnly' : id === 'dmarket' ? 'requiresKey' : id === 'csfloat' ? 'optionalKey' : id === 'buff163' ? 'aggregated' : 'public',
         canSell: id !== 'lisskins',
         canBuy: true,
         usableInGermany: id === 'buff163' ? null : true,
         tradeValue: id === 'csmoney',
-        keyUrl: id === 'dmarket' ? 'https://dmarket.com' : null,
+        keyUrl: id === 'dmarket' ? 'https://dmarket.com' : id === 'csfloat' ? 'https://csfloat.com/profile' : null,
         note: null,
       },
       fees: { ...FEES, ...fees },
       feesCustomized: false,
       enabled: true,
-      hasKey: false,
+      hasKey: id === 'csfloat' && !location.search.includes('nokey'),
       health: 'ok',
       error: null,
       itemCount: 27_000 + id.length * 113,
@@ -234,8 +235,10 @@ export function createMockBackend(): Backend {
     floatValue: floatOf(item.name, index),
     paintSeed: item.name.endsWith(')') ? (100 + index * 87) % 1000 : null,
     inspectUrl: item.name.endsWith(')') ? 'steam://run/730//+csgo_econ_action_preview%2000180720D30228' : null,
-    stickers: index === 0 ? [{ name: 'Sticker | Crown (Foil)', scraped: false }, { name: 'Sticker | Howling Dawn', scraped: true }] : [],
-    charm: null,
+    stickers: index === 0 ? mockStickers(4) : index === 1 ? mockStickers(1) : [],
+    charm: index === 0 ? MOCK_CHARM : null,
+    charmImageUrl: index === 0 ? mockImage(MOCK_CHARM) : null,
+    nameTag: index === 0 ? 'Bis der Arzt kommt' : index === 2 ? 'Müller' : null,
     bestSellCents: null,
     patientSellCents: null,
     patientSellMarket: null,
@@ -459,6 +462,7 @@ export function createMockBackend(): Backend {
   const insights = mockInsights({ compare, variantsOf, byName, entries: () => entries, empty })
   const implementation: { [K in keyof Commands]: (args: Commands[K]['args']) => Commands[K]['result'] } = {
     get_state: () => structuredClone(state),
+    ...mockFloats({ priceOf: (name) => compare(name).buy[0]?.totalCents ?? 5_000, imageOf: (name) => byName(name).imageUrl }),
     refresh_prices: () => {
       state.refreshing = true
       emit('state-changed', structuredClone(state))

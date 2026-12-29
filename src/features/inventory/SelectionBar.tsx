@@ -38,7 +38,7 @@ export function SelectionBar({ summary, selected, busy, error, onSell, onContrac
       >
         <span aria-hidden className="flex -space-x-2">
           <AnimatePresence initial={false}>
-            {selected.slice(0, SHOWN_IMAGES).map(({ assetId, item }) => (
+            {selected.slice(0, SHOWN_IMAGES).map(({ assetId, item, ...owned }) => (
               <motion.span
                 key={assetId}
                 layout="position"
@@ -47,7 +47,7 @@ export function SelectionBar({ summary, selected, busy, error, onSell, onContrac
                 exit={{ opacity: 0, scale: 0.5 }}
                 className="border-raised flex rounded-lg border-2"
               >
-                <ItemImage src={item.imageUrl} className="bg-active! h-7 w-9 [&_img]:p-0!" />
+                <ItemImage src={item.imageUrl} decor={owned} className="bg-active! h-7 w-9 [&>img]:p-0!" />
               </motion.span>
             ))}
           </AnimatePresence>

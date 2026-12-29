@@ -4,6 +4,7 @@ mod commands;
 mod contribute;
 mod depot;
 mod faults;
+mod floats;
 mod guests;
 mod insight;
 mod loadouts;
@@ -212,7 +213,7 @@ fn config(dir: &Path, markets: &[&Arc<Fake>]) -> EngineConfig {
         data_dir: dir.to_owned(),
         rates_url: "http://127.0.0.1:9/".into(),
         steam_url: "http://127.0.0.1:9".into(),
-        history_url: "http://127.0.0.1:9".into(),
+        csfloat_url: "http://127.0.0.1:9".into(),
         averages_url: "http://127.0.0.1:9".into(),
         markets: markets
             .iter()

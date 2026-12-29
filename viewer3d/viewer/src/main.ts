@@ -5,6 +5,7 @@ import { loadIndex, loadItem, type GloveItem, type Item, type WeaponItem } from 
 import { messageOf, newestOnly, Unknown, type Request, type Send } from './loads'
 import { findAgent, skinFinder, type Choice } from './resolve'
 import { Stage, type Part, type Plan } from './stage'
+import { readStickers } from './stickers'
 
 const FORWARDED_KEYS = new Set(['Escape', 'ArrowLeft', 'ArrowRight'])
 const TURN_KEYS = new Map([['a', 1], ['d', -1]])
@@ -45,9 +46,10 @@ async function planFor({ name, options }: Request): Promise<Plan> {
   const weapon = [main, held].find(isWeapon) ?? null
   const glove = [main, gloves].find(isGlove) ?? null
   const kills = options.stattrak ? Math.min(999_999, Math.max(0, Math.round(numberOr(options.stattrak, 0)))) : choice?.stattrak ? 0 : null
-  if (agent) return { view: 'agent', weapon, glove, agent: agent.id, kills }
-  if (options.view === 'fpv' && weapon) return { view: 'hands', weapon, glove, agent: wearer?.id ?? DEFAULT_AGENT, kills }
-  return isGlove(main) ? { view: 'orbit', weapon: null, glove, agent: '', kills } : { view: 'orbit', weapon, glove: null, agent: '', kills }
+  const decor = { stickers: readStickers(options.stickers), nametag: options.nametag ?? '' }
+  if (agent) return { view: 'agent', weapon, glove, agent: agent.id, kills, ...decor }
+  if (options.view === 'fpv' && weapon) return { view: 'hands', weapon, glove, agent: wearer?.id ?? DEFAULT_AGENT, kills, ...decor }
+  return isGlove(main) ? { view: 'orbit', weapon: null, glove, agent: '', kills, ...decor } : { view: 'orbit', weapon, glove: null, agent: '', kills, ...decor }
 }
 
 function start(container: HTMLElement): void {

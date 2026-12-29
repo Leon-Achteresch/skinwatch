@@ -815,7 +815,7 @@ async fn sales_somebody_else_asked_for_stay_hidden() {
         .await;
     let market = Arc::new(fake("good", &[(REDLINE, 2_000), (ASIIMOV, 9_000)]));
     let config = EngineConfig {
-        history_url: server.uri(),
+        csfloat_url: server.uri(),
         ..config(home.path(), &[&market])
     };
     let main = open_at(config, Arc::default(), START).unwrap();
@@ -924,7 +924,7 @@ async fn the_owner_does_not_wait_for_sales_a_guest_asks_for() {
         .await;
     let market = Arc::new(fake("good", &[(REDLINE, 2_000), (ASIIMOV, 9_000)]));
     let config = EngineConfig {
-        history_url: server.uri(),
+        csfloat_url: server.uri(),
         ..config(home.path(), &[&market])
     };
     let main = open_at(config, Arc::default(), START).unwrap();

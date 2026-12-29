@@ -50,7 +50,8 @@ pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-s
     connect-src 'self'; manifest-src 'self'; worker-src 'self'; img-src 'self' data: https://community.akamai.steamstatic.com \
     https://community.cloudflare.steamstatic.com https://community.fastly.steamstatic.com \
     https://avatars.akamai.steamstatic.com https://avatars.fastly.steamstatic.com \
-    https://avatars.cloudflare.steamstatic.com https://cdn.steamstatic.com https://raw.githubusercontent.com; \
+    https://avatars.cloudflare.steamstatic.com https://cdn.steamstatic.com https://raw.githubusercontent.com \
+    https://s.csfloat.com; \
     frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 pub const RETURN_STYLE: &str = ":root{color-scheme:dark}\
@@ -76,6 +77,7 @@ pub fn router(shared: Arc<Shared>) -> Router {
         .route("/api/{command}", post(command))
         .route(STEAM_RETURN, get(steam_return))
         .route(mcp::PATH, post(mcp::answer))
+        .route("/3d/{token}/sticker/{name}", get(viewer::sticker))
         .route("/3d/{token}/{*path}", get(viewer::file))
         .route("/manifest.webmanifest", get(manifest))
         .fallback_service(get(asset).with_state(Arc::clone(&shared)))

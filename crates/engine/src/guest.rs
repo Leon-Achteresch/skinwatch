@@ -25,6 +25,10 @@ const BUNDLE: Duration = Duration::from_secs(2);
 const WINDOW: i64 = 10 * MINUTE;
 const OWN_REQUESTS: usize = 15;
 const ALL_REQUESTS: usize = 60;
+const OWN_LOOKS: usize = 40;
+const ALL_LOOKS: usize = 120;
+const OWN_PICTURES: usize = 100;
+const ALL_PICTURES: usize = 600;
 const BETWEEN_INVENTORIES: i64 = 3_000;
 const LONGEST_LINE: Duration = Duration::from_secs(30);
 const PAUSE_AFTER_LIMIT: i64 = 10 * MINUTE;
@@ -37,9 +41,13 @@ pub(crate) struct Guest {
     turn: Semaphore,
 }
 
+type Requests = Mutex<Vec<(UnixMs, PathBuf)>>;
+
 pub(crate) struct Visits {
     next: AtomicU64,
-    outside: Mutex<Vec<(UnixMs, PathBuf)>>,
+    outside: Requests,
+    looks: Requests,
+    pictures: Requests,
     pub inventory_at: tokio::sync::Mutex<UnixMs>,
     turns: Semaphore,
     background: Semaphore,
@@ -51,6 +59,8 @@ impl Default for Visits {
         Self {
             next: AtomicU64::default(),
             outside: Mutex::default(),
+            looks: Mutex::default(),
+            pictures: Mutex::default(),
             inventory_at: tokio::sync::Mutex::default(),
             turns: Semaphore::new(GUESTS_AT_WORK),
             background: Semaphore::new(1),
@@ -220,21 +230,38 @@ impl Engine {
     }
 
     pub(crate) fn may_ask_outside(&self) -> Result<(), EngineError> {
+        self.may_ask(|visits| &visits.outside, OWN_REQUESTS, ALL_REQUESTS)
+    }
+
+    pub(crate) fn may_ask_csfloat(&self) -> Result<(), EngineError> {
+        self.may_ask(|visits| &visits.looks, OWN_LOOKS, ALL_LOOKS)
+    }
+
+    pub(crate) fn may_ask_pictures(&self) -> Result<(), EngineError> {
+        self.may_ask(|visits| &visits.pictures, OWN_PICTURES, ALL_PICTURES)
+    }
+
+    fn may_ask(
+        &self,
+        requests: fn(&Visits) -> &Requests,
+        most_own: usize,
+        most: usize,
+    ) -> Result<(), EngineError> {
         let Some(guest) = &self.guest else {
             return Ok(());
         };
         let now = self.now();
-        let outside = guest.main.visits.outside.lock();
-        let mut outside = outside.unwrap_or_else(PoisonError::into_inner);
-        outside.retain(|(at, _)| (0..WINDOW).contains(&(now - at)));
-        let own = outside.iter().filter(|(_, from)| *from == guest.account);
-        if own.count() >= OWN_REQUESTS || outside.len() >= ALL_REQUESTS {
+        let recent = requests(&guest.main.visits).lock();
+        let mut recent = recent.unwrap_or_else(PoisonError::into_inner);
+        recent.retain(|(at, _)| (0..WINDOW).contains(&(now - at)));
+        let own = recent.iter().filter(|(_, from)| *from == guest.account);
+        if own.count() >= most_own || recent.len() >= most {
             return Err(EngineError::new(
                 "rate_limited",
                 "Das waren gerade viele Anfragen. Versuch es in 10 Minuten noch einmal.",
             ));
         }
-        outside.push((now, guest.account.clone()));
+        recent.push((now, guest.account.clone()));
         Ok(())
     }
 

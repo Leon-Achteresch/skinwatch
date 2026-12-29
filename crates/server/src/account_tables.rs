@@ -120,12 +120,13 @@ const TABLES: [Table; 10] = [
         key: "place",
         rows: "
             SELECT place::integer AS place, asset_id, name, image_url, quantity, marketable, tradable,
-                to_timestamp(tradable_after / 1000), float_value, paint_seed, stickers, charm, inspect_url
+                to_timestamp(tradable_after / 1000), float_value, paint_seed, stickers, charm, inspect_url,
+                name_tag
             FROM jsonb_array_elements(account #> '{inventory,owned,items}') WITH ORDINALITY AS given (item, place)
             CROSS JOIN jsonb_to_record(item) AS fields (
                 asset_id text, name text, image_url text, quantity integer, marketable boolean, tradable boolean,
                 tradable_after numeric, float_value double precision, paint_seed integer, stickers jsonb,
-                charm text, inspect_url text
+                charm text, inspect_url text, name_tag text
             )",
         part: "
             'inventory', (

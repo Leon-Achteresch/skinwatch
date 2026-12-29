@@ -11,6 +11,8 @@ import type { Contract } from '@/bindings/Contract'
 import type { ContractPick } from '@/bindings/ContractPick'
 import type { Depot } from '@/bindings/Depot'
 import type { FeeProfile } from '@/bindings/FeeProfile'
+import type { FloatPieces } from '@/bindings/FloatPieces'
+import type { FloatQuery } from '@/bindings/FloatQuery'
 import type { History } from '@/bindings/History'
 import type { Inventory } from '@/bindings/Inventory'
 import type { Loadout } from '@/bindings/Loadout'
@@ -110,6 +112,8 @@ export interface Commands {
   item_history: { args: { name: string; days: number }; result: History }
   skin_insights: { args: { names: string[] }; result: SkinInsight[] }
   specimen: { args: { query: SpecimenQuery }; result: Specimen }
+  float_offers: { args: { query: FloatQuery }; result: FloatPieces }
+  float_sales: { args: { name: string }; result: FloatPieces }
   list_bargains: { args: undefined; result: Bargain[] }
   swap_options: { args: undefined; result: Swap[] }
   check_contract: { args: { picks: ContractPick[]; prices: PriceSource }; result: Contract }

@@ -162,8 +162,13 @@ impl Engine {
                     tradable_after: owned.tradable_after,
                     float_value: owned.float_value,
                     paint_seed: owned.paint_seed,
-                    stickers: owned.stickers.clone(),
+                    stickers: view.shown_stickers(&owned.stickers, &owned.sticker_spots()),
                     charm: owned.charm.clone(),
+                    charm_image_url: owned
+                        .charm
+                        .as_ref()
+                        .and_then(|charm| view.item(charm).image_url),
+                    name_tag: owned.name_tag.clone(),
                     inspect_url: owned.inspect_url.clone(),
                     best_sell_cents: best.map(|offer| offer.total_cents),
                     best_sell_market: best.map(|offer| offer.market_name.clone()),

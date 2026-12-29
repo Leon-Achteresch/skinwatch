@@ -111,7 +111,7 @@ function Place({ id, label, worn: { current, piece }, active, onClick }: {
     >
       {active && <ActivePill id="tryon-place" value={id} radius={15} />}
       <span className="text-dim relative text-[11px] leading-4">{label}</span>
-      <ItemImage key={item.imageUrl} src={item.imageUrl} size="large" className="relative h-14 w-full bg-transparent! max-md:h-11" />
+      <ItemImage key={item.imageUrl} src={item.imageUrl} size="large" decor={piece} className="relative h-14 w-full bg-transparent! max-md:h-11" />
       <span className="relative mt-1 w-full truncate font-medium max-md:text-xs">{title}</span>
       <span className="text-dim relative w-full truncate text-[11px] leading-4 max-md:hidden">{[subtitle, wear].filter(Boolean).join(' · ')}</span>
       <span className="money relative text-[11px] leading-4">{buy ? formatRoundMoney(buy.lowCents) : '–'}</span>

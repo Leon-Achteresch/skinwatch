@@ -1,6 +1,6 @@
 import { motion } from 'motion/react'
 import type { CatalogItem } from '@/bindings/CatalogItem'
-import { ItemImage } from '@/components/ui/Display'
+import { OwnImage } from '@/features/inventory/OwnImage'
 import { cx } from '@/lib/cx'
 import { FADE_OUT, UNCROPPED } from './Silhouette'
 
@@ -20,7 +20,7 @@ export const TileGlow = ({ color }: { color: string | null }) =>
 
 export const TileImage = ({ item }: { item: CatalogItem }) => (
   <motion.span variants={{ rest: { scale: 1, y: 0 }, hover: { scale: 1.12, y: -2 } }} className="relative min-h-0 w-full flex-1">
-    <ItemImage key={item.name} src={item.imageUrl} size="large" className={cx('absolute inset-x-0 -top-0.5 -bottom-1.5 bg-transparent!', UNCROPPED, item.category === 'Agent' && FADE_OUT)} />
+    <OwnImage key={item.name} name={item.name} src={item.imageUrl} size="large" className={cx('absolute! inset-x-0 -top-0.5 -bottom-1.5 [--decor-bottom:0.5rem] bg-transparent!', UNCROPPED, item.category === 'Agent' && FADE_OUT)} />
   </motion.span>
 )
 

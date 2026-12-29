@@ -22,7 +22,7 @@ const MIGRATION_LOCK: i64 = 0x736b_696e_7761;
 
 const SESSION: &str = "SET timezone TO 'UTC'; SET statement_timeout TO '60s'";
 
-const MIGRATIONS: [&str; 3] = [
+const MIGRATIONS: [&str; 4] = [
     "
     CREATE TABLE skinwatch.items (
         id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -182,6 +182,14 @@ const MIGRATIONS: [&str; 3] = [
     ALTER TABLE skinwatch.alerts ADD FOREIGN KEY (account, entry_id)
         REFERENCES skinwatch.entries (account, id) ON DELETE CASCADE;
     CREATE INDEX alerts_by_entry ON skinwatch.alerts (account, entry_id);
+",
+    "
+    ALTER TABLE skinwatch.inventory DROP CONSTRAINT inventory_pkey;
+    ALTER TABLE skinwatch.inventory RENAME COLUMN account TO former;
+    ALTER TABLE skinwatch.inventory ADD COLUMN name_tag text, ADD COLUMN account text;
+    UPDATE skinwatch.inventory SET account = former;
+    ALTER TABLE skinwatch.inventory DROP COLUMN former, ALTER COLUMN account SET NOT NULL,
+        ADD PRIMARY KEY (account, place);
 ",
 ];
 
@@ -702,7 +710,7 @@ mod tests {
         assert!(connected.await.iter().all(Result::is_ok));
         assert_eq!(
             number(&client, "SELECT count(*) FROM skinwatch.migrations").await,
-            3
+            4
         );
         let open = "SELECT count(*) FROM pg_class c, unnest(ARRAY['anon', 'authenticated', 'service_role']) AS role
             WHERE c.relnamespace = 'skinwatch'::regnamespace AND (
@@ -934,7 +942,7 @@ mod tests {
                       "marketable": true, "tradable": false, "tradable_after": START + DAY,
                       "float_value": 0.25, "paint_seed": 661, "inspect_url": null,
                       "stickers": [{ "name": "Sticker | Don't Worry, I'm Pro", "scraped": true }],
-                      "charm": "Charm | Lil' Ava" },
+                      "charm": "Charm | Lil' Ava", "name_tag": "Der \"Boss\" ☠" },
                     { "asset_id": "2", "name": "Kiste", "image_url": "https://a.example/", "quantity": 9,
                       "marketable": true, "tradable": true, "tradable_after": null,
                       "float_value": null, "paint_seed": null, "inspect_url": null,

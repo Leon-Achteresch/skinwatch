@@ -135,7 +135,7 @@ const AFFECTED: Partial<Record<keyof Commands, string[]>> = {
   steam_set_profile: ['state', ...OWNED],
   steam_logout: ['state', ...OWNED],
   set_market_enabled: ['state', 'inventory', ...PRICED],
-  set_market_key: ['state'],
+  set_market_key: ['state', 'float-offers'],
   set_market_fees: ['state', 'inventory', ...PRICED],
   update_settings: ['state'],
   mark_alerts_seen: ['state', 'alerts', 'notices'],

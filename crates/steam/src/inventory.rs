@@ -5,7 +5,7 @@ use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, TimeDelta, Utc, Weekd
 use serde_json::{Map, Value};
 use skinwatch_core::http::{Http, HttpError};
 use skinwatch_core::names::with_phase;
-use skinwatch_core::types::{AppliedSticker, UnixMs};
+use skinwatch_core::types::{AppliedSticker, StickerSpot, UnixMs};
 use skinwatch_core::unpacked_size;
 
 use crate::SteamError;
@@ -23,6 +23,7 @@ const MAX_COUNT: u64 = 1_000_000;
 const MAX_PAINT_SEED: u32 = 1_000;
 const MAX_STICKERS: usize = 10;
 const MAX_TITLE: usize = 200;
+const MAX_NAME_TAG: usize = 200;
 const MAX_ICON: usize = 500;
 const MAX_ITEMS: usize = 5_000;
 const INSPECT_URL: &str = "steam://run/730//+csgo_econ_action_preview%20";
@@ -42,7 +43,21 @@ pub struct OwnedItem {
     pub stickers: Vec<AppliedSticker>,
     #[serde(default)]
     pub charm: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_tag: Option<String>,
     pub inspect_url: Option<String>,
+}
+
+impl OwnedItem {
+    pub fn sticker_spots(&self) -> Vec<StickerSpot> {
+        let hex = self.inspect_url.as_deref();
+        let hex = hex.and_then(|url| url.strip_prefix(INSPECT_URL));
+        let certificate = hex.and_then(Certificate::decode);
+        let spots = certificate.map(|certificate| certificate.stickers);
+        spots
+            .filter(|spots| spots.len() == self.stickers.len())
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -266,6 +281,7 @@ impl<'a> Collector<'a> {
             paint_seed,
             stickers: stickers(description, certificate.as_ref()),
             charm: applied(description, "keychain_info").next(),
+            name_tag: property(properties, 5, "string_value").and_then(name_tag),
             inspect_url: certificate
                 .map(|(hex, _)| format!("{INSPECT_URL}{}", hex.to_ascii_uppercase())),
         };
@@ -337,12 +353,12 @@ fn stickers(description: &Value, certificate: Option<&(&str, Certificate)>) -> V
     let names: Vec<_> = applied(description, "sticker_info")
         .take(MAX_STICKERS)
         .collect();
-    let wear = certificate.map_or(&[][..], |(_, certificate)| &certificate.sticker_wear);
+    let spots = certificate.map_or(&[][..], |(_, certificate)| &certificate.stickers);
     let is_scraped = |index: usize| {
-        if wear.len() == names.len() {
-            wear[index] > 0.0
+        if spots.len() == names.len() {
+            spots[index].wear > 0.0
         } else {
-            wear.iter().any(|wear| *wear > 0.0)
+            spots.iter().any(|spot| spot.wear > 0.0)
         }
     };
     let scraped: Vec<_> = (0..names.len()).map(is_scraped).collect();
@@ -395,7 +411,15 @@ fn property<'v>(properties: &'v [Value], id: u64, field: &str) -> Option<&'v str
     )
 }
 
-fn image_url(icon: &str) -> Option<String> {
+pub fn name_tag(text: &str) -> Option<String> {
+    let text: String = text.chars().filter(|char| !char.is_control()).collect();
+    let text = text.trim();
+    (1..=MAX_NAME_TAG)
+        .contains(&text.len())
+        .then(|| text.to_owned())
+}
+
+pub fn image_url(icon: &str) -> Option<String> {
     let valid = (1..=MAX_ICON).contains(&icon.len())
         && icon
             .bytes()
@@ -550,7 +574,10 @@ mod tests {
         let mut page = page(
             &[(54_402_809_301, "1")],
             json!({"asset_properties": [
-                {"assetid": "54402809301", "asset_properties": [{"propertyid": 6, "string_value": certificate}]}
+                {"assetid": "54402809301", "asset_properties": [
+                    {"propertyid": 5, "string_value": " Der \"Boss\" ☠\n"},
+                    {"propertyid": 6, "string_value": certificate},
+                ]}
             ]}),
         );
         page["descriptions"][0] = json!({
@@ -585,13 +612,29 @@ mod tests {
             ]
         );
         assert_eq!(item.charm.as_deref(), Some("Charm | Lil' Ava"));
+        assert_eq!(item.name_tag.as_deref(), Some("Der \"Boss\" ☠"));
+        let slots: Vec<_> = item.sticker_spots().iter().map(|spot| spot.slot).collect();
+        assert_eq!(slots, [0, 1, 2, 3]);
         let unsure = decorated(&titles[..2], None, SCRAPED);
         assert!(unsure.stickers.iter().all(|sticker| sticker.scraped));
         assert_eq!(unsure.charm, None);
+        assert!(unsure.sticker_spots().is_empty());
         let clean = decorated(&titles, None, "");
         assert!(clean.stickers.iter().all(|sticker| !sticker.scraped));
+        let unnamed = OwnedItem {
+            name_tag: None,
+            ..clean
+        };
+        let stored = serde_json::to_value(unnamed).unwrap();
+        assert_eq!(stored.get("name_tag"), None);
         let foreign = decorated(&["Patch: X", "ohne", "Sticker: "], None, "");
         assert_eq!(foreign.stickers.len(), 1);
+    }
+
+    #[test]
+    fn an_empty_or_endless_name_tag_is_none() {
+        assert_eq!(name_tag(" \n\u{0} "), None);
+        assert_eq!(name_tag(&"x".repeat(MAX_NAME_TAG + 1)), None);
     }
 
     #[test]

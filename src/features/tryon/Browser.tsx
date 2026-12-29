@@ -5,6 +5,7 @@ import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import { Button } from '@/components/ui/Button'
 import { MoneyInput, TextInput } from '@/components/ui/Controls'
+import type { Decorated } from '@/components/ui/Decor'
 import { EmptyState, ItemImage, Skeleton } from '@/components/ui/Display'
 import { rarityName } from '@/features/compare/rarity'
 import { filterOptions, type OptionFilter, type Sort, typeOf } from '@/features/loadout/model'
@@ -13,7 +14,7 @@ import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { formatCount, formatPayout, formatRoundMoney } from '@/lib/format'
 import { useLoadoutOptions, useStoredInventory } from '@/lib/queries'
-import { type Piece, pieceOf, type Spot, spotOf, SPOTS, WEAPON_GROUPS } from './model'
+import { ownPiece, type Piece, pieceOf, type Spot, spotOf, SPOTS, WEAPON_GROUPS } from './model'
 
 const PAGE_SIZE = 60
 const NO_FILTER: OptionFilter = { query: '', type: '', rarity: '', maxCents: null, sort: 'priciest' }
@@ -129,7 +130,7 @@ const isSame = (piece: Piece, { item, floatValue, paintSeed }: InventoryItem) =>
   piece.name === item.name && piece.float === floatValue && piece.seed === (paintSeed ?? 1)
 
 const OwnCard = ({ owned, active, onPick }: { owned: InventoryItem; active: boolean; onPick: (piece: Piece) => void }) => (
-  <SkinCard item={owned.item} active={active} onClick={() => onPick(pieceOf(owned.item.name, owned.floatValue, owned.paintSeed))}>
+  <SkinCard item={owned.item} decor={owned} active={active} onClick={() => onPick(ownPiece(owned))}>
     <span className="text-dim font-mono">{skinParts(owned.item.name).wear}</span>
     {owned.bestSellCents !== null && <span className="money">{formatPayout(owned.bestSellCents)}</span>}
   </SkinCard>
@@ -142,7 +143,7 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
   </section>
 )
 
-function SkinCard({ item, active, onClick, children }: { item: CatalogItem; active: boolean; onClick: () => void; children: ReactNode }) {
+function SkinCard({ item, decor, active, onClick, children }: { item: CatalogItem; decor?: Decorated; active: boolean; onClick: () => void; children: ReactNode }) {
   const { title, subtitle } = skinParts(item.name)
   return (
     <li className="min-w-0">
@@ -156,7 +157,7 @@ function SkinCard({ item, active, onClick, children }: { item: CatalogItem; acti
           active ? 'border-accent/60 bg-accent/5' : 'border-line bg-surface hover:border-idle',
         )}
       >
-        <ItemImage src={item.imageUrl} size="large" className="min-h-0 w-full flex-1 bg-transparent!" />
+        <ItemImage src={item.imageUrl} size="large" decor={decor} className="min-h-0 w-full flex-1 bg-transparent!" />
         <span className="mt-1.5 w-full truncate font-medium">{title}</span>
         <span className="text-dim flex w-full items-center gap-1.5 text-[11px] leading-4">
           {item.rarityColor && <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: item.rarityColor }} />}

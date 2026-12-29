@@ -1,4 +1,4 @@
-import { BellRing, Bot, CircleUserRound, Download, Hammer, House, LayoutDashboard, LockKeyholeOpen, type LucideIcon, PackageOpen, PanelLeft, ShieldCheck, SunMoon } from 'lucide-react'
+import { BellRing, Bot, CircleUserRound, Download, Gem, Hammer, House, LayoutDashboard, LockKeyholeOpen, type LucideIcon, PackageOpen, PanelLeft, ShieldCheck, SlidersHorizontal, Sticker, SunMoon } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useSyncExternalStore } from 'react'
 import { Dots } from '@/components/ui/Effects'
@@ -7,6 +7,14 @@ import { Dialog, DialogHeader } from '@/components/ui/Overlay'
 import { cx } from '@/lib/cx'
 
 const RELEASES: { version: string; news: { icon: LucideIcon; title: string; text: string }[] }[] = [
+  {
+    version: '0.5.0',
+    news: [
+      { icon: Gem, title: 'Einzelne Stücke von CSFloat', text: 'Auf jeder Skin-Seite: niedrigster Float, bestes Angebot, Muster, Fade und Blue Gem. Dazu die letzten Verkäufe.' },
+      { icon: SlidersHorizontal, title: 'Genau suchen', text: 'Float von bis, Muster und Höchstpreis eingrenzen, dann das Stück in 3D oder als Foto ansehen.' },
+      { icon: Sticker, title: 'Sticker und Namensschilder', text: 'Jede Vorschau zeigt dein Stück mit Stickern, Anhänger und Namensschild. In 3D kleben sie auf der Waffe.' },
+    ],
+  },
   {
     version: '0.4.0',
     news: [

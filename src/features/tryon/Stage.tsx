@@ -79,8 +79,8 @@ const Pictures = ({ held, gloves, agent }: Pick<StageProps, 'held' | 'gloves' | 
   </div>
 )
 
-const Picture = ({ worn: { current }, className }: { worn: Worn; className: string }) => (
+const Picture = ({ worn: { current, piece }, className }: { worn: Worn; className: string }) => (
   <span className={cx('min-w-0', className)}>
-    <ItemImage key={current.item.imageUrl} src={current.item.imageUrl} size="full" className="size-full bg-transparent!" />
+    <ItemImage key={current.item.imageUrl} src={current.item.imageUrl} size="full" decor={piece} className="size-full bg-transparent!" />
   </span>
 )

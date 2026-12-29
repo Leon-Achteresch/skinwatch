@@ -13,10 +13,12 @@ const owned: InventoryItem = {
   floatValue: 0.16,
   paintSeed: 1,
   stickers: [
-    { name: 'a', scraped: false },
-    { name: 'b', scraped: true },
+    { name: 'a', scraped: false, imageUrl: null, spot: null },
+    { name: 'b', scraped: true, imageUrl: null, spot: null },
   ],
   charm: null,
+  charmImageUrl: null,
+  nameTag: null,
   inspectUrl: null,
   patientSellCents: null,
   patientSellMarket: null,
@@ -65,7 +67,7 @@ it('gives no float number without enough sales', () => {
 
 it('names the fade and ignores scraped stickers', () => {
   const fade = { ...value, fadePercent: 98.66, fadeRarity: 0.071, stickerPremiumLowCents: 0, stickerPremiumHighCents: 0 }
-  const scraped = { ...owned, stickers: [{ name: 'b', scraped: true }] }
+  const scraped = { ...owned, stickers: [{ name: 'b', scraped: true, imageUrl: null, spot: null }] }
   expect(plain(fade, scraped).slice(2)).toEqual([
     ['Fade 98,7 %', 'Nur 7,1\u00a0% aller Muster sind so gut', 'unbekannt'],
     ['1 Sticker', 'alle verkratzt, zählt nicht', 'kein Aufpreis'],

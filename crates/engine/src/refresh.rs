@@ -413,7 +413,7 @@ impl Engine {
         }
     }
 
-    async fn secret(&self, key_id: String) -> Result<Option<String>, EngineError> {
+    pub(crate) async fn secret(&self, key_id: String) -> Result<Option<String>, EngineError> {
         let secrets = self.secrets.clone();
         crate::blocking(move || secrets.get(&key_id)).await?
     }

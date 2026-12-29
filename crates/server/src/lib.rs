@@ -69,6 +69,10 @@ pub trait Backend: Send + Sync + 'static {
         Box::pin(async { Err(refused) })
     }
     fn reopen(&self, _guest: &str) {}
+    fn picture(&self, _guest: Option<String>, _name: String) -> Answer<Vec<u8>> {
+        let unknown = EngineError::new("not_found", "Dieses Bild gibt es nicht.");
+        Box::pin(async { Err(unknown) })
+    }
 }
 
 pub struct Asset {

@@ -45,6 +45,8 @@ const inventoryItem = (name: string, category: string, bestSellCents: number, qu
   paintSeed: null,
   stickers: [],
   charm: null,
+  charmImageUrl: null,
+  nameTag: null,
   inspectUrl: null,
   patientSellCents: null,
   patientSellMarket: null,

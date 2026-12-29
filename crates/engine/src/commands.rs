@@ -7,6 +7,7 @@ use skinwatch_core::types::{
 use url::Url;
 
 use crate::db::{self, json};
+use crate::floats::MARKET;
 use crate::guest::MOST_ENTRIES;
 use crate::schedule::{DAY, Failure, Schedule};
 use crate::state::{Entry, MarketState, View};
@@ -373,7 +374,11 @@ impl Engine {
         self.plan(options).await
     }
 
-    fn market<T>(&self, id: &str, read: impl FnOnce(&MarketState) -> T) -> Result<T, EngineError> {
+    pub(crate) fn market<T>(
+        &self,
+        id: &str,
+        read: impl FnOnce(&MarketState) -> T,
+    ) -> Result<T, EngineError> {
         let state = self.state();
         let market = state.markets.iter().find(|market| market.info.id == id);
         market
@@ -424,6 +429,9 @@ impl Engine {
                 None => secrets.delete(&stored_under),
             })
             .await??;
+            if id == MARKET {
+                self.forget_csfloat_pause().await;
+            }
             let changed = {
                 let mut state = self.state();
                 let mut changed = Vec::new();

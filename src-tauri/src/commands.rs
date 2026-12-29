@@ -287,6 +287,8 @@ mod tests {
             "case_values",
             "list_cases",
             "specimen",
+            "float_offers",
+            "float_sales",
             "get_depot",
             "set_purchase",
             "settle_purchase",

@@ -64,9 +64,9 @@ function Depot({ inventory: { items, totalBestCents }, onOpen }: { inventory: In
             </p>
           </div>
           <span aria-hidden className="flex shrink-0 -space-x-6 pt-1 max-md:-space-x-7 max-[359px]:hidden">
-            {top.map(({ assetId, item }, index) => (
+            {top.map(({ assetId, item, ...owned }, index) => (
               <span key={assetId} className={cx('border-line bg-raised h-15 w-18 overflow-hidden rounded-xl border shadow-lg shadow-black/20 max-md:h-12 max-md:w-14', STACK[index])}>
-                <ItemImage src={item.imageUrl} glow={item.rarityColor} className="size-full rounded-none!" />
+                <ItemImage src={item.imageUrl} glow={item.rarityColor} decor={owned} className="size-full rounded-none!" />
               </span>
             ))}
           </span>

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { CompareBar } from '@/components/ui/CompareBar'
 import { Card, ItemImage, MarketMark } from '@/components/ui/Display'
 import { useToast } from '@/components/ui/Overlay'
+import { OwnImage } from '@/features/inventory/OwnImage'
 import { errorMessage } from '@/lib/api'
 import { formatMoney } from '@/lib/format'
 import { useCommand } from '@/lib/queries'
@@ -65,7 +66,7 @@ function Offer({ swap, onOpen }: { swap: Swap; onOpen: () => void }) {
         <span className="flex shrink-0 -space-x-4" title={given.map(({ item, quantity }) => `${quantity} × ${item.name}`).join('\n')}>
           {given.slice(0, SHOWN_IMAGES).map(({ item }, index) => (
             <motion.span key={item.name} variants={{ rest: { x: 0 }, hover: { x: index * -3 } }} className="border-surface flex rounded-xl border-2">
-              <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-13 w-16 rounded-[10px]!" />
+              <OwnImage name={item.name} src={item.imageUrl} glow={item.rarityColor} className="h-13 w-16 rounded-[10px]!" />
             </motion.span>
           ))}
         </span>

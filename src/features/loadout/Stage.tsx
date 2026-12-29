@@ -66,7 +66,7 @@ export function Stage(props: StageProps) {
             {name}
           </span>
         )}
-        <Showcase id={choice?.item.name ?? name} imageUrl={choice?.item.imageUrl ?? null} slot={slot} className="absolute inset-x-3 -top-5 -bottom-6" />
+        <Showcase id={choice?.item.name ?? name} imageUrl={choice?.item.imageUrl ?? null} slot={slot} className="absolute inset-x-3 -top-5 -bottom-6 [--decor-bottom:1.75rem]" />
         {burst !== null && <Burst key={burst} colors={[color ?? '#b8f03c', '#ffffff', '#b8f03c']} reach={150} />}
       </div>
       {choice ? <Filled key={choice.item.name} {...props} choice={choice} /> : <Empty onPick={props.onPick} />}

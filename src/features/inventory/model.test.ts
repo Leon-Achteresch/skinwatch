@@ -14,6 +14,8 @@ const owned = (assetId: string, name: string, patch: Partial<InventoryItem> = {}
   paintSeed: null,
   stickers: [],
   charm: null,
+  charmImageUrl: null,
+  nameTag: null,
   inspectUrl: null,
   patientSellCents: null,
   patientSellMarket: null,

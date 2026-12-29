@@ -33,6 +33,10 @@ export class ModelLoader {
     private readonly sink: LoadSink,
   ) {}
 
+  disposeLater(dispose: () => void): void {
+    this.sink.disposables.push(dispose)
+  }
+
   async armsSkeleton({ model }: GloveItem): Promise<ArmsSkeleton> {
     const own = await readData<Record<string, ArmsSkeleton>>('firstperson/arms_models.json')
     const wanted = dataPath(model).replace(/\.glb$/, '.vmdl')
@@ -133,15 +137,17 @@ export class ModelLoader {
     if (!skeleton) return
     root.updateMatrixWorld(true)
     const geometries: SkinnedGeometry[] = []
+    let world: THREE.Matrix4 | null = null
     root.traverse((o) => {
       if (o instanceof THREE.Mesh && /holster/.test(o.name + (o.parent?.name ?? ''))) o.visible = false
       if (!(o instanceof THREE.Mesh) || !o.visible || !o.geometry.getAttribute('skinIndex')) return
       o.geometry = o.geometry.toNonIndexed().applyMatrix4(o.matrixWorld)
+      world ??= o.matrixWorld.clone()
       o.matrix.identity()
       o.matrixAutoUpdate = false
       geometries.push(new SkinnedGeometry(o.geometry))
     })
-    root.userData.rig = { skeleton, geometries, model: key } satisfies WeaponRig
+    root.userData.rig = { skeleton, geometries, world, model: key } satisfies WeaponRig
   }
 
   async weapon(item: WeaponItem): Promise<THREE.Object3D> {
