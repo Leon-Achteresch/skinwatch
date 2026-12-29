@@ -49,13 +49,12 @@ impl Delivery {
     }
 
     fn change(&self, change: impl FnOnce(&mut Record)) -> Result<(), ClientError> {
-        let record = {
-            let mut record = self.record();
-            change(&mut record);
-            json!(*record).to_string()
-        };
+        let mut record = self.record();
+        change(&mut record);
         let temporary = self.file.with_extension("tmp");
-        let saved = fs::write(&temporary, record).and_then(|()| fs::rename(temporary, &self.file));
+        let saved = fs::write(&temporary, json!(*record).to_string())
+            .and_then(|()| fs::rename(temporary, &self.file));
+        drop(record);
         (self.changed)();
         saved.map_err(|_| {
             ClientError::new(
@@ -382,6 +381,32 @@ mod tests {
         supplying.abort();
         collector.stop().await;
         server.stop().await;
+    }
+
+    #[test]
+    fn a_pause_during_a_delivery_is_saved() {
+        let dir = TempDir::new().unwrap();
+        let delivery = Delivery {
+            file: dir.path().join("service.json"),
+            record: Mutex::default(),
+            client: Mutex::default(),
+            changed: Box::new(|| {}),
+        };
+        std::thread::scope(|scope| {
+            for at in 0..8 {
+                let delivery = &delivery;
+                scope.spawn(move || {
+                    for _ in 0..50 {
+                        let deliver = |record: &mut Record| {
+                            record.delivered.insert(format!("shop{at}"), at);
+                        };
+                        delivery.change(deliver).unwrap();
+                    }
+                });
+            }
+        });
+        let saved: Record = serde_json::from_slice(&fs::read(&delivery.file).unwrap()).unwrap();
+        assert_eq!(saved.delivered.len(), 8);
     }
 
     #[tokio::test]
