@@ -1,6 +1,9 @@
 import type { Contract } from '@/bindings/Contract'
+import type { ContractOutcome } from '@/bindings/ContractOutcome'
 import type { ContractPick } from '@/bindings/ContractPick'
 import type { InventoryItem } from '@/bindings/InventoryItem'
+import { splitName } from '@/lib/format'
+import { groupBy } from '@/lib/group'
 
 export const CONTRACT_SIZE = 10
 
@@ -21,6 +24,15 @@ export const fillUp = (slots: Slot[], pick: ContractPick, size: number): Slot[] 
 
 export const picksOf = ({ inputs }: Contract): ContractPick[] =>
   inputs.map(({ item, floatValue, floatKnown }) => ({ name: item.name, floatValue: floatKnown ? floatValue : null, owned: false }))
+
+export const isWin = ({ netCents }: ContractOutcome, costCents: number | null) => netCents !== null && costCents !== null && netCents > costCents
+
+export function titleOf(picks: { name: string }[]): string {
+  const [first, ...others] = [...groupBy(picks, ({ name }) => name)].sort(([, a], [, b]) => b.length - a.length)
+  if (!first) return ''
+  const { title, subtitle } = splitName(first[0])
+  return `${first[1].length} × ${[subtitle, title].filter(Boolean).join(' ')}${others.length ? ` und ${others.length} mehr` : ''}`.slice(0, 60)
+}
 
 export const isContractSkin = (name: string) => / \((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)\)$/.test(name) && !name.startsWith('★')
 

@@ -100,7 +100,7 @@ fn deliver(app: &AppHandle, name: &str, mut payload: Value) {
             windows::show_unseen(app, &payload);
         }
         "prices-updated" | "inventory-updated" | "entries-updated" | "loadouts-updated"
-        | "profile-updated" => {}
+        | "profile-updated" | "trade-ups-updated" => {}
         _ => return,
     }
     let _ = app.emit(name, &payload);

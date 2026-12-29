@@ -19,7 +19,7 @@ const names = () => sections().map(({ textContent }) => textContent)
 const labels = () => names().map((name) => name?.replace('Hier fehlt noch etwas', ''))
 const open = (name: string) => userEvent.click(sections().find(({ textContent }) => textContent?.startsWith(name))!)
 
-const ALL = ['Konto', 'Sicherheit', 'Steam', 'Mitteilungen', 'Aussehen', 'App', 'Daten', 'Hilfe', 'Betreiber']
+const ALL = ['Konto', 'Sicherheit', 'Steam', 'KI-Zugang', 'Mitteilungen', 'Aussehen', 'App', 'Daten', 'Hilfe', 'Betreiber']
 
 async function openAs(device: ConnectionStatus['device'], address: string, overrides: Parameters<typeof renderWithBackend>[1] = {}) {
   history.replaceState(null, '', address)
@@ -57,7 +57,7 @@ test.each([
   for (const name of allowed) {
     await open(name)
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(name)
-    expect(document.body).not.toHaveTextContent(/Preise laden|Schlüssel|deinem Server|liefert/)
+    expect(document.body).not.toHaveTextContent(/Preise laden|API-Schlüssel|deinem Server|liefert/)
   }
   expect(call.mock.calls.map(([name]) => name)).not.toContain('service_status')
 })
@@ -88,6 +88,7 @@ test('starts with a list on the phone and comes back to it with the back button 
     'AlexKonto, Profil und E-Mail',
     'SicherheitHier fehlt noch etwas',
     'SteamBeispielspieler',
+    'KI-Zugang',
     'MitteilungenAn',
     'AussehenDunkel',
     'App',

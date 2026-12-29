@@ -137,6 +137,15 @@ test('lists this device first and signs another one out after a confirmation', a
   expect(screen.queryByRole('button', { name: 'Überall sonst abmelden' })).not.toBeInTheDocument()
 })
 
+test('leaves an AI out of the devices but says that it goes too', async () => {
+  const { mock, client } = renderWithBackend(<Security />)
+  await screen.findByRole('list', { name: 'Angemeldete Geräte' })
+  await mock.call('create_ai_key', { name: 'Claude Code' })
+  await client.invalidateQueries({ queryKey: ['account'] })
+  expect(await screen.findByText(/Auch deine KI wird getrennt/)).toBeInTheDocument()
+  expect(devices()).toHaveLength(2)
+})
+
 test('signs out everywhere else, and says so when it fails', async () => {
   let works = false
   const { mock } = renderWithBackend(<Security />, {

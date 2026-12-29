@@ -1,4 +1,4 @@
-import { CircleAlert, Copy, PencilLine, Plus, Trash2 } from 'lucide-react'
+import { Bot, CircleAlert, Copy, PencilLine, Plus, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { ViewProps } from '@/App'
 import type { Loadout } from '@/bindings/Loadout'
@@ -54,7 +54,7 @@ export function LoadoutView(props: ViewProps) {
     add({ id: null, name: `Loadout ${list.length + 1}`, budgetCents: null, slots })
   }
 
-  if (!loadout) return <Welcome busy={save.isPending} disabled={inventory.isPending} onCreate={create} />
+  if (!loadout) return <Welcome busy={save.isPending} disabled={inventory.isPending} onCreate={create} onAi={() => props.goTo('settings', 'ai')} />
 
   const drop = () =>
     remove.mutate({ id: loadout.id }, {
@@ -78,6 +78,9 @@ export function LoadoutView(props: ViewProps) {
           </div>
           <IconButton label="Neues Loadout" disabled={save.isPending} onClick={create}>
             <Plus />
+          </IconButton>
+          <IconButton label="Mit KI bauen" onClick={() => props.goTo('settings', 'ai')}>
+            <Bot />
           </IconButton>
           <IconButton label="Loadout bearbeiten" onClick={() => setEditing(true)}>
             <PencilLine />

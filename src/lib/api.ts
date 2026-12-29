@@ -32,6 +32,8 @@ import type { Specimen } from '@/bindings/Specimen'
 import type { SpecimenQuery } from '@/bindings/SpecimenQuery'
 import type { SteamAccount } from '@/bindings/SteamAccount'
 import type { Swap } from '@/bindings/Swap'
+import type { TradeUp } from '@/bindings/TradeUp'
+import type { TradeUpDraft } from '@/bindings/TradeUpDraft'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { createHttpBackend } from './http'
 import { type ConnectionStatus, getPlatform, host, setConnection } from './platform'
@@ -59,6 +61,7 @@ export interface Device {
   lastSeenAt: number
   current: boolean
   push: boolean
+  ai?: boolean
 }
 
 export interface Account {
@@ -120,6 +123,10 @@ export interface Commands {
   save_loadout: { args: { loadout: LoadoutDraft }; result: Loadout }
   remove_loadout: { args: { id: number }; result: null }
   loadout_options: { args: { group: SlotGroup; weapon: string | null }; result: LoadoutOption[] }
+  list_trade_ups: { args: undefined; result: TradeUp[] }
+  save_trade_up: { args: { tradeUp: TradeUpDraft }; result: TradeUp }
+  remove_trade_up: { args: { id: number }; result: null }
+  find_trade_ups: { args: { maxCostCents: number | null }; result: Contract[] }
   get_inventory: { args: undefined; result: Inventory }
   refresh_inventory: { args: undefined; result: Inventory }
   import_inventory: { args: { json: string; complete?: boolean }; result: Inventory }
@@ -145,6 +152,7 @@ export interface Commands {
   get_account: { args: undefined; result: Account }
   remove_device: { args: { id: string }; result: Account }
   sign_out_others: { args: undefined; result: Account }
+  create_ai_key: { args: { name: string }; result: { token: string; account: Account } }
   change_password: { args: { current: string; next: string; signOutOthers: boolean }; result: Account }
   change_email: { args: { password: string; email: string }; result: Account }
   create_recovery_code: { args: { password: string }; result: { code: string } }
@@ -180,6 +188,7 @@ export interface Events {
   'inventory-updated': null
   'entries-updated': null
   'loadouts-updated': null
+  'trade-ups-updated': null
   'profile-updated': null
   alert: AlertEvent
   notice: Notice

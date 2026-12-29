@@ -62,6 +62,7 @@ export const usePlan = (options: PlanOptions, enabled = true) =>
     enabled,
   })
 export const useLoadouts = () => useQuery({ queryKey: ['loadouts'], queryFn: () => call('list_loadouts') })
+export const useTradeUps = () => useQuery({ queryKey: ['trade-ups'], queryFn: () => call('list_trade_ups') })
 export const useLoadoutOptions = (group: SlotGroup, weapon: string | null) =>
   useQuery({ queryKey: ['loadout-options', group, weapon], queryFn: () => call('loadout_options', { group, weapon }) })
 export const useComparison = (name: string | null, quantity = 1) =>
@@ -109,7 +110,7 @@ export const useService = () => useQuery({ queryKey: ['service'], queryFn: () =>
 
 export const useUpdate = () => useQuery({ queryKey: ['update'], queryFn: () => call('update_status'), enabled: getPlatform().desktop })
 
-const PRICED = ['depot', 'plan', 'comparison', 'skin', 'search', 'loadouts', 'loadout-options', 'insights', 'specimen', 'bargains', 'swaps', 'contract', 'build-plan', 'case-values']
+const PRICED = ['depot', 'plan', 'comparison', 'skin', 'search', 'loadouts', 'loadout-options', 'trade-ups', 'trade-up-ideas', 'insights', 'specimen', 'bargains', 'swaps', 'contract', 'build-plan', 'case-values']
 const LISTED = ['entries', 'plan', 'bargains', 'swaps']
 const OWNED = ['inventory', 'depot', 'insights', 'case-values']
 const RELOADS_ONLY_ON_SUCCESS: (keyof Commands)[] = ['refresh_inventory', 'import_inventory', 'load_own_inventory']
@@ -119,6 +120,8 @@ const AFFECTED: Partial<Record<keyof Commands, string[]>> = {
   remove_entry: [...LISTED, 'alerts'],
   save_loadout: ['loadouts'],
   remove_loadout: ['loadouts'],
+  save_trade_up: ['trade-ups'],
+  remove_trade_up: ['trade-ups'],
   refresh_inventory: OWNED,
   import_inventory: OWNED,
   load_own_inventory: OWNED,
@@ -195,6 +198,7 @@ export function useLiveUpdates() {
       on('inventory-updated', () => invalidate(...OWNED)),
       on('entries-updated', () => invalidate(...LISTED)),
       on('loadouts-updated', () => invalidate('loadouts')),
+      on('trade-ups-updated', () => invalidate('trade-ups')),
       on('profile-updated', () => invalidate('profile')),
       on('alert', () => invalidate('alerts', 'state')),
       on('notice', () => invalidate('notices', 'state')),

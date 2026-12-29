@@ -17,6 +17,7 @@ import { mockDepot } from './mockDepot'
 import { mockImage } from './mockImages'
 import { mockInsights } from './mockInsights'
 import { LOADOUT_ITEMS, mockLoadouts } from './mockLoadouts'
+import { mockTradeUps } from './mockTradeUps'
 import type { ConnectionStatus } from './platform'
 import { hasPhases, WEARS } from './skins'
 
@@ -455,6 +456,7 @@ export function createMockBackend(): Backend {
   }
   const depot = mockDepot({ now: NOW, inventory, byName, totals, changed: () => emit('inventory-updated', null), empty })
 
+  const insights = mockInsights({ compare, variantsOf, byName, entries: () => entries })
   const implementation: { [K in keyof Commands]: (args: Commands[K]['args']) => Commands[K]['result'] } = {
     get_state: () => structuredClone(state),
     refresh_prices: () => {
@@ -550,7 +552,8 @@ export function createMockBackend(): Backend {
       return null
     },
     compute_plan: plan,
-    ...mockInsights({ compare, variantsOf, byName, entries: () => entries }),
+    ...insights,
+    ...mockTradeUps(insights.check_contract, () => emit('trade-ups-updated', null), empty),
     ...depot.commands,
     ...mockLoadouts(known, variantsOf, () => emit('loadouts-updated', null), empty),
     get_inventory: () => {
@@ -632,6 +635,11 @@ export function createMockBackend(): Backend {
     remove_device: ({ id }) => {
       account.devices = account.devices.filter((known) => known.id !== id)
       return account
+    },
+    create_ai_key: ({ name }) => {
+      const id = `ai${nextId++}`
+      account.devices = [...account.devices, { ...signedIn(id, name, 0, false), createdAt: Date.now(), lastSeenAt: Date.now(), ai: true }]
+      return { token: `skinwatch_${'4f8a1c7e'.repeat(8)}`, account }
     },
     sign_out_others: () => {
       account.devices = [here()]

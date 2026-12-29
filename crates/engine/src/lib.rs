@@ -18,6 +18,7 @@ mod specimen;
 mod state;
 #[cfg(test)]
 mod tests;
+mod trade_ups;
 mod urls;
 
 use std::collections::HashSet;
@@ -49,6 +50,7 @@ pub use state::{Entry, Price, Prices, StoredInventory};
 use state::{MarketState, State};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{Notify, Semaphore, watch};
+use trade_ups::IdeaCache;
 
 const PARALLEL_REQUESTS: usize = 6;
 
@@ -109,6 +111,7 @@ pub enum EngineEvent {
     EntriesUpdated,
     LoadoutsUpdated,
     ProfileUpdated,
+    TradeUpsUpdated,
     Alert(AlertEvent),
     Notice(Notice),
     Widget(WidgetSnapshot),
@@ -156,6 +159,7 @@ pub struct Engine {
     write: tokio::sync::Mutex<()>,
     plans: tokio::sync::Mutex<PlanCache>,
     bargains: tokio::sync::Mutex<BargainCache>,
+    ideas: tokio::sync::Mutex<IdeaCache>,
     sold: tokio::sync::Mutex<SalesMemory>,
     requests: Semaphore,
     inventory_slot: Semaphore,
@@ -241,6 +245,7 @@ impl Engine {
             write: tokio::sync::Mutex::default(),
             plans: tokio::sync::Mutex::default(),
             bargains: tokio::sync::Mutex::default(),
+            ideas: tokio::sync::Mutex::default(),
             sold: tokio::sync::Mutex::default(),
             requests: Semaphore::new(PARALLEL_REQUESTS),
             inventory_slot: Semaphore::new(1),

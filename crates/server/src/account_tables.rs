@@ -69,10 +69,15 @@ const TABLES: [Table; 10] = [
         rows: "
             SELECT key AS name, value FROM jsonb_each(nullif(account -> 'settings', 'null'))
             UNION ALL
-            SELECT 'profile', account -> 'profile' WHERE account -> 'profile' <> 'null'",
+            SELECT 'profile', account -> 'profile' WHERE account -> 'profile' <> 'null'
+            UNION ALL
+            SELECT 'tradeUps', account -> 'trade_ups' WHERE account -> 'trade_ups' <> '[]'",
         part: "
-            'settings', (SELECT jsonb_object_agg(name, value) FROM settings WHERE name <> 'profile'),
-            'profile', (SELECT value FROM settings WHERE name = 'profile')",
+            'settings', (
+                SELECT jsonb_object_agg(name, value) FROM settings WHERE name NOT IN ('profile', 'tradeUps')
+            ),
+            'profile', (SELECT value FROM settings WHERE name = 'profile'),
+            'trade_ups', (SELECT coalesce(max(value::text)::jsonb, '[]') FROM settings WHERE name = 'tradeUps')",
     },
     Table {
         name: "market_settings",

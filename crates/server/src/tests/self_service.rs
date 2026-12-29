@@ -1093,6 +1093,7 @@ async fn an_export_holds_everything_of_the_account_and_no_secrets() {
             "purchases",
             "settings",
             "steam",
+            "trade_ups",
         ]
     );
     assert_eq!(data["email"], GUEST);

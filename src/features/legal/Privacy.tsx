@@ -1,4 +1,4 @@
-import { Bell, Boxes, Globe, KeyRound, List, type LucideIcon, Mail, MonitorSmartphone } from 'lucide-react'
+import { Bell, Bot, Boxes, Globe, KeyRound, List, type LucideIcon, Mail, MonitorSmartphone } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Card } from '@/components/ui/Display'
 import { Block, OperatorText } from './parts'
@@ -27,7 +27,7 @@ const KEPT: { icon: LucideIcon; title: string; what: string; why: string; basis:
   {
     icon: List,
     title: 'Deine Inhalte',
-    what: 'Listen, Wunschpreise, Loadouts, Käufe mit Preis und Datum, Einstellungen, dein Profil mit Name, Bild, Lieblingsskin und Abzeichen, der Verlauf deines Depots und deine Mitteilungen.',
+    what: 'Listen, Wunschpreise, Loadouts, Trade-Ups, Käufe mit Preis und Datum, Einstellungen, dein Profil mit Name, Bild, Lieblingsskin und Abzeichen, der Verlauf deines Depots und deine Mitteilungen.',
     why: 'Damit Skinwatch rechnen und dich benachrichtigen kann, auf jedem Gerät mit demselben Stand',
     basis: CONTRACT,
     until: 'Bis du sie entfernst oder dein Konto gelöscht wird. Von Alarmen und Mitteilungen bleiben höchstens die neuesten 500.',
@@ -47,6 +47,14 @@ const KEPT: { icon: LucideIcon; title: string; what: string; why: string; basis:
     why: 'Damit Alarme auch ankommen, wenn Skinwatch zu ist',
     basis: CONSENT,
     until: 'Bis du sie ausschaltest oder das Gerät abmeldest',
+  },
+  {
+    icon: Bot,
+    title: 'Dein KI-Zugang',
+    what: 'Nur wenn du einen erstellst: der Name der KI, wann du ihn erstellt hast und wann er zuletzt benutzt wurde. Dazu ein Hash des Schlüssels.',
+    why: 'Damit deine KI deine Listen lesen und für dich Loadouts und Trade-Ups anlegen kann',
+    basis: CONTRACT,
+    until: 'Bis du die KI trennst, sonst 90 Tage nach der letzten Nutzung',
   },
   {
     icon: KeyRound,
@@ -78,6 +86,10 @@ const RECEIVERS: { name: string; text: string }[] = [
   {
     name: 'Mitteilungsdienst deines Browsers',
     text: 'Schaltest du Mitteilungen ein, laufen sie je nach Browser über Apple, Google, Mozilla oder Microsoft. Der Inhalt ist verschlüsselt, der Dienst kann ihn nicht lesen.',
+  },
+  {
+    name: 'Der Anbieter deiner KI',
+    text: 'Verbindest du eine KI, bekommt sie auf Nachfrage dein Inventar, deine Listen und deinen Steam-Namen. Was sie davon an ihren Anbieter schickt, regelt dessen Datenschutzerklärung. Skinwatch schickt von sich aus nichts dorthin.',
   },
 ]
 

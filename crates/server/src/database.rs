@@ -921,6 +921,10 @@ mod tests {
                 { "id": 2, "name": "Rot", "budgetCents": 50_000,
                   "slots": [{ "team": "t", "group": "knife", "weapon": null, "skin": "★ Karambit" }] },
             ],
+            "trade_ups": [
+                { "id": 1, "name": "Blau", "note": "Knapp", "byAi": true, "createdAt": START, "contract": null,
+                  "picks": [{ "name": "MP7 | Blue (Field-Tested)", "floatValue": 0.2, "owned": false }] },
+            ],
             "settings": skinwatch_core::types::Settings::default(),
             "steam": { "steamId": "76561198000000001", "name": "Ich", "avatarUrl": null, "verified": true },
             "inventory": {
@@ -989,6 +993,7 @@ mod tests {
         data.enabled.insert("skinport".into(), true);
         data.inventory = None;
         data.loadouts.clear();
+        data.trade_ups.clear();
         data.purchases.clear();
         data.depot_days[1].wait_cents = 9_600;
         data.notices[1].seen = true;

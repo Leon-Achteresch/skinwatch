@@ -1,9 +1,10 @@
-import { CircleAlert, Plus, Search, Trash2 } from 'lucide-react'
+import { Bot, CircleAlert, Plus, Search, Trash2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useId, useState } from 'react'
 import type { Contract } from '@/bindings/Contract'
 import type { ContractPick } from '@/bindings/ContractPick'
 import type { ContractSkin } from '@/bindings/ContractSkin'
+import type { TradeUp } from '@/bindings/TradeUp'
 import { Button, IconButton } from '@/components/ui/Button'
 import { TextInput } from '@/components/ui/Controls'
 import { ItemImage, ItemName, Skeleton } from '@/components/ui/Display'
@@ -18,14 +19,16 @@ import { useContract } from '@/lib/insights'
 import { useSearch } from '@/lib/queries'
 import { CONTRACT_SIZE, fillUp, isContractSkin, parseFloatInput, pickOf, type Slot, slotOf } from './model'
 import { type Goal, Result } from './Result'
+import { SaveBar } from './SaveBar'
 
 const DROP = { type: 'spring', visualDuration: 0.35, bounce: 0.45 } as const
 const MOST_HITS = 6
 
-export function Calculator({ start, goal }: { start: ContractPick[]; goal?: Goal }) {
+export function Calculator({ start, goal, saved, onSaved }: { start: ContractPick[]; goal?: Goal; saved?: TradeUp; onSaved: () => void }) {
   const [slots, setSlots] = useState<Slot[]>(() => start.map(slotOf))
   const [selected, setSelected] = useState<number | null>(null)
-  const contract = useContract(slots.map(pickOf))
+  const picks = slots.map(pickOf)
+  const contract = useContract(picks)
   const data = slots.length && !contract.isError ? contract.data : undefined
   const size = data?.size ?? CONTRACT_SIZE
   const inputs = slots.map(({ name }, index) => (data?.inputs[index]?.item.name === name ? data.inputs[index] : undefined))
@@ -39,70 +42,85 @@ export function Calculator({ start, goal }: { start: ContractPick[]; goal?: Goal
     setSelected(null)
   }
   return (
-    <div className="grid min-h-0 gap-5 overflow-y-auto p-4 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-      <div className="min-w-0 space-y-3">
-        <section aria-label="Eingesetzte Skins" className="border-line bg-canvas relative rounded-2xl border p-3">
-          <p className="mb-2.5 flex items-baseline justify-between">
-            <span className="label-mono">Du gibst ab</span>
-            <span className="money text-dim text-xs">
-              {slots.length} von {size}
-            </span>
-          </p>
-          <ul className="grid grid-cols-5 gap-2 max-[359px]:gap-1.5">
-            {Array.from({ length: Math.max(size, slots.length) }, (_, index) => (
-              <li key={index} className="relative aspect-[4/5]">
-                <Place number={index + 1} />
-                <AnimatePresence>
-                  {slots[index] && (
-                    <Filled
-                      key={slots[index].id}
-                      index={index}
-                      slot={slots[index]}
-                      input={inputs[index]}
-                      impossible={isImpossible(index)}
-                      selected={slots[index].id === selected}
-                      onSelect={() => setSelected(slots[index]!.id === selected ? null : slots[index]!.id)}
-                    />
-                  )}
-                </AnimatePresence>
-              </li>
-            ))}
-          </ul>
-          {data && <Shopping contract={data} />}
-          <Reveal show={Boolean(chosen)}>
-            {chosen && (
-              <Editor
-                key={chosen.id}
-                slot={chosen}
-                free={free}
-                impossible={isImpossible(position)}
-                onFloat={change}
-                onRemove={() => remove(chosen.id)}
-                onFill={() => setSlots(fillUp(slots, pickOf(chosen), size))}
-              />
-            )}
+    <>
+      <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto p-4 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-3">
+          <section aria-label="Eingesetzte Skins" className="border-line bg-canvas relative rounded-2xl border p-3">
+            <p className="mb-2.5 flex items-baseline justify-between">
+              <span className="label-mono">Du gibst ab</span>
+              <span className="money text-dim text-xs">
+                {slots.length} von {size}
+              </span>
+            </p>
+            <ul className="grid grid-cols-5 gap-2 max-[359px]:gap-1.5">
+              {Array.from({ length: Math.max(size, slots.length) }, (_, index) => (
+                <li key={index} className="relative aspect-[4/5]">
+                  <Place number={index + 1} />
+                  <AnimatePresence>
+                    {slots[index] && (
+                      <Filled
+                        key={slots[index].id}
+                        index={index}
+                        slot={slots[index]}
+                        input={inputs[index]}
+                        impossible={isImpossible(index)}
+                        selected={slots[index].id === selected}
+                        onSelect={() => setSelected(slots[index]!.id === selected ? null : slots[index]!.id)}
+                      />
+                    )}
+                  </AnimatePresence>
+                </li>
+              ))}
+            </ul>
+            {data && <Shopping contract={data} />}
+            <Reveal show={Boolean(chosen)}>
+              {chosen && (
+                <Editor
+                  key={chosen.id}
+                  slot={chosen}
+                  free={free}
+                  impossible={isImpossible(position)}
+                  onFloat={change}
+                  onRemove={() => remove(chosen.id)}
+                  onFill={() => setSlots(fillUp(slots, pickOf(chosen), size))}
+                />
+              )}
+            </Reveal>
+          </section>
+          <Reveal show={free > 0}>
+            <Finder onAdd={(name) => setSlots([...slots, slotOf({ name, floatValue: null, owned: false })])} />
           </Reveal>
-        </section>
-        <Reveal show={free > 0}>
-          <Finder onAdd={(name) => setSlots([...slots, slotOf({ name, floatValue: null, owned: false })])} />
-        </Reveal>
+        </div>
+        <div className="min-w-0">
+          {saved?.note && <Note tradeUp={saved} />}
+          {contract.isError ? (
+            <ErrorText className="border-line text-warn flex items-start gap-2 rounded-2xl border px-4 py-3">
+              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {errorMessage(contract.error)}
+            </ErrorText>
+          ) : data ? (
+            <Result contract={data} filled={slots.length === size} goal={goal} />
+          ) : slots.length ? (
+            <Skeleton className="h-64 rounded-2xl" />
+          ) : (
+            <Explanation />
+          )}
+        </div>
       </div>
-      <div className="min-w-0">
-        {contract.isError ? (
-          <ErrorText className="border-line text-warn flex items-start gap-2 rounded-2xl border px-4 py-3">
-            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {errorMessage(contract.error)}
-          </ErrorText>
-        ) : data ? (
-          <Result contract={data} filled={slots.length === size} goal={goal} />
-        ) : slots.length ? (
-          <Skeleton className="h-64 rounded-2xl" />
-        ) : (
-          <Explanation />
-        )}
-      </div>
-    </div>
+      <SaveBar picks={contract.isError ? [] : picks} saved={saved} onSaved={onSaved} />
+    </>
   )
 }
+
+const Note = ({ tradeUp: { note, byAi } }: { tradeUp: TradeUp }) => (
+  <figure className="border-line bg-canvas mb-4 rounded-2xl border px-4 py-3">
+    {byAi && (
+      <figcaption className="label-mono text-accent flex items-center gap-1.5">
+        <Bot className="size-3.5" aria-hidden /> Von deiner KI
+      </figcaption>
+    )}
+    <blockquote className="text-soft mt-1 break-words whitespace-pre-line select-text">{note}</blockquote>
+  </figure>
+)
 
 function Shopping({ contract: { inputs } }: { contract: Contract }) {
   const groups = groupBy(inputs, ({ item }) => item.name)

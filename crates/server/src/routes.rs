@@ -26,10 +26,10 @@ use skinwatch_engine::EngineError;
 use tokio::sync::OwnedSemaphorePermit;
 use url::{Host, Url};
 
-use crate::devices::{Account, Device, SESSION_DAYS};
+use crate::devices::{Account, Device, MOST_AI, SESSION_DAYS};
 use crate::login::Refusal;
 use crate::push::{self, Target};
-use crate::{Peer, Shared, self_service, viewer};
+use crate::{Peer, Shared, mcp, self_service, viewer};
 
 const COOKIE_NAME: &str = "skinwatch_session";
 const MOST_COOKIES: usize = 4;
@@ -37,13 +37,14 @@ const FORWARDED_FOR: &str = "x-forwarded-for";
 const LARGE_COMMANDS: [&str; 2] = ["import_inventory", "import_account"];
 const LARGE_BODY: usize = 6 * 1024 * 1024;
 const LARGE_UNPACKED: usize = 150_000_000;
-const SMALL_BODY: usize = 64 * 1024;
-const SMALL_UNPACKED: usize = 500_000;
+pub const SMALL_BODY: usize = 64 * 1024;
+pub const SMALL_UNPACKED: usize = 500_000;
 const SHORT_BODY: usize = 4 * 1024;
 const SHORT_TIMEOUT: Duration = Duration::from_secs(10);
+const CREATE_KEY: &str = "create_ai_key";
 const FINISH_LOGIN: &str = "steam_finish_login";
 const STEAM_RETURN: &str = "/steam/return";
-const BODY_TIMEOUT: Duration = Duration::from_secs(60);
+pub const BODY_TIMEOUT: Duration = Duration::from_secs(60);
 const HEARTBEAT: Duration = Duration::from_secs(20);
 pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; \
     connect-src 'self'; manifest-src 'self'; worker-src 'self'; img-src 'self' data: https://community.akamai.steamstatic.com \
@@ -74,6 +75,7 @@ pub fn router(shared: Arc<Shared>) -> Router {
         .route("/api/contribute", post(contribute))
         .route("/api/{command}", post(command))
         .route(STEAM_RETURN, get(steam_return))
+        .route(mcp::PATH, post(mcp::answer))
         .route("/3d/{token}/{*path}", get(viewer::file))
         .route("/manifest.webmanifest", get(manifest))
         .fallback_service(get(asset).with_state(Arc::clone(&shared)))
@@ -84,7 +86,7 @@ pub fn router(shared: Arc<Shared>) -> Router {
 pub struct Failure {
     status: StatusCode,
     code: &'static str,
-    message: String,
+    pub message: String,
 }
 
 impl Failure {
@@ -246,16 +248,12 @@ async fn admit(
     if is_short {
         body = read(body, SHORT_BODY, SHORT_TIMEOUT).await?.into();
     }
-    check_source(shared, peer, &parts.method, &parts.headers)?;
+    check_source(shared, peer, &parts)?;
     Ok(Request::from_parts(parts, body))
 }
 
-fn check_source(
-    shared: &Shared,
-    peer: &Peer,
-    method: &Method,
-    headers: &HeaderMap,
-) -> Result<(), Failure> {
+fn check_source(shared: &Shared, peer: &Peer, parts: &Parts) -> Result<(), Failure> {
+    let headers = &parts.headers;
     let only_encrypted = shared.is_encrypted() && !peer.ip.is_loopback();
     let host = single(headers, HOST)
         .filter(|host| is_public_host(shared, host) || !only_encrypted && is_local_host(host))
@@ -266,7 +264,8 @@ fn check_source(
                 "Skinwatch ist unter dieser Adresse nicht erreichbar.",
             )
         })?;
-    if matches!(*method, Method::GET | Method::HEAD) {
+    let by_program = parts.uri.path() == mcp::PATH && !headers.contains_key(ORIGIN);
+    if by_program || matches!(parts.method, Method::GET | Method::HEAD) {
         return Ok(());
     }
     let public = shared
@@ -288,7 +287,7 @@ fn check_source(
     }
 }
 
-fn single(headers: &HeaderMap, name: axum::http::HeaderName) -> Option<&str> {
+pub fn single(headers: &HeaderMap, name: axum::http::HeaderName) -> Option<&str> {
     let mut values = headers.get_all(name).iter();
     let value = values.next()?.to_str().ok()?;
     values.next().is_none().then_some(value)
@@ -386,7 +385,7 @@ fn with_session(shared: &Shared, token: &str, device: Device) -> Response {
         .into_response()
 }
 
-async fn read(body: Body, limit: usize, timeout: Duration) -> Result<Bytes, Failure> {
+pub async fn read(body: Body, limit: usize, timeout: Duration) -> Result<Bytes, Failure> {
     match tokio::time::timeout(timeout, to_bytes(body, limit)).await {
         Ok(Ok(bytes)) => Ok(bytes),
         Ok(Err(_)) => Err(too_large()),
@@ -599,6 +598,13 @@ async fn run(
         )
         .into());
     }
+    if command == CREATE_KEY && !may_receive_keys(shared, &session.peer, headers) {
+        return Err(Failure::new(
+            StatusCode::FORBIDDEN,
+            "insecure",
+            "Einen KI-Schlüssel gibt es nur am Computer oder über eine https-Adresse.",
+        ));
+    }
     let needs_password = self_service::COMMANDS.contains(&&*command);
     if needs_password && !may_receive_keys(shared, &session.peer, headers) {
         return Err(Failure::new(
@@ -643,6 +649,19 @@ async fn run(
                 .revoke(&session.device, id)
                 .map_err(|_| Failure::internal())?;
             return Ok(account(shared, &session.device));
+        }
+        CREATE_KEY => {
+            let name = args["name"].as_str().ok_or_else(unreadable)?;
+            let own = session.device.account.clone();
+            let created = shared.devices().add_ai(name, own, now_ms());
+            let created = created.map_err(|_| Failure::internal())?;
+            let (token, _) = created.ok_or_else(|| {
+                EngineError::new(
+                    "invalid_input",
+                    format!("Mehr als {MOST_AI} KI-Zugänge gehen nicht. Entfern zuerst einen."),
+                )
+            })?;
+            return Ok(json!({ "token": token, "account": account(shared, &session.device) }));
         }
         "sign_out_others" => {
             shared
@@ -720,7 +739,7 @@ async fn run(
     })
 }
 
-async fn finish<T: Send + 'static, E: Send + 'static>(
+pub async fn finish<T: Send + 'static, E: Send + 'static>(
     work: impl Future<Output = Result<T, E>> + Send + 'static,
 ) -> Result<T, Failure>
 where
@@ -852,6 +871,7 @@ async fn manifest() -> Response {
         "icons": [icon(192), icon(512), maskable],
         "shortcuts": [
             shortcut("Tauschplan", "plan"),
+            shortcut("Trade-Ups", "tradeups"),
             shortcut("Inventar", "inventory"),
             shortcut("Alarme", "alerts"),
         ],

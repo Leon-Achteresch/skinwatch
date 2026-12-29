@@ -1,17 +1,17 @@
-import { KeyRound, Laptop, LogOut, type LucideIcon, RotateCcwKey, Smartphone } from 'lucide-react'
+import { KeyRound, Laptop, LogOut, RotateCcwKey, Smartphone } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
-import { type ReactNode, useState } from 'react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Display'
 import { ListRow } from '@/components/ui/Motion'
-import { useToast } from '@/components/ui/Overlay'
-import { type Account, type Device, errorMessage } from '@/lib/api'
+import type { Account, Device } from '@/lib/api'
 import { formatAgo } from '@/lib/format'
 import { useAccount, useCommand } from '@/lib/queries'
 import { Loaded } from './Loaded'
 import { PasswordDialog } from './PasswordDialog'
 import { RecoveryDialog } from './RecoveryDialog'
 import { Group, Row } from './Row'
+import { SignOutRow } from './SignOutRow'
 
 const day = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' })
 
@@ -55,7 +55,7 @@ const iconOf = (name: string) => (/iphone|ipad|android/i.test(name) ? Smartphone
 
 function Devices({ devices }: { devices: Device[] }) {
   const current = devices.find((device) => device.current)
-  const others = devices.filter((device) => !device.current).toSorted((a, b) => b.lastSeenAt - a.lastSeenAt)
+  const others = devices.filter(({ current: here, ai }) => !here && !ai).toSorted((a, b) => b.lastSeenAt - a.lastSeenAt)
   const signOutOthers = useCommand('sign_out_others')
   return (
     <Group title="Angemeldete Geräte" index={1} note="Kennst du ein Gerät nicht? Melde es ab und ändere dein Passwort.">
@@ -77,7 +77,7 @@ function Devices({ devices }: { devices: Device[] }) {
         <SignOutRow
           icon={LogOut}
           label="Alle anderen Geräte"
-          hint="Nur dieses hier bleibt angemeldet"
+          hint={devices.some(({ ai }) => ai) ? 'Nur dieses hier bleibt angemeldet. Auch deine KI wird getrennt.' : 'Nur dieses hier bleibt angemeldet'}
           name="Überall sonst abmelden"
           busy={signOutOthers.isPending}
           done="Alle anderen Geräte sind abgemeldet"
@@ -102,41 +102,5 @@ function OtherDevice({ device: { id, name, lastSeenAt } }: { device: Device }) {
         signOut={() => remove.mutateAsync({ id })}
       />
     </ListRow>
-  )
-}
-
-function SignOutRow({ icon, label, hint, name, busy, done, signOut }: {
-  icon: LucideIcon
-  label: string
-  hint: ReactNode
-  name: string
-  busy: boolean
-  done: string
-  signOut: () => Promise<unknown>
-}) {
-  const toast = useToast()
-  const [confirming, setConfirming] = useState(false)
-  const confirm = () =>
-    signOut().then(
-      () => toast({ tone: 'info', text: done }),
-      (error) => toast({ tone: 'error', text: `Nicht abgemeldet: ${errorMessage(error)}` }),
-    )
-  return (
-    <Row icon={icon} label={label} hint={confirming ? 'Dort braucht man danach wieder dein Passwort' : hint}>
-      {confirming ? (
-        <div className="flex gap-2">
-          <Button autoFocus variant="ghost" onClick={() => setConfirming(false)}>
-            Abbrechen
-          </Button>
-          <Button variant="danger" busy={busy} onClick={() => void confirm()}>
-            Abmelden
-          </Button>
-        </div>
-      ) : (
-        <Button aria-label={name} onClick={() => setConfirming(true)}>
-          Abmelden
-        </Button>
-      )}
-    </Row>
   )
 }

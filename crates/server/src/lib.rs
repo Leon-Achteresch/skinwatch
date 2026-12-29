@@ -3,6 +3,7 @@ mod devices;
 mod files;
 mod legal;
 mod login;
+mod mcp;
 mod push;
 mod recovery;
 mod routes;

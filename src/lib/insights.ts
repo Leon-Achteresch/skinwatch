@@ -45,4 +45,11 @@ export const useContract = (picks: ContractPick[]) =>
 export const useBuildPlan = (name: string, enabled: boolean) =>
   useQuery({ queryKey: ['build-plan', name], queryFn: () => call('build_plan', { name }), enabled })
 
+export const useTradeUpIdeas = (maxCostCents: number | null) =>
+  useQuery({
+    queryKey: ['trade-up-ideas', maxCostCents],
+    queryFn: () => call('find_trade_ups', { maxCostCents }),
+    placeholderData: (previous) => previous,
+  })
+
 export const useCaseValues = () => useQuery({ queryKey: ['case-values'], queryFn: () => call('case_values') })
