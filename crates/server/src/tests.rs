@@ -30,6 +30,7 @@ use crate::{
 };
 
 mod accounts;
+mod mcp;
 mod push;
 mod self_service;
 mod viewer;
@@ -651,6 +652,7 @@ async fn static_files_have_fitting_cache_and_security_headers() {
         shortcuts,
         [
             (Some("Tauschplan"), Some("/#plan")),
+            (Some("Trade-Ups"), Some("/#tradeups")),
             (Some("Inventar"), Some("/#inventory")),
             (Some("Alarme"), Some("/#alerts")),
         ]

@@ -639,6 +639,11 @@ async fn dispatch_knows_every_command_of_the_interface() {
             json!({ "loadout": { "id": null, "name": "Leer", "budgetCents": null, "slots": [] } }),
             Some("invalid_input"),
         ),
+        (
+            "build_loadout",
+            json!({ "wish": { "name": "Rot", "skins": [{ "name": "Unbekannt" }] } }),
+            Some("invalid_input"),
+        ),
         ("remove_loadout", json!({ "id": 7 }), Some("not_found")),
         (
             "loadout_options",
@@ -721,6 +726,14 @@ async fn dispatch_knows_every_command_of_the_interface() {
             Some("invalid_input"),
         ),
         ("build_plan", json!({ "name": REDLINE }), None),
+        ("list_trade_ups", Value::Null, None),
+        (
+            "save_trade_up",
+            json!({ "tradeUp": { "id": null, "name": "Leer", "note": null, "picks": [] } }),
+            Some("invalid_input"),
+        ),
+        ("remove_trade_up", json!({ "id": 7 }), Some("not_found")),
+        ("find_trade_ups", json!({ "maxCostCents": null }), None),
         ("case_values", Value::Null, None),
         (
             "specimen",
@@ -778,6 +791,7 @@ async fn dispatch_knows_every_command_of_the_interface() {
         "change_email",
         "create_recovery_code",
         "delete_account",
+        "create_ai_key",
         "get_legal",
         "save_legal",
         "open_page",
@@ -804,6 +818,7 @@ async fn dispatch_knows_every_command_of_the_interface() {
         "get_widget",
         "price_demand",
         "import_account",
+        "build_loadout",
     ];
     let asked_by_the_page = COMMANDS
         .iter()
@@ -816,6 +831,7 @@ async fn dispatch_knows_every_command_of_the_interface() {
         EngineEvent::EntriesUpdated,
         EngineEvent::LoadoutsUpdated,
         EngineEvent::ProfileUpdated,
+        EngineEvent::TradeUpsUpdated,
     ] {
         assert!(interface.contains(&format!("'{}': null", event.name().unwrap())));
         assert_eq!(event.payload(), Value::Null);

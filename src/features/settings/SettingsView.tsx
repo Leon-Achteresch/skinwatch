@@ -1,4 +1,4 @@
-import { AppWindow, BellRing, ChevronLeft, ChevronRight, CircleUserRound, Database, Gamepad2, LifeBuoy, type LucideIcon, Palette, Server, ShieldCheck } from 'lucide-react'
+import { AppWindow, BellRing, Bot, ChevronLeft, ChevronRight, CircleUserRound, Database, Gamepad2, LifeBuoy, type LucideIcon, Palette, Server, ShieldCheck } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ComponentType, useEffect, useRef, useState } from 'react'
 import type { SettingsSection, ViewProps } from '@/App'
@@ -14,6 +14,7 @@ import { usePlatform } from '@/lib/platform'
 import { belongsToOwner, useAccount, useAppState, useLegal } from '@/lib/queries'
 import { useTheme } from '@/lib/theme'
 import { Account } from './Account'
+import { Ai } from './Ai'
 import { AppSettings } from './AppSettings'
 import { Data } from './Data'
 import { Look, THEME_LABELS } from './Look'
@@ -49,6 +50,7 @@ function LegalMark() {
   return legal && !(legal.operator && legal.hosting) && <Unfinished />
 }
 
+const Connections = () => useAccount().data?.devices.filter(({ ai }) => ai).length || null
 const SteamName = () => useAppState().data?.account?.name
 const Theme = () => THEME_LABELS[useTheme()]
 
@@ -62,6 +64,7 @@ const SECTIONS: Section[][] = [
     { id: 'account', label: 'Konto', text: 'Dein Profil, deine E-Mail und Abmelden', icon: CircleUserRound, content: Account },
     { id: 'security', label: 'Sicherheit', text: 'Passwort, Wiederherstellung und deine Geräte', icon: ShieldCheck, content: Security, Mark: CodeMark },
     { id: 'steam', label: 'Steam', text: 'Daher kommt dein Inventar', icon: Gamepad2, content: Steam, Value: SteamName },
+    { id: 'ai', label: 'KI-Zugang', text: 'Claude, Codex und Co. bauen für dich Loadouts und Trade-Ups', icon: Bot, content: Ai, Value: Connections },
   ],
   [
     { id: 'notifications', label: 'Mitteilungen', text: 'Worüber du Bescheid bekommst und wo', icon: BellRing, content: Notifications, Value: Loudness },

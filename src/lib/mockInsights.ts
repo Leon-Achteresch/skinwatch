@@ -23,6 +23,31 @@ const OUTCOMES: [string, number, number, number][] = [
   ['USP-S | Kill Confirmed (Field-Tested)', 0.25, 0.24, 4_400],
   ['M4A1-S | Printstream (Minimal Wear)', 0.5, 0.149, 2_050],
 ]
+const OUTCOMES_OF: Record<string, typeof OUTCOMES> = {
+  'AK-47 | Slate (Field-Tested)': [
+    ['M4A1-S | Decimator (Factory New)', 0.4, 0.061, 9_400],
+    ['Glock-18 | Vogue (Minimal Wear)', 0.3, 0.121, 2_640],
+    ['USP-S | Cortex (Minimal Wear)', 0.3, 0.114, 1_480],
+  ],
+  'USP-S | Cortex (Well-Worn)': [
+    ['AWP | Neo-Noir (Factory New)', 0.5, 0.068, 8_730],
+    ['Desert Eagle | Printstream (Minimal Wear)', 0.3, 0.092, 5_080],
+    ['MAC-10 | Neon Rider (Factory New)', 0.2, 0.055, 1_330],
+  ],
+  'Glock-18 | Vogue (Battle-Scarred)': [
+    ['M4A4 | Neo-Noir (Factory New)', 0.35, 0.064, 6_910],
+    ['AK-47 | Neon Rider (Minimal Wear)', 0.35, 0.112, 5_180],
+    ['MP9 | Starlight Protector (Field-Tested)', 0.3, 0.221, 1_050],
+  ],
+  'M4A1-S | Decimator (Field-Tested)': [
+    ['AK-47 | Vulcan (Minimal Wear)', 0.35, 0.147, 36_900],
+    ['AWP | Neo-Noir (Minimal Wear)', 0.65, 0.119, 4_410],
+  ],
+  'AK-47 | Safari Mesh (Field-Tested)': [
+    ['AK-47 | Slate (Battle-Scarred)', 0.6, 0.512, 374],
+    ['P250 | Sand Dune (Field-Tested)', 0.4, 0.224, 3],
+  ],
+}
 
 interface Source {
   compare: (name: string) => Comparison
@@ -51,7 +76,7 @@ export function mockInsights({ compare, variantsOf, byName, entries }: Source): 
     })
     const costs = inputs.map(({ costCents }) => costCents ?? 0)
     const costCents = costs.reduce((sum, cents) => sum + cents, 0)
-    const outcomes = OUTCOMES.map(([name, chance, floatValue, netCents]) => ({
+    const outcomes = (OUTCOMES_OF[picks[0]?.name ?? ''] ?? OUTCOMES).map(([name, chance, floatValue, netCents]) => ({
       item: byName(name),
       chance,
       floatValue,

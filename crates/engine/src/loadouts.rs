@@ -1,9 +1,10 @@
 use std::collections::HashSet;
 
+use serde::Deserialize;
 use skinwatch_core::names::split_name;
 use skinwatch_core::types::{
-    CatalogItem, Loadout, LoadoutDraft, LoadoutOption, LoadoutSkin, LoadoutSlot, SkinVariant,
-    SlotGroup, Team, UnixMs,
+    CatalogItem, Cents, Loadout, LoadoutDraft, LoadoutOption, LoadoutSkin, LoadoutSlot,
+    SkinVariant, SlotGroup, Team, UnixMs,
 };
 
 use crate::commands::MAX_TARGET;
@@ -32,6 +33,151 @@ const PLACES: [(SlotGroup, usize); 9] = [
     (SlotGroup::MidTier, 5),
     (SlotGroup::Rifle, 5),
 ];
+
+type Choices = [&'static [&'static str]; 2];
+
+const CHOICES: [(SlotGroup, Choices); 5] = [
+    (SlotGroup::Zeus, [&["Zeus x27"], &["Zeus x27"]]),
+    (SlotGroup::StartPistol, [&["Glock-18"], &["USP-S", "P2000"]]),
+    (
+        SlotGroup::Pistol,
+        [
+            &[
+                "Desert Eagle",
+                "Tec-9",
+                "P250",
+                "Dual Berettas",
+                "CZ75-Auto",
+                "R8 Revolver",
+            ],
+            &[
+                "Desert Eagle",
+                "Five-SeveN",
+                "P250",
+                "Dual Berettas",
+                "CZ75-Auto",
+                "R8 Revolver",
+            ],
+        ],
+    ),
+    (
+        SlotGroup::MidTier,
+        [
+            &[
+                "MAC-10",
+                "MP7",
+                "UMP-45",
+                "P90",
+                "XM1014",
+                "MP5-SD",
+                "PP-Bizon",
+                "Nova",
+                "M249",
+                "Negev",
+                "Sawed-Off",
+            ],
+            &[
+                "MP9", "MP7", "UMP-45", "P90", "XM1014", "MP5-SD", "PP-Bizon", "Nova", "M249",
+                "Negev", "MAG-7",
+            ],
+        ],
+    ),
+    (
+        SlotGroup::Rifle,
+        [
+            &["AK-47", "AWP", "Galil AR", "SSG 08", "SG 553", "G3SG1"],
+            &["M4A1-S", "M4A4", "AWP", "SSG 08", "FAMAS", "AUG", "SCAR-20"],
+        ],
+    ),
+];
+const T_FACTIONS: [&str; 6] = [
+    "The Professionals",
+    "Sabre",
+    "Sabre Footsoldier",
+    "Guerrilla Warfare",
+    "Elite Crew",
+    "Phoenix",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct WishedSkin {
+    pub name: String,
+    #[serde(default)]
+    pub team: Option<Team>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadoutWish {
+    pub id: Option<i64>,
+    pub name: Option<String>,
+    pub budget_cents: Option<Cents>,
+    pub skins: Vec<WishedSkin>,
+}
+
+fn weapons(group: SlotGroup, team: Team) -> &'static [&'static str] {
+    let choices = CHOICES.iter().find(|(known, _)| *known == group);
+    choices.map_or(&[], |(_, [t, ct])| if team == Team::T { t } else { ct })
+}
+
+fn empty_slots() -> Vec<LoadoutSlot> {
+    let per_team = |team| {
+        PLACES.iter().flat_map(move |(group, places)| {
+            (0..*places).map(move |index| LoadoutSlot {
+                team,
+                group: *group,
+                weapon: weapons(*group, team)
+                    .get(index)
+                    .map(|weapon| (*weapon).into()),
+                skin: None,
+            })
+        })
+    };
+    TEAMS.into_iter().flat_map(per_team).collect()
+}
+
+fn is_agent_of_other_team(item: &CatalogItem, team: Team) -> bool {
+    item.category.as_deref() == category(SlotGroup::Agent) && {
+        let faction = item.name.rsplit(" | ").next().unwrap_or_default();
+        T_FACTIONS.contains(&faction) != (team == Team::T)
+    }
+}
+
+fn equip(slots: &mut [LoadoutSlot], team: Team, item: &CatalogItem) -> bool {
+    if is_agent_of_other_team(item, team) {
+        return false;
+    }
+    let own = |slot: &LoadoutSlot| slot.team == team;
+    let place = slots
+        .iter()
+        .position(|slot| own(slot) && fits(slot.group, slot.weapon.as_deref(), item));
+    if let Some(place) = place {
+        let is_free = slots[place].skin.is_none();
+        if is_free {
+            slots[place].skin = Some(item.name.clone());
+        }
+        return is_free;
+    }
+    let chosen = CHOICES.iter().find_map(|(group, _)| {
+        let mut weapons = weapons(*group, team).iter();
+        Some((
+            *group,
+            *weapons.find(|weapon| fits(*group, Some(weapon), item))?,
+        ))
+    });
+    let Some((group, weapon)) = chosen else {
+        return false;
+    };
+    let free = slots
+        .iter_mut()
+        .rfind(|slot| own(slot) && slot.group == group && slot.skin.is_none());
+    let Some(slot) = free else {
+        return false;
+    };
+    slot.weapon = Some(weapon.into());
+    slot.skin = Some(item.name.clone());
+    true
+}
 
 fn unknown_loadout() -> EngineError {
     EngineError::new("not_found", "Dieses Loadout existiert nicht mehr.")
@@ -214,6 +360,47 @@ impl Engine {
             skins: Vec::new(),
         };
         self.compute(move || view.priced(loadout, now)).await
+    }
+
+    pub async fn build_loadout(&self, wish: LoadoutWish) -> Result<Loadout, EngineError> {
+        let known = match wish.id {
+            Some(id) => {
+                let all = self.db.call(|connection| db::loadouts(connection)).await?;
+                let known = all.into_iter().find(|loadout| loadout.id == id);
+                Some(known.ok_or_else(unknown_loadout)?)
+            }
+            None => None,
+        };
+        let (name, budget_cents, mut slots) = match known {
+            Some(known) => (Some(known.name), known.budget_cents, known.slots),
+            None => (None, None, empty_slots()),
+        };
+        for slot in &mut slots {
+            slot.skin = None;
+        }
+        let view = self.state().view();
+        for skin in &wish.skins {
+            let item = view.item(&skin.name);
+            let mut placed = false;
+            for team in TEAMS {
+                if skin.team.is_none_or(|wanted| wanted == team) {
+                    placed |= equip(&mut slots, team, &item);
+                }
+            }
+            if !placed {
+                return Err(EngineError::invalid(&format!(
+                    "{} passt auf keinen freien Platz. Prüf Schreibweise, Seite und doppelte Waffen.",
+                    skin.name
+                )));
+            }
+        }
+        self.save_loadout(LoadoutDraft {
+            id: wish.id,
+            name: wish.name.or(name).unwrap_or_default(),
+            budget_cents: wish.budget_cents.or(budget_cents),
+            slots,
+        })
+        .await
     }
 
     pub async fn remove_loadout(&self, id: i64) -> Result<(), EngineError> {

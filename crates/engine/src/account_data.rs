@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use skinwatch_core::types::{
-    Cents, DepotDay, FeeProfile, LoadoutDraft, Settings, SteamAccount, UnixMs,
+    Cents, DepotDay, FeeProfile, LoadoutDraft, Settings, SteamAccount, TradeUp, UnixMs,
 };
 use tokio::time::{sleep, timeout};
 
@@ -17,7 +17,7 @@ use crate::db::{self, Db, json};
 use crate::depot::{StoredNotice, StoredPurchase};
 use crate::profile::{self, StoredProfile};
 use crate::state::{Entry, StoredInventory};
-use crate::{Engine, EngineError, EngineEvent, commands, loadouts, refresh};
+use crate::{Engine, EngineError, EngineEvent, commands, loadouts, refresh, trade_ups};
 
 const STORED: &str = "account_stored";
 const NEXT_TRY: Duration = Duration::from_secs(60);
@@ -41,6 +41,7 @@ pub struct AccountData {
     pub entries: Vec<Entry>,
     pub alerts: Vec<StoredAlert>,
     pub loadouts: Vec<LoadoutDraft>,
+    pub trade_ups: Vec<TradeUp>,
     pub settings: Option<Settings>,
     pub steam: Option<SteamAccount>,
     pub inventory: Option<StoredInventory>,
@@ -94,6 +95,7 @@ fn read(connection: &Connection) -> rusqlite::Result<AccountData> {
                 slots: loadout.slots,
             })
             .collect(),
+        trade_ups: trade_ups::stored(connection)?,
         settings: db::get(connection, "settings")?,
         steam: db::get(connection, "account")?,
         inventory: db::get(connection, "inventory")?,
@@ -126,6 +128,7 @@ fn replace(connection: &Connection, data: &AccountData) -> rusqlite::Result<()> 
     for loadout in &data.loadouts {
         db::insert_loadout(connection, loadout, usize::MAX)?;
     }
+    trade_ups::store(connection, &data.trade_ups)?;
     for purchase in &data.purchases {
         db::insert_purchase(connection, purchase)?;
     }
@@ -193,6 +196,17 @@ fn adopt(connection: &Connection, data: AccountData) -> rusqlite::Result<Adopted
             adopted.loadouts += 1;
         }
     }
+    let mut trade_ups = known.trade_ups;
+    for given in data.trade_ups {
+        let is_known = trade_ups
+            .iter()
+            .any(|known| (&known.name, &known.picks) == (&given.name, &given.picks));
+        if !is_known {
+            let id = trade_ups::next_id(&trade_ups);
+            trade_ups.push(TradeUp { id, ..given });
+        }
+    }
+    trade_ups::store(connection, &trade_ups)?;
     for purchase in data.purchases {
         let is_known = known.purchases.iter().any(|known| {
             (
@@ -279,6 +293,7 @@ impl AccountData {
         self.steam = self.steam.filter(|steam| {
             steam.steam_id.len() == 17 && steam.steam_id.bytes().all(|byte| byte.is_ascii_digit())
         });
+        self.trade_ups.clear();
         self.purchases.clear();
         self.depot_days.clear();
         self.notices.clear();
@@ -336,6 +351,7 @@ impl Engine {
     async fn show_account(&self) {
         self.publish().await;
         self.emit(EngineEvent::LoadoutsUpdated);
+        self.emit(EngineEvent::TradeUpsUpdated);
         self.emit(EngineEvent::ProfileUpdated);
         self.wake.notify_one();
     }

@@ -34,7 +34,7 @@ fn paint(min: f64, max: f64, collections: &[usize], crates: &[usize]) -> Value {
     json!({ "minFloat": min, "maxFloat": max, "paintIndex": 1, "collections": collections, "crates": crates })
 }
 
-fn write_catalog(dir: &Path) {
+pub(super) fn write_catalog(dir: &Path) {
     let mut items = vec![
         item(CASE, "Behälter", "#b0c3d9"),
         item("★ Bayonet", "Messer", "#eb4b4b"),
@@ -140,7 +140,7 @@ pub(super) fn with_bid(name: &str, ask: i64, bid: i64, bids: u32) -> MarketQuote
     }
 }
 
-fn pick(name: &str, float_value: Option<f64>, owned: bool) -> ContractPick {
+pub(super) fn pick(name: &str, float_value: Option<f64>, owned: bool) -> ContractPick {
     ContractPick {
         name: name.into(),
         float_value,

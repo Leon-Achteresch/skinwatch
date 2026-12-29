@@ -1,4 +1,4 @@
-import { BellRing, CircleUserRound, Download, House, LockKeyholeOpen, type LucideIcon, ShieldCheck, SunMoon } from 'lucide-react'
+import { BellRing, Bot, CircleUserRound, Download, Hammer, House, LayoutDashboard, LockKeyholeOpen, type LucideIcon, PanelLeft, ShieldCheck, SunMoon } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useSyncExternalStore } from 'react'
 import { Dots } from '@/components/ui/Effects'
@@ -7,6 +7,16 @@ import { Dialog, DialogHeader } from '@/components/ui/Overlay'
 import { cx } from '@/lib/cx'
 
 const RELEASES: { version: string; news: { icon: LucideIcon; title: string; text: string }[] }[] = [
+  {
+    version: '0.4.0',
+    news: [
+      { icon: LayoutDashboard, title: 'Dashboard', text: 'Depot, Positionen, beobachtete Skins und lohnende Trade-Ups auf einer Seite.' },
+      { icon: Hammer, title: 'Trade-Ups', text: 'Eigene Seite mit Rechner. Sie zeigt dir, was sich gerade lohnt, und merkt sich deine Ideen.' },
+      { icon: Bot, title: 'KI-Zugang', text: 'Claude Code, Codex oder Cursor sehen dein Inventar und bauen dir Loadouts und Trade-Ups.' },
+      { icon: PanelLeft, title: 'Aufgeräumtes Menü', text: 'Alles zum Handeln liegt zusammen, alles zur Ausrüstung auch.' },
+      { icon: LockKeyholeOpen, title: 'Gesperrte Skins im Browser', text: 'Skins mit Handelssperre holst du jetzt auch ohne Mac-App dazu.' },
+    ],
+  },
   {
     version: '0.3.0',
     news: [

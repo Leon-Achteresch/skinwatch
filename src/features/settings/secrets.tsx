@@ -7,7 +7,7 @@ import { ErrorText } from '@/components/ui/Motion'
 import { call, type Commands, errorCode, errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 
-type Secret = 'change_password' | 'change_email' | 'create_recovery_code' | 'delete_account'
+type Secret = 'change_password' | 'change_email' | 'create_recovery_code' | 'delete_account' | 'create_ai_key'
 
 export const MIN_CHARACTERS = 8
 

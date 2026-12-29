@@ -13,6 +13,7 @@ mod profile;
 mod skins;
 mod soak;
 mod storage;
+mod trade_ups;
 mod watching;
 
 use std::collections::{HashMap, VecDeque};

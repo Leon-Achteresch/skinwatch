@@ -1025,6 +1025,34 @@ pub struct BuildPlan {
     pub buy_cents: Cents,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TradeUpDraft {
+    #[ts(type = "number | null")]
+    pub id: Option<i64>,
+    pub name: String,
+    pub note: Option<String>,
+    #[serde(default)]
+    pub by_ai: bool,
+    pub picks: Vec<ContractPick>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TradeUp {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub name: String,
+    pub note: Option<String>,
+    pub by_ai: bool,
+    #[ts(type = "number")]
+    pub created_at: UnixMs,
+    pub picks: Vec<ContractPick>,
+    pub contract: Option<Contract>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

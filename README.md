@@ -4,20 +4,21 @@
 
 Vergleicht CS2-Skin-Preise auf vielen Marktplätzen nach allen Gebühren und rechnet aus: „Ich verkaufe X und kaufe Z. Wo mache ich was, damit ich am wenigsten zahle?“ Skinwatch handelt nie selbst.
 
-![Die Startseite mit Beispieldaten: Depotwert, Tipps und was zuletzt passiert ist](public/landing/start.webp)
+![Das Dashboard mit Beispieldaten: Depotwert, Tipps, Positionen und lohnende Trade-Ups](public/landing/start.webp)
 
 Ausprobieren: [skinwatch.leon-achteresch.de](https://skinwatch.leon-achteresch.de)
 
 | Ansicht | Was sie zeigt |
 |---|---|
-| Start | was dein Depot heute macht, was sich lohnt und was du als Nächstes einrichten kannst |
-| Tauschplan | was du wo verkaufst und kaufst, was übrig bleibt und ob ein direkter Tausch billiger ist |
-| Loadout, Anprobe | Ausrüstung für beide Seiten planen und in 3D ansehen |
+| Dashboard | Depotwert mit Verlauf, deine Positionen, beobachtete Skins, lohnende Trade-Ups und was du als Nächstes tun kannst |
 | Inventar | was dein Depot wert ist, was sich bewegt hat, was du bezahlt hast und dein Gewinn |
+| Tauschplan | was du wo verkaufst und kaufst, was übrig bleibt und ob ein direkter Tausch billiger ist |
+| Trade-Ups | Verträge durchrechnen und speichern, dazu welche, die sich gerade im Schnitt lohnen |
 | Alarme | Wunschpreise, Schnäppchen und wann Handelssperren enden |
 | Marktplätze | welche Seiten gerade Preise liefern und welche Gebühren gelten |
+| Loadout, Anprobe | Ausrüstung für beide Seiten planen und in 3D ansehen |
 | Profil | Name, Bild, Lieblingsskin, Zahlen und Abzeichen |
-| Einstellungen | Konto, Geräte, Sicherheit, Mitteilungen, hell oder dunkel, Datenexport |
+| Einstellungen | Konto, Geräte, Sicherheit, KI-Zugang, Mitteilungen, hell oder dunkel, Datenexport |
 
 ## Aufbau
 
@@ -169,6 +170,19 @@ Können andere deinen Server nutzen, brauchst du in Deutschland meist ein Impres
 - Der Server verschlüsselt jede Mitteilung für das eine Gerät. Der Push-Dienst sieht nur, dass eine kommt, nicht was darin steht.
 - Er schickt nur an diese vier Dienste. Braucht dein Server eine Freigabe für ausgehende Verbindungen: `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`, `*.notify.windows.com`, jeweils Port 443.
 - Kommt eine Mitteilung nicht an, versucht der Server es nicht noch einmal. Der Alarm steht trotzdem in der App.
+
+## KI-Zugang
+
+Eine KI kann über das Model Context Protocol (MCP) dein Inventar, deine Listen und alle Preise lesen und dir Loadouts und Trade-Ups bauen. Kaufen, verkaufen oder dein Konto ändern kann sie nicht.
+
+1. Unter Einstellungen, KI-Zugang die KI auswählen: Claude Code, Codex, Cursor oder eine andere.
+2. Den angezeigten Text kopieren und dort einfügen. Der Schlüssel darin steht nur einmal da.
+3. Die KI fragen, zum Beispiel: „Such drei Trade-Ups bis 20 € und speicher den besten.“
+
+- Adresse: `https://dein-server/mcp`, Streamable HTTP, der Schlüssel steht im Header `Authorization: Bearer …`. Ohne https gibt es einen Schlüssel nur am Computer selbst.
+- Jeder Schlüssel gehört zu einem Konto und öffnet nur diese Adresse. Ein Konto hat höchstens 5. „Trennen“ macht einen Schlüssel sofort ungültig, sonst endet er 90 Tage nach der letzten Nutzung. „Überall sonst abmelden“ trennt auch die KIs.
+- Claude und ChatGPT im Browser und auf dem Handy gehen noch nicht, sie verlangen eine Anmeldung über OAuth.
+- Vorschläge für Trade-Ups gibt es nur aus lauter gleichen Skins mit mittlerem Float. Gemischte Verträge rechnet die KI selbst mit `check_trade_up` durch.
 
 ## 3D-Ansicht
 

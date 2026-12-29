@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, Bell, BellRing, Boxes, Contrast, Crosshair, Download, Eye, EyeOff, Home, KeyRound, LifeBuoy, type LucideIcon, RefreshCw, Scale, Search, Settings2, Shirt, Store, UserRound } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowLeftRight, Bell, BellRing, Bot, Boxes, Contrast, Crosshair, Download, Eye, EyeOff, Hammer, KeyRound, LayoutDashboard, LifeBuoy, type LucideIcon, RefreshCw, Scale, Search, Settings2, Shirt, Store, UserRound } from 'lucide-react'
 import { AnimatePresence, motion, useTransform } from 'motion/react'
 import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IconButton } from './components/ui/Button'
@@ -24,6 +24,7 @@ import { type Action, SearchPalette } from './features/search/SearchPalette'
 import { SettingsView } from './features/settings/SettingsView'
 import { RestartButton } from './features/settings/Updates'
 import { SkinPage } from './features/skin/SkinPage'
+import { TradeUpsView } from './features/tradeups/TradeUpsView'
 import { TryOnView } from './features/tryon/TryOnView'
 import { errorCode, on } from './lib/api'
 import { cx } from './lib/cx'
@@ -37,8 +38,8 @@ import { useAppState, useFreshInventory, useLiveUpdates } from './lib/queries'
 import { useRefreshPrices } from './lib/refresh'
 import { setTheme, useTheme } from './lib/theme'
 
-export type View = 'home' | 'plan' | 'loadout' | 'tryon' | 'inventory' | 'alerts' | 'markets' | 'profile' | 'settings'
-export type SettingsSection = 'account' | 'security' | 'steam' | 'notifications' | 'look' | 'app' | 'data' | 'help' | 'operator'
+export type View = 'home' | 'inventory' | 'plan' | 'tradeups' | 'alerts' | 'markets' | 'loadout' | 'tryon' | 'profile' | 'settings'
+export type SettingsSection = 'account' | 'security' | 'steam' | 'ai' | 'notifications' | 'look' | 'app' | 'data' | 'help' | 'operator'
 export type AlertTab = 'goals' | 'bargains' | 'locks'
 
 export interface ViewProps {
@@ -50,23 +51,32 @@ export interface ViewProps {
   covered?: boolean
 }
 
-const VIEWS: { id: View; label: string; short?: string; words?: string; icon: LucideIcon; component: ComponentType<ViewProps> }[] = [
-  { id: 'home', label: 'Start', icon: Home, component: HomeView },
-  { id: 'plan', label: 'Tauschplan', short: 'Plan', icon: Scale, component: PlanView },
-  { id: 'loadout', label: 'Loadout', icon: Crosshair, component: LoadoutView },
-  { id: 'tryon', label: 'Anprobe', words: '3D ansehen', icon: Shirt, component: TryOnView },
+const VIEWS: { id: View; label: string; words?: string; icon: LucideIcon; component: ComponentType<ViewProps> }[] = [
+  { id: 'home', label: 'Dashboard', words: 'Start Übersicht', icon: LayoutDashboard, component: HomeView },
   { id: 'inventory', label: 'Inventar', words: 'Depot Gewinn verkaufen', icon: Boxes, component: InventoryView },
+  { id: 'plan', label: 'Tauschplan', words: 'Kaufen verkaufen Beobachtungsliste', icon: Scale, component: PlanView },
+  { id: 'tradeups', label: 'Trade-Ups', words: 'Tradeup Vertrag bauen Contract', icon: Hammer, component: TradeUpsView },
   { id: 'alerts', label: 'Alarme', words: 'Ziele Schnäppchen Sperren', icon: Bell, component: AlertsView },
   { id: 'markets', label: 'Marktplätze', words: 'Gebühren Seiten', icon: Store, component: MarketsView },
+  { id: 'loadout', label: 'Loadout', words: 'Ausrüstung bauen', icon: Crosshair, component: LoadoutView },
+  { id: 'tryon', label: 'Anprobe', words: '3D ansehen', icon: Shirt, component: TryOnView },
   { id: 'profile', label: 'Profil', words: 'Abzeichen Vitrine Name Bild', icon: UserRound, component: ProfileView },
   { id: 'settings', label: 'Einstellungen', icon: Settings2, component: SettingsView },
 ]
 
 const TITLE = document.title
 const VIEW_IDS = VIEWS.map(({ id }) => id)
-const SIDEBAR = VIEWS.filter(({ id }) => id !== 'profile' && id !== 'settings')
-const TABS = VIEWS.filter(({ id }) => ['home', 'plan', 'loadout', 'inventory', 'profile'].includes(id))
-const PARENT: Partial<Record<View, View>> = { tryon: 'loadout', alerts: 'home', markets: 'profile', settings: 'profile' }
+const TRADING: View[] = ['plan', 'tradeups', 'alerts', 'markets']
+const GEAR: View[] = ['loadout', 'tryon']
+const SIDEBAR: { title?: string; views: View[] }[] = [{ views: ['home', 'inventory'] }, { title: 'Handeln', views: TRADING }, { title: 'Ausrüstung', views: GEAR }]
+const TABS: { label: string; icon: LucideIcon; views: View[] }[] = [
+  { label: 'Start', icon: LayoutDashboard, views: ['home'] },
+  { label: 'Inventar', icon: Boxes, views: ['inventory'] },
+  { label: 'Handeln', icon: ArrowLeftRight, views: TRADING },
+  { label: 'Ausrüstung', icon: Crosshair, views: GEAR },
+  { label: 'Profil', icon: UserRound, views: ['profile', 'settings'] },
+]
+const viewOf = (id: View) => VIEWS.find((view) => view.id === id)!
 
 function takeLinkedItem(): string | null {
   const query = new URLSearchParams(location.search)
@@ -124,6 +134,7 @@ export function App() {
       { label: theme === 'light' ? 'Dunkel anzeigen' : 'Hell anzeigen', words: 'Aussehen Theme Modus hell dunkel', icon: Contrast, run: () => setTheme(theme === 'light' ? 'dark' : 'light') },
       { label: hides ? 'Depotwert anzeigen' : 'Depotwert verbergen', words: 'Beträge Geld ausblenden privat', icon: hides ? Eye : EyeOff, run: () => setPrivate(!hides) },
       { label: 'Passwort und Sicherheit', words: 'Geräte Code Konto', icon: KeyRound, run: () => goTo('settings', 'security') },
+      { label: 'KI verbinden', words: 'MCP Claude Codex Cursor Schlüssel', icon: Bot, run: () => goTo('settings', 'ai') },
       { label: 'Mitteilungen einstellen', words: 'Benachrichtigungen Push', icon: BellRing, run: () => goTo('settings', 'notifications') },
       { label: 'Daten exportieren', words: 'Konto löschen Datenschutz Export', icon: Download, run: () => goTo('settings', 'data') },
       { label: 'Hilfe', words: 'Fragen Tastenkürzel Fehler melden', icon: LifeBuoy, run: () => goTo('settings', 'help') },
@@ -171,7 +182,7 @@ export function App() {
     if (isKnown) void workOffline().catch(() => undefined)
   }, [isKnown])
   const unseen = data?.unseenAlerts ?? 0
-  const { component: Current, label } = VIEWS.find((view) => view.id === viewId)!
+  const { component: Current, label } = viewOf(viewId)
   useEffect(() => {
     document.title = `${unseen ? `(${unseen}) ` : ''}${label} · Skinwatch`
     void (unseen ? navigator.setAppBadge?.(unseen) : navigator.clearAppBadge?.())?.catch(() => undefined)
@@ -191,8 +202,9 @@ export function App() {
   const unreachable = !data && errorCode(state.error) === 'offline'
   const refreshing = online && data?.refreshing
   const freshness = unreachable ? 'Keine Verbindung' : data?.lastRefreshAt ? `Preise ${formatAgo(data.lastRefreshAt)}` : 'Noch keine Preise'
-  const parent = PARENT[viewId]
-  const back = viewId === 'settings' && spot ? 'settings' : parent
+  const back = viewId !== 'settings' ? undefined : spot ? 'settings' : 'profile'
+  const tab = TABS.find(({ views }) => views.includes(viewId))!
+  const siblings = tab.views === TRADING || tab.views === GEAR ? tab.views : []
   const greets = viewId === 'home' && !skin
   const choose = (id: View) => {
     if (id === viewId && !skin && !spot) main.current?.scrollTo({ top: 0, behavior: 'smooth' })
@@ -213,26 +225,31 @@ export function App() {
           <span className="flex-1 text-left">Skin suchen</span>
           <Kbd>{shortcut('K')}</Kbd>
         </motion.button>
-        <nav aria-label="Hauptnavigation" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
-          {SIDEBAR.map(({ id, label: text, icon: Icon }) => (
-            <motion.button
-              key={id}
-              type="button"
-              aria-current={id === viewId ? 'page' : undefined}
-              onClick={() => choose(id)}
-              whileHover="hover"
-              whileTap="press"
-              className={cx(
-                'relative flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 font-medium touch:h-11 [&_svg]:size-4',
-                id === viewId ? 'text-ink' : 'text-soft hover:bg-surface hover:text-ink',
-              )}
-            >
-              {id === viewId && <ActivePill id="sidebar" value={viewId} radius={8} />}
-              <ViewIcon>
-                <Icon />
-              </ViewIcon>
-              <span className="relative flex-1 text-left">{text}</span>
-            </motion.button>
+        <nav aria-label="Hauptnavigation" className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+          {SIDEBAR.map(({ title, views }) => (
+            <div key={title ?? ''} className="space-y-0.5">
+              {title && <p className="label-mono px-2.5 pb-1">{title}</p>}
+              {views.map(viewOf).map(({ id, label: text, icon: Icon }) => (
+                <motion.button
+                  key={id}
+                  type="button"
+                  aria-current={id === viewId ? 'page' : undefined}
+                  onClick={() => choose(id)}
+                  whileHover="hover"
+                  whileTap="press"
+                  className={cx(
+                    'relative flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 font-medium touch:h-11 [&_svg]:size-4',
+                    id === viewId ? 'text-ink' : 'text-soft hover:bg-surface hover:text-ink',
+                  )}
+                >
+                  {id === viewId && <ActivePill id="sidebar" value={viewId} radius={8} />}
+                  <ViewIcon>
+                    <Icon />
+                  </ViewIcon>
+                  <span className="relative flex-1 text-left">{text}</span>
+                </motion.button>
+              ))}
+            </div>
           ))}
         </nav>
         <RestartButton className="mt-2 w-full" />
@@ -297,6 +314,22 @@ export function App() {
             <AnimatePresence>{unseen > 0 && <Unseen count={unseen} />}</AnimatePresence>
           </IconButton>
         </header>
+        {siblings.length > 0 && !skin && (
+          <nav aria-label={tab.label} className="scroll-row border-line flex shrink-0 gap-1 border-b px-3 py-1.5 md:hidden">
+            {siblings.map(viewOf).map(({ id, label: text }) => (
+              <button
+                key={id}
+                type="button"
+                aria-current={id === viewId ? 'page' : undefined}
+                onClick={() => choose(id)}
+                className={cx('relative h-9 shrink-0 rounded-full px-3.5 text-xs font-medium touch:h-10', id === viewId ? 'text-ink' : 'text-dim')}
+              >
+                {id === viewId && <ActivePill id="siblings" value={viewId} />}
+                <span className="relative">{text}</span>
+              </button>
+            ))}
+          </nav>
+        )}
         {!unreachable && <OfflineBar />}
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
           <PullArea busy={refreshing} onPull={refreshPrices}>
@@ -334,24 +367,23 @@ export function App() {
         className="touch:typing:hidden shrink-0 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] max-[359px]:px-1.5 md:hidden"
       >
         <div className="border-line bg-surface grid grid-cols-5 rounded-full border p-1 max-[359px]:px-0.5">
-          {TABS.map(({ id, label: text, short = text, icon: Icon }) => {
-            const isActive = id === (parent ?? viewId)
+          {TABS.map(({ label: text, icon: Icon, views }) => {
+            const isActive = views === tab.views
             return (
               <motion.button
-                key={id}
+                key={text}
                 type="button"
-                aria-label={short === text ? undefined : text}
                 aria-current={isActive ? 'page' : undefined}
-                onClick={() => choose(id)}
+                onClick={() => choose(isActive && siblings.length ? viewId : views[0]!)}
                 whileTap="press"
                 className={cx(
                   'relative flex h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] leading-3 font-medium tracking-tight max-[359px]:text-[9.5px] [&_svg]:size-5',
                   isActive ? 'text-ink [&_svg]:text-accent' : 'text-soft',
                 )}
               >
-                {isActive && <ActivePill id="tabs" value={parent ?? viewId} />}
+                {isActive && <ActivePill id="tabs" value={tab.label} />}
                 <ViewIcon>
-                  {id === 'profile' ? (
+                  {text === 'Profil' ? (
                     <Avatar
                       name={me.name}
                       picture={me.picture}
@@ -363,7 +395,7 @@ export function App() {
                     <Icon />
                   )}
                 </ViewIcon>
-                <span className="relative">{short}</span>
+                <span className="relative">{text}</span>
               </motion.button>
             )
           })}

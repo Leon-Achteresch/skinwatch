@@ -1,14 +1,14 @@
 import { TriangleAlert } from 'lucide-react'
 import { motion } from 'motion/react'
 import type { Contract } from '@/bindings/Contract'
-import type { ContractOutcome } from '@/bindings/ContractOutcome'
 import { CompareBar } from '@/components/ui/CompareBar'
 import { Badge, ItemImage, ItemName } from '@/components/ui/Display'
 import { AnimatedMoney, OrderedRow } from '@/components/ui/Motion'
 import { formatFloat } from '@/features/inventory/model'
 import { cx } from '@/lib/cx'
 import { formatMoney, formatShare, formatSignedMoney } from '@/lib/format'
-import { chanceAfter, worstCents } from './model'
+import { ChanceBar } from './ChanceBar'
+import { chanceAfter, isWin, worstCents } from './model'
 
 const SOME_CONTRACTS = 3
 const SLAM = { type: 'spring', visualDuration: 0.35, bounce: 0.55, delay: 0.55 } as const
@@ -49,16 +49,7 @@ export function Result({ contract, filled, goal }: { contract: Contract; filled:
         <Fact label="Schlimmstens" value={filled && worst !== null ? formatSignedMoney(worst) : '–'} />
       </dl>
       <div>
-        <div aria-hidden className="mb-2 flex h-2.5 gap-0.5 overflow-hidden rounded-full">
-          {outcomes.map((outcome) => (
-            <motion.span
-              key={outcome.item.name}
-              layout
-              className={isWin(outcome, costCents) ? 'bg-accent' : 'bg-idle'}
-              style={{ flexGrow: outcome.chance, flexBasis: 0 }}
-            />
-          ))}
-        </div>
+        <ChanceBar contract={contract} className="mb-2 h-2.5" />
         <ul aria-label="Mögliche Ergebnisse">
           {outcomes.map((outcome, index) => (
             <OrderedRow key={outcome.item.name} index={index} className="flex items-center gap-3 py-1.5">
@@ -87,8 +78,6 @@ export function Result({ contract, filled, goal }: { contract: Contract; filled:
     </section>
   )
 }
-
-const isWin = ({ netCents }: ContractOutcome, costCents: number | null) => netCents !== null && costCents !== null && netCents > costCents
 
 const Fact = ({ label, value }: { label: string; value: string }) => (
   <div className="min-w-0 px-3">

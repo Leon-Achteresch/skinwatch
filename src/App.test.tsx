@@ -76,7 +76,7 @@ test('goes back through the dialog and then through the views', async () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Marktplätze' })).toBeInTheDocument()
   await back()
-  expect(screen.getByRole('heading', { name: 'Start' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
 })
 
 test('a dialog closed by hand leaves no extra step back and the address keeps the view', async () => {
@@ -89,7 +89,7 @@ test('a dialog closed by hand leaves no extra step back and the address keeps th
   await settled()
   expect(location.hash).toBe('#markets')
   await back()
-  expect(screen.getByRole('heading', { name: 'Start' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
 })
 
 test('starts in the view of the address', async () => {
@@ -223,6 +223,26 @@ test('opens the skin of a tapped message and forgets it in the address', async (
   expect(screen.getByRole('heading', { name: 'Alarme' })).toBeInTheDocument()
 })
 
+test('keeps what belongs together in one place and marks where you are', async () => {
+  const scrollTo = vi.fn()
+  Element.prototype.scrollTo = scrollTo
+  startAt('/#tradeups')
+  renderWithBackend(<App />)
+  const siblings = within(await screen.findByRole('navigation', { name: 'Handeln' }))
+  expect(siblings.getAllByRole('button').map(({ textContent }) => textContent)).toEqual(['Tauschplan', 'Trade-Ups', 'Alarme', 'Marktplätze'])
+  expect(siblings.getByRole('button', { name: 'Trade-Ups' })).toHaveAttribute('aria-current', 'page')
+  const [, tabs] = screen.getAllByRole('navigation', { name: 'Hauptnavigation' })
+  expect(within(tabs!).getByRole('button', { name: 'Handeln' })).toHaveAttribute('aria-current', 'page')
+  await userEvent.click(within(tabs!).getByRole('button', { name: 'Ausrüstung' }))
+  expect(location.hash).toBe('#loadout')
+  await userEvent.click(within(screen.getByRole('navigation', { name: 'Ausrüstung' })).getByRole('button', { name: 'Anprobe' }))
+  await userEvent.click(within(tabs!).getByRole('button', { name: 'Ausrüstung' }))
+  expect(location.hash).toBe('#tryon')
+  expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
+  await userEvent.click(within(tabs!).getByRole('button', { name: 'Start' }))
+  expect(screen.queryByRole('navigation', { name: 'Ausrüstung' })).not.toBeInTheDocument()
+})
+
 test('reaches views and settings by typing in the search', async () => {
   renderWithBackend(<App />)
   await screen.findByRole('heading', { name: 'Für dich' })
@@ -276,11 +296,11 @@ test('leaves neither a number nor a view in the title after signing out', async 
   const [setAppBadge, clearAppBadge] = [vi.fn(async () => undefined), vi.fn(async () => undefined)]
   Object.assign(navigator, { setAppBadge, clearAppBadge })
   const { unmount } = renderWithBackend(<App />)
-  await waitFor(() => expect(document.title).toMatch(/^\(\d+\) Start · Skinwatch$/))
+  await waitFor(() => expect(document.title).toMatch(/^\(\d+\) Dashboard · Skinwatch$/))
   expect(setAppBadge).toHaveBeenCalled()
   clearAppBadge.mockClear()
   unmount()
-  expect(document.title).not.toMatch(/Start|\d/)
+  expect(document.title).not.toMatch(/Dashboard|\d/)
   expect(clearAppBadge).toHaveBeenCalled()
   Object.assign(navigator, { setAppBadge: undefined, clearAppBadge: undefined })
 })

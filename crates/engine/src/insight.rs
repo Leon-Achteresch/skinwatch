@@ -209,9 +209,14 @@ impl View {
         let first_tier = picks
             .first()
             .and_then(|pick| self.catalog.tier_of(&pick.name));
+        let mut looked_up = HashMap::new();
         for pick in picks {
-            let family = self.catalog.known_family(&pick.name);
-            let outcomes = self.catalog.contract_outcomes(&pick.name);
+            let look_up = || {
+                let family = self.catalog.known_family(&pick.name);
+                (family, self.catalog.contract_outcomes(&pick.name))
+            };
+            let known = looked_up.entry(&pick.name).or_insert_with(look_up);
+            let (family, outcomes) = known.clone();
             let Some(family) = family.filter(|_| !outcomes.is_empty()) else {
                 return Err(wrong_contract("Dieser Skin geht nicht in einen Vertrag."));
             };
@@ -249,8 +254,16 @@ impl View {
     }
 
     fn contract(&self, picks: &[ContractPick], now: UnixMs) -> Result<Contract, EngineError> {
+        self.contract_with(picks, now, &mut HashMap::new())
+    }
+
+    pub(crate) fn contract_with(
+        &self,
+        picks: &[ContractPick],
+        now: UnixMs,
+        net: &mut HashMap<String, Option<Cents>>,
+    ) -> Result<Contract, EngineError> {
         let found = self.outcomes(picks)?;
-        let mut net = HashMap::new();
         let mut cash_for = |name: &str| {
             *net.entry(name.to_owned())
                 .or_insert_with(|| self.cash_for(name, now))

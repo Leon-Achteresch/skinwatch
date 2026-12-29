@@ -2,6 +2,7 @@ use serde_json::json;
 use skinwatch_core::types::{Loadout, LoadoutDraft, LoadoutSlot, SlotGroup, Team};
 
 use super::*;
+use crate::loadouts::{LoadoutWish, WishedSkin};
 
 const WORN: &str = "AK-47 | Redline (Well-Worn)";
 const STATTRAK: &str = "StatTrak™ AK-47 | Redline (Field-Tested)";
@@ -251,4 +252,86 @@ async fn the_choice_for_a_place_has_every_skin_of_the_weapon_once() {
     let every_weapon = options(SlotGroup::Rifle, None).await;
     assert!(every_weapon.iter().any(|(name, ..)| name == REDLINE));
     assert!(every_weapon.iter().all(|(name, ..)| !name.starts_with('★')));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_wish_list_of_skins_finds_its_places() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = "Sir Bloody Miami Darryl | The Professionals";
+    let rare = "G3SG1 | Flux (Field-Tested)";
+    let items = [
+        (REDLINE, "Gewehr"),
+        (LAMINATE, "Gewehr"),
+        (ASIIMOV, "Gewehr"),
+        (DOPPLER, "Messer"),
+        (rare, "Gewehr"),
+        (agent, "Agent"),
+    ];
+    let mut items = items.to_vec();
+    items.sort_unstable();
+    let items = items.into_iter();
+    let items: Vec<_> = items
+        .map(|(name, category)| json!({ "name": name, "category": category }))
+        .collect();
+    let catalog = json!({ "items": items, "phases": [], "skins": {}, "sources": [] });
+    std::fs::write(dir.path().join("catalog.json"), catalog.to_string()).unwrap();
+    let app = running(dir.path(), &[&Arc::new(fake("good", &[(REDLINE, 2_000)]))]);
+    app.settle().await;
+    let build = |id: Option<i64>, name: Option<&str>, skins: &[(&str, Option<Team>)]| {
+        let skins = skins.iter().map(|(name, team)| WishedSkin {
+            name: (*name).into(),
+            team: *team,
+        });
+        app.engine.build_loadout(LoadoutWish {
+            id,
+            name: name.map(str::to_owned),
+            budget_cents: None,
+            skins: skins.collect(),
+        })
+    };
+    let worn = |loadout: &Loadout| -> Vec<(Team, Option<String>, String)> {
+        let slots = loadout.slots.iter();
+        slots
+            .filter_map(|slot| Some((slot.team, slot.weapon.clone(), slot.skin.clone()?)))
+            .collect()
+    };
+    let every_side = None;
+    let skins = [
+        (REDLINE, every_side),
+        (ASIIMOV, every_side),
+        (DOPPLER, Some(Team::Ct)),
+        (rare, every_side),
+        (agent, every_side),
+    ];
+    let saved = build(None, Some("Rot"), &skins).await.unwrap();
+    let awp = || Some("AWP".to_owned());
+    assert_eq!(
+        worn(&saved),
+        [
+            (Team::T, None, agent.to_owned()),
+            (Team::T, Some("AK-47".into()), REDLINE.to_owned()),
+            (Team::T, awp(), ASIIMOV.to_owned()),
+            (Team::T, Some("G3SG1".into()), rare.to_owned()),
+            (Team::Ct, None, DOPPLER.to_owned()),
+            (Team::Ct, awp(), ASIIMOV.to_owned()),
+        ]
+    );
+    let changed = build(Some(saved.id), None, &[(LAMINATE, None)]);
+    let changed = changed.await.unwrap();
+    assert_eq!((changed.id, &*changed.name), (saved.id, "Rot"));
+    assert_eq!(
+        worn(&changed),
+        [(Team::T, Some("AK-47".into()), LAMINATE.to_owned())]
+    );
+    for (id, name, skins) in [
+        (None, Some("A"), vec![(REDLINE, Some(Team::Ct))]),
+        (None, Some("A"), vec![(agent, Some(Team::Ct))]),
+        (None, Some("A"), vec![(REDLINE, None), (LAMINATE, None)]),
+        (None, None, vec![(REDLINE, None)]),
+    ] {
+        let refused = build(id, name, &skins).await.unwrap_err();
+        assert_eq!(refused.code, "invalid_input", "{}", refused.message);
+    }
+    let gone = build(Some(99), None, &[]).await.unwrap_err();
+    assert_eq!(gone.code, "not_found");
 }

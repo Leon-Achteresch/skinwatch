@@ -1,4 +1,4 @@
-import { Bug, ChevronDown, ExternalLink, EyeOff, FileText, HandCoins, Hourglass, KeyRound, type LucideIcon, Percent, RadioTower, Scale, SearchX, Sparkles } from 'lucide-react'
+import { Bot, Bug, ChevronDown, ExternalLink, EyeOff, FileText, HandCoins, Hourglass, KeyRound, type LucideIcon, Percent, RadioTower, Scale, SearchX, Sparkles } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ReactNode, useId, useState } from 'react'
 import { Button } from '@/components/ui/Button'
@@ -21,7 +21,7 @@ const STEAM_PRIVACY = 'https://steamcommunity.com/my/edit/settings'
 const SHORTCUTS = [
   { label: 'Suchen', keys: shortcut('K') },
   { label: 'Preise neu laden', keys: shortcut('R') },
-  { label: 'Zu den Bereichen springen', keys: `${shortcut('1')} bis ${shortcut('8')}` },
+  { label: 'Zu den Bereichen springen', keys: `${shortcut('1')} bis ${shortcut('9')}` },
   { label: 'Einstellungen', keys: shortcut(',') },
 ]
 
@@ -71,6 +71,11 @@ export function Help({ show, goTo }: SectionProps) {
         </Question>
         <Question icon={HandCoins} text="Kauft oder verkauft Skinwatch für mich?">
           Nein. Skinwatch rechnet und vergleicht nur. Handeln tust du selbst auf der Seite, die du aussuchst. Dein Steam-Passwort sieht Skinwatch nie.
+        </Question>
+        <Question icon={Bot} text="Was darf meine KI, wenn ich sie verbinde?">
+          Sie sieht dein Inventar, deine Listen und alle Preise. Loadouts, Trade-Ups und beobachtete Skins kann sie anlegen und löschen. Kaufen, verkaufen
+          oder dein Konto ändern kann sie nicht. Trennen kannst du sie jederzeit.
+          <Answer onClick={() => show('ai')}>KI verbinden</Answer>
         </Question>
         <Question icon={KeyRound} text="Was, wenn ich mein Passwort vergesse?">
           Skinwatch verschickt keine E-Mails. {selfService ? 'Du kommst dann nur mit deinem Wiederherstellungscode wieder rein.' : 'Frag dann den Betreiber deines Servers.'}

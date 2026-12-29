@@ -7,11 +7,11 @@ import type { InventoryItem } from '@/bindings/InventoryItem'
 import type { Plan } from '@/bindings/Plan'
 import type { SkinInsight } from '@/bindings/SkinInsight'
 import { renderWithBackend } from '@/features/settings/testing'
-import { rememberItem } from '@/features/search/recent'
 import { createMockBackend } from '@/lib/mock'
 import { greeting } from './greeting'
 import { tipsOf } from './ForYou'
 import { HomeView } from './HomeView'
+import { ordered, positionsOf } from './model'
 
 const DAY = 86_400_000
 const NOW = new Date(2026, 11, 28, 12).getTime()
@@ -65,15 +65,32 @@ test('greets by the time of day', () => {
   expect([4, 5, 11, 18].map(at)).toEqual(['Noch wach', 'Guten Morgen', 'Hallo', 'Guten Abend'])
 })
 
-test('shows depot, tips and the skins seen last and leads on', async () => {
-  rememberItem({ ...item('AWP | Asiimov (Field-Tested)'), imageUrl: 'https://pictures.example/awp.png' })
+test('sums the pieces of a skin and sorts by worth or by what moved it', () => {
+  const bought = { ...owned('riser'), assetId: 'second', bestSellCents: 2_000, purchase: { priceCents: 1_500, quantity: 1, boughtAt: null } }
+  const items = [owned('loser'), owned('riser'), bought, owned('silent'), { ...owned('coin'), marketable: false }]
+  const positions = positionsOf(items, [insight('riser', 1_200, 1_000), insight('loser', 700, 1_000)])
+  expect(ordered(positions, 'value').map(({ item: { name } }) => name)).toEqual(['riser', 'loser', 'silent'])
+  expect(ordered(positions, 'up')).toEqual([{ item: item('riser'), pieces: 2, valueCents: 4_500, gainCents: 500, trendBps: 2_000, changeCents: 400 }])
+  expect(ordered(positions, 'down').map(({ item: { name }, changeCents }) => [name, changeCents])).toEqual([['loser', -300]])
+})
+
+test('shows depot, tips, positions, goals and trade-ups and leads on', async () => {
   const props = { openItem: vi.fn(), openSearch: vi.fn(), goTo: vi.fn() }
   renderWithBackend(<HomeView {...props} />)
   expect(await screen.findByRole('heading', { name: 'Für dich' })).toBeInTheDocument()
-  await userEvent.click(within(screen.getByRole('region', { name: 'Zuletzt angesehen' })).getByTitle('AWP | Asiimov (Field-Tested)'))
+  const positions = within(await screen.findByRole('region', { name: 'Deine Positionen' }))
+  expect(positions.getAllByRole('listitem')[0]).toHaveTextContent('Doppler Phase 2')
+  await userEvent.click(positions.getByRole('radio', { name: 'Fällt' }))
+  await userEvent.click(positions.getByRole('button', { name: /Asiimov/ }))
   expect(props.openItem).toHaveBeenCalledWith('AWP | Asiimov (Field-Tested)')
+  expect(await screen.findAllByText('Ziel erreicht')).not.toHaveLength(0)
+  const tradeUps = within(await screen.findByRole('region', { name: 'Trade-Ups mit Gewinn' }))
+  await userEvent.click(await tradeUps.findByRole('button', { name: 'Cortex zu Neo-Noir' }))
+  expect(props.goTo).toHaveBeenLastCalledWith('tradeups')
+  await userEvent.click(await screen.findByRole('button', { name: /^Verbinde deine KI/ }))
+  expect(props.goTo).toHaveBeenLastCalledWith('settings', 'ai')
   await userEvent.click(screen.getByRole('button', { name: 'Schnäppchen' }))
-  expect(props.goTo).toHaveBeenCalledWith('alerts', 'bargains')
+  expect(props.goTo).toHaveBeenLastCalledWith('alerts', 'bargains')
 })
 
 test('hides the own amounts until they are asked for again', async () => {
@@ -96,9 +113,12 @@ test('leads a new account through the first steps instead of empty boxes', async
     list_alerts: async () => [],
     list_notices: async () => [],
     list_bargains: async () => [],
+    list_trade_ups: async () => [],
+    find_trade_ups: async () => [],
     get_profile: async () => ({ ...(await mock.call('get_profile')), badges: {} }),
   })
   expect(await screen.findByRole('heading', { name: 'Erste Schritte' })).toBeInTheDocument()
   await waitFor(() => expect(screen.queryByRole('heading', { name: 'Für dich' })).not.toBeInTheDocument())
-  expect(screen.queryByRole('heading', { name: 'Zuletzt passiert' })).not.toBeInTheDocument()
+  for (const name of ['Zuletzt passiert', 'Deine Positionen', 'Beobachtet']) expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('heading', { name: 'Trade-Ups mit Gewinn' })).not.toBeInTheDocument())
 })

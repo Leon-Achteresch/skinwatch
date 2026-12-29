@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { Bot, Plus } from 'lucide-react'
 import { motion } from 'motion/react'
 import type { LoadoutSlot } from '@/bindings/LoadoutSlot'
 import { Button } from '@/components/ui/Button'
@@ -17,7 +17,7 @@ const CARDS: (Pick<LoadoutSlot, 'group' | 'weapon'> & { color: string })[] = [
 ]
 const MIDDLE = 2
 
-export const Welcome = ({ busy, disabled, onCreate }: { busy: boolean; disabled: boolean; onCreate: () => void }) => (
+export const Welcome = ({ busy, disabled, onCreate, onAi }: { busy: boolean; disabled: boolean; onCreate: () => void; onAi: () => void }) => (
   <div className="relative isolate flex min-h-full flex-col items-center justify-center gap-8 overflow-hidden px-6 py-12 text-center">
     <SideGlow team="t" />
     <div aria-hidden className="flex">
@@ -47,7 +47,10 @@ export const Welcome = ({ busy, disabled, onCreate }: { busy: boolean; disabled:
       <h2 className="text-2xl font-semibold tracking-tight">Plan dein Loadout</h2>
       <p className="text-soft mt-2">Such dir für jede Waffe einen Skin aus. Was du schon besitzt, ist gleich drin. Dann siehst du, was der Rest kostet.</p>
     </Rise>
-    <Rise index={8}>
+    <Rise index={8} className="flex flex-wrap justify-center gap-2">
+      <Button className="h-10! px-5!" onClick={onAi}>
+        <Bot className="size-4" aria-hidden /> KI bauen lassen
+      </Button>
       <Button variant="primary" className="h-10! px-5!" busy={busy} disabled={disabled} onClick={onCreate}>
         <Plus className="size-4" aria-hidden /> Loadout anlegen
       </Button>

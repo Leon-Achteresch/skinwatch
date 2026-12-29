@@ -22,6 +22,7 @@ pub const COMMANDS: &[&str] = &[
     "compute_plan",
     "list_loadouts",
     "save_loadout",
+    "build_loadout",
     "remove_loadout",
     "loadout_options",
     "get_inventory",
@@ -48,6 +49,10 @@ pub const COMMANDS: &[&str] = &[
     "swap_options",
     "check_contract",
     "build_plan",
+    "list_trade_ups",
+    "save_trade_up",
+    "remove_trade_up",
+    "find_trade_ups",
     "case_values",
     "specimen",
     "get_depot",
@@ -116,6 +121,7 @@ impl Engine {
             "compute_plan" => reply(self.compute_plan(arg(args, "options")?).await?),
             "list_loadouts" => reply(self.list_loadouts().await?),
             "save_loadout" => reply(self.save_loadout(arg(args, "loadout")?).await?),
+            "build_loadout" => reply(self.build_loadout(arg(args, "wish")?).await?),
             "remove_loadout" => reply(self.remove_loadout(arg(args, "id")?).await?),
             "loadout_options" => {
                 let weapon = arg(args, "weapon")?;
@@ -194,6 +200,10 @@ impl Engine {
             "swap_options" => reply(self.swap_options().await?),
             "check_contract" => reply(self.check_contract(arg(args, "picks")?).await?),
             "build_plan" => reply(self.build_plan(arg(args, "name")?).await?),
+            "list_trade_ups" => reply(self.list_trade_ups().await?),
+            "save_trade_up" => reply(self.save_trade_up(arg(args, "tradeUp")?).await?),
+            "remove_trade_up" => reply(self.remove_trade_up(arg(args, "id")?).await?),
+            "find_trade_ups" => reply(self.find_trade_ups(arg(args, "maxCostCents")?).await?),
             "case_values" => reply(self.case_values().await?),
             "specimen" => reply(self.specimen(arg(args, "query")?).await?),
             _ => Err(EngineError::new(
@@ -213,6 +223,7 @@ impl EngineEvent {
             Self::EntriesUpdated => Some("entries-updated"),
             Self::LoadoutsUpdated => Some("loadouts-updated"),
             Self::ProfileUpdated => Some("profile-updated"),
+            Self::TradeUpsUpdated => Some("trade-ups-updated"),
             Self::Alert(_) => Some("alert"),
             Self::Notice(_) => Some("notice"),
             Self::Widget(_) => Some("widget"),
@@ -229,7 +240,8 @@ impl EngineEvent {
             | Self::InventoryUpdated
             | Self::EntriesUpdated
             | Self::LoadoutsUpdated
-            | Self::ProfileUpdated => Ok(Value::Null),
+            | Self::ProfileUpdated
+            | Self::TradeUpsUpdated => Ok(Value::Null),
         }
         .unwrap_or_default()
     }

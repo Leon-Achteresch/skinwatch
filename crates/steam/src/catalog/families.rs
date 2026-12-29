@@ -114,6 +114,14 @@ impl Catalog {
         self.tier(&full_family(name))
     }
 
+    pub fn contract_families(&self) -> Vec<Family> {
+        let painted = self.skins.keys();
+        painted
+            .filter(|name| self.tier(name).is_some_and(|tier| tier < RARE))
+            .filter_map(|name| self.known_family(name))
+            .collect()
+    }
+
     pub fn contract_size(&self, name: &str) -> Option<usize> {
         match self.tier(&full_family(name))? {
             COVERT => Some(5),

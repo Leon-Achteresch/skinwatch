@@ -20,6 +20,9 @@ const TOUCH_MS: UnixMs = 60 * 1000;
 const MAX_NAME_LENGTH: usize = 60;
 const MOST_PER_GUEST: usize = 20;
 const GUEST: &str = "guest-";
+const AI: &str = "ai-";
+const AI_TOKEN: &str = "skinwatch_";
+pub const MOST_AI: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
@@ -36,6 +39,8 @@ pub struct Device {
     pub last_seen_at: UnixMs,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<Account>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai: bool,
 }
 
 impl Device {
@@ -87,7 +92,34 @@ impl Devices {
         account: Option<Account>,
         now: UnixMs,
     ) -> io::Result<(String, Device)> {
-        let token = random_hex::<32>()?;
+        self.make_room(account.as_ref().map(|account| &*account.id));
+        self.insert(name, account, false, random_hex::<32>()?, now)
+    }
+
+    pub fn add_ai(
+        &mut self,
+        name: &str,
+        account: Option<Account>,
+        now: UnixMs,
+    ) -> io::Result<Option<(String, Device)>> {
+        let guest = account.as_ref().map(|account| &*account.id);
+        let devices = self.entries.iter().map(|entry| &entry.device);
+        let known = devices.filter(|device| device.ai && device.guest() == guest);
+        if known.count() >= MOST_AI {
+            return Ok(None);
+        }
+        let token = format!("{AI_TOKEN}{}", random_hex::<32>()?);
+        self.insert(name, account, true, token, now).map(Some)
+    }
+
+    fn insert(
+        &mut self,
+        name: &str,
+        account: Option<Account>,
+        ai: bool,
+        token: String,
+        now: UnixMs,
+    ) -> io::Result<(String, Device)> {
         let name: String = name
             .trim()
             .chars()
@@ -104,12 +136,13 @@ impl Devices {
             created_at: now,
             last_seen_at: now,
             account,
+            ai,
         };
-        let kind = if device.account.is_some() { GUEST } else { "" };
-        self.make_room(device.guest());
+        let guest = if device.account.is_some() { GUEST } else { "" };
+        let kind = if ai { AI } else { "" };
         self.entries.push(Entry {
             device: device.clone(),
-            token_sha256: format!("{kind}{}", digest(&token)),
+            token_sha256: format!("{guest}{kind}{}", digest(&token)),
             push: None,
         });
         if let Err(error) = self.save() {
@@ -123,7 +156,7 @@ impl Devices {
         if guest.is_none() {
             return;
         }
-        let same = |entry: &&Entry| entry.device.guest() == guest;
+        let same = |entry: &&Entry| !entry.device.ai && entry.device.guest() == guest;
         let known = self.entries.iter().filter(same);
         if known.clone().count() < MOST_PER_GUEST {
             return;
@@ -135,9 +168,22 @@ impl Devices {
     }
 
     pub fn authenticate(&mut self, token: &str, now: UnixMs) -> Option<Device> {
+        self.recognize(token, false, now)
+    }
+
+    pub fn authenticate_ai(&mut self, token: &str, now: UnixMs) -> Option<Device> {
+        self.recognize(token, true, now)
+    }
+
+    fn recognize(&mut self, token: &str, ai: bool, now: UnixMs) -> Option<Device> {
         self.drop_expired(now);
-        let hash = digest(token);
-        let entry = self.entries.iter_mut().find(|entry| {
+        let kind = if ai { AI } else { "" };
+        let hash = format!("{kind}{}", digest(token));
+        let mut entries = self
+            .entries
+            .iter_mut()
+            .filter(|entry| entry.device.ai == ai);
+        let entry = entries.find(|entry| {
             let known = entry.token_sha256.trim_start_matches(GUEST);
             known.as_bytes().ct_eq(hash.as_bytes()).into()
         })?;
@@ -316,6 +362,32 @@ mod tests {
             );
         }
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn an_ai_key_opens_no_session_and_a_session_is_no_ai_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut devices = Devices::open(dir.path(), 0).unwrap();
+        let (session, _) = devices.add("Mac", guest("anna"), 0).unwrap();
+        let (key, device) = devices.add_ai("Claude", guest("anna"), 0).unwrap().unwrap();
+        assert!(key.starts_with(AI_TOKEN) && device.ai);
+        let mut reopened = Devices::open(dir.path(), 1).unwrap();
+        assert_eq!(reopened.authenticate(&key, 1), None);
+        assert_eq!(reopened.authenticate_ai(&session, 1), None);
+        let known = reopened.authenticate_ai(&key, 1).unwrap();
+        assert_eq!((known.id, known.account), (device.id, guest("anna")));
+
+        for _ in 1..MOST_AI {
+            assert!(devices.add_ai("Codex", guest("anna"), 0).unwrap().is_some());
+        }
+        assert!(devices.add_ai("Codex", guest("anna"), 0).unwrap().is_none());
+        assert!(devices.add_ai("Codex", None, 0).unwrap().is_some());
+        for now in 1..=20 {
+            devices.add("Handy", guest("anna"), now).unwrap();
+        }
+        assert!(devices.authenticate_ai(&key, 21).is_some());
+        devices.sign_out(Some("anna"), None).unwrap();
+        assert_eq!(devices.authenticate_ai(&key, 21), None);
     }
 
     fn guest(id: &str) -> Option<Account> {
