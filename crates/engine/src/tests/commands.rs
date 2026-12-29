@@ -482,12 +482,9 @@ async fn the_inventory_belongs_to_the_account_and_counts_marketable_items() {
     );
     let best = inventory.items.iter();
     let best: Vec<_> = best
-        .map(|item| (item.lowest_sell_cents, item.best_sell_cents))
+        .map(|item| (item.best_sell_cents, item.patient_sell_cents))
         .collect();
-    assert_eq!(
-        best,
-        [(Some(2_000), Some(2_000)), (None, None), (None, None)]
-    );
+    assert_eq!(best, [(Some(2_000), None), (None, None), (None, None)]);
     assert_eq!(inventory.items[0].paint_seed, Some(661));
     assert!(inventory.items[0].item.image_url.is_some());
     assert_eq!(app.engine.refresh_inventory().await.unwrap(), inventory);

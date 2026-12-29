@@ -33,6 +33,27 @@ test('names what a knife without a finish is', async () => {
   expect(screen.getByRole('button', { name: 'Kilowatt Case vergleichen' })).toHaveTextContent('Behälter')
 })
 
+test('shows the cautious and the patient price with both markets', async () => {
+  const mock = createMockBackend()
+  renderWithBackend(<InventoryView {...props} />, {
+    get_inventory: async () => {
+      const inventory = (await mock.call('get_inventory'))!
+      const [first] = inventory.items.filter((owned) => owned.item.name === 'Kilowatt Case')
+      return {
+        ...inventory,
+        items: [{ ...first!, quantity: 2, bestSellCents: 100, bestSellMarket: 'Skinport', patientSellCents: 150, patientSellMarket: 'CSFloat' }],
+      }
+    },
+  })
+  for (const layout of ['Raster', 'Tabelle']) {
+    await userEvent.click(await screen.findByRole('radio', { name: layout }))
+    const list = await screen.findByRole(layout === 'Raster' ? 'list' : 'table', { name: 'Inventar' })
+    expect(list).toHaveTextContent(/2,00\s€.*bis 3,00\s€/)
+    expect(list).toHaveTextContent('Skinport')
+    expect(list).toHaveTextContent('CSFloat')
+  }
+})
+
 test('a skin that brings nothing after fees says so instead of 0,00 €', async () => {
   const mock = createMockBackend()
   renderWithBackend(<InventoryView {...props} />, {
@@ -43,8 +64,8 @@ test('a skin that brings nothing after fees says so instead of 0,00 €', async 
       return {
         ...inventory,
         items: [
-          { ...first!, bestSellCents: 0, lowestSellCents: 0 },
-          { ...second!, bestSellCents: 13, lowestSellCents: 0 },
+          { ...first!, bestSellCents: 0, patientSellCents: null },
+          { ...second!, bestSellCents: 13, patientSellCents: null },
         ],
       }
     },

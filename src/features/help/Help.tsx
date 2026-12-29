@@ -49,6 +49,10 @@ export function Help({ show, goTo }: SectionProps) {
           sind Schätzungen, der Markt ändert sich ständig.
           <Answer onClick={() => goTo('markets')}>Alle Gebühren ansehen</Answer>
         </Question>
+        <Question icon={HandCoins} text="Was heißt „von bis“ im Inventar?">
+          Der erste Preis ist vorsichtig gerechnet, dafür verkaufst du schnell. „Bis“ ist der höchste glaubwürdige Preis, wenn du warten kannst. Einen Käufer
+          garantiert er nicht. Der Depotwert rechnet mit dem vorsichtigen Preis.
+        </Question>
         <Question icon={SearchX} text="Warum fehlt bei einer Seite der Preis?">
           Meistens gibt es dort gerade kein Angebot. Einige Seiten fragt Skinwatch erst ab, wenn der Skin auf deiner Liste steht. Unter „Marktplätze“
           siehst du auch, ob eine Seite aus oder gestört ist{isOwner ? ' und welcher noch ein Schlüssel fehlt' : ''}.

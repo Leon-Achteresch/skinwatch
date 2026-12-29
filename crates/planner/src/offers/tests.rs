@@ -700,6 +700,30 @@ fn bids_from_a_daily_file_say_so_and_never_lift_the_listing_price() {
 }
 
 #[test]
+fn a_patient_sale_takes_the_highest_believable_ask_after_fees() {
+    let expensive = FeeProfile {
+        sell_bps: 2_000,
+        ..free_market()
+    };
+    let mut markets = abc();
+    markets.extend([market("outlier", free_market()), market("fees", expensive)]);
+    let quotes = vec![
+        quote("a", 1_000, None),
+        quote("b", 1_100, None),
+        quote("c", 1_200, None),
+        quote("outlier", 9_000, None),
+        quote("fees", 1_300, None),
+    ];
+    let result = compared(&prices("AK", quotes), &markets);
+    assert_eq!(result.best_sell.as_ref().unwrap().total_cents, 1_000);
+    let (offer, total) = patient_sale(&result, &markets, 1).unwrap();
+    assert_eq!((offer.market_id.as_str(), total), ("c", 1_199));
+
+    let alone = compared(&prices("AK", vec![quote("a", 1_000, None)]), &markets);
+    assert_eq!(patient_sale(&alone, &markets, 1), None);
+}
+
+#[test]
 fn trustworthy_offers_start_with_the_best_and_leave_doubtful_ones_out() {
     let deposit = FeeProfile {
         purchase_min_cents: 100_000,

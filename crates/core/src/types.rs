@@ -435,10 +435,11 @@ pub struct InventoryItem {
     pub charm: Option<String>,
     pub inspect_url: Option<String>,
     #[ts(type = "number | null")]
-    pub lowest_sell_cents: Option<Cents>,
-    #[ts(type = "number | null")]
     pub best_sell_cents: Option<Cents>,
     pub best_sell_market: Option<String>,
+    #[ts(type = "number | null")]
+    pub patient_sell_cents: Option<Cents>,
+    pub patient_sell_market: Option<String>,
     #[ts(type = "number | null")]
     pub instant_sell_cents: Option<Cents>,
     pub purchase: Option<Purchase>,

@@ -1035,6 +1035,11 @@ impl View {
         self.compared(name, quantity, now, ViewMarket::is_stale)
     }
 
+    pub fn patient_sale(&self, comparison: &Comparison, quantity: u32) -> Option<(String, Cents)> {
+        let (offer, total) = skinwatch_planner::patient_sale(comparison, &self.terms, quantity)?;
+        Some((offer.market_name.clone(), total))
+    }
+
     pub fn buy_range(&self, name: &str, now: UnixMs) -> Option<PriceRange> {
         let comparison = self.compare(name, 1, now);
         let offers = trustworthy_offers(Side::Buy, &comparison, 1);

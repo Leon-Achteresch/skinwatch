@@ -37,7 +37,7 @@ const CARD_MIN_WIDTH = 188
 const CARD_MIN_WIDTH_COMPACT = 160
 const ROW_HEIGHT = { grid: 270, table: 56 }
 const COMPACT_ROW_HEIGHT = 88
-const TABLE_COLUMNS = 'grid-cols-[36px_minmax(0,1fr)_104px_52px_126px_164px]'
+const TABLE_COLUMNS = 'grid-cols-[36px_minmax(0,1fr)_104px_52px_126px_200px]'
 const COVER =
   'after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent'
 
@@ -148,13 +148,7 @@ function GridCard({ owned, amount, listed, warning, marketId, onAmount, openItem
           <ItemName item={item} />
         </button>
         <div className="money">
-          {warning ? <Warning text={warning} /> : <p className="text-dim h-4 text-[11px] leading-4"><LowEnd owned={owned} /></p>}
-          <div className="flex items-baseline gap-1.5">
-            <Proceeds owned={owned} className="text-[16px] leading-6 font-semibold" />
-            {quantity > 1 && owned.bestSellCents !== null && (
-              <span className="text-dim truncate text-[11px]">je {formatPayout(owned.bestSellCents)}</span>
-            )}
-          </div>
+          {warning && <Warning text={warning} />}
           <div className="text-dim flex h-4 justify-between gap-2 text-[11px] leading-4">
             {owned.bestSellMarket ? <MarketName id={marketId} name={owned.bestSellMarket} /> : <span />}
             {owned.floatValue !== null && (
@@ -164,6 +158,13 @@ function GridCard({ owned, amount, listed, warning, marketId, onAmount, openItem
               </span>
             )}
           </div>
+          <div className="flex items-baseline gap-1.5">
+            <Proceeds owned={owned} className="text-[16px] leading-6 font-semibold" />
+            {quantity > 1 && owned.bestSellCents !== null && (
+              <span className="text-dim truncate text-[11px]">je {formatPayout(owned.bestSellCents)}</span>
+            )}
+          </div>
+          <p className="text-soft h-4 truncate text-xs leading-4"><HighEnd owned={owned} /></p>
         </div>
       </div>
     </motion.article>
@@ -225,15 +226,13 @@ function TableRow({ owned, amount, listed, warning, marketId, onAmount, openItem
         {listed && !(hold && warning) && <ListedBadge />}
       </span>
       <span role="cell" className="money flex min-w-0 flex-col items-end">
-        <span className="whitespace-nowrap">
-          <span className="text-dim text-[11px]">
-            <LowEnd owned={owned} />
-          </span>{' '}
+        <span className="flex max-w-full items-center gap-2 whitespace-nowrap">
+          {owned.bestSellMarket && <MarketName id={marketId} name={owned.bestSellMarket} className="text-dim text-[11px]" />}
           <Proceeds owned={owned} className="font-semibold" />
         </span>
-        {owned.bestSellMarket && (
-          <MarketName id={marketId} name={owned.bestSellMarket} className="text-dim text-[11px] leading-4" />
-        )}
+        <span className="text-soft max-w-full truncate text-[11px] leading-4">
+          <HighEnd owned={owned} />
+        </span>
       </span>
     </div>
   )
@@ -272,9 +271,9 @@ function CompactRow({ owned, amount, listed, warning, marketId, onAmount, openIt
       </span>
       <span role="cell" className="scroll-row col-span-2 flex min-h-5 items-center gap-1.5">
         {quantity > 1 && <Amount owned={owned} amount={amount} onAmount={onAmount} />}
-        {lowEnd(owned) !== null && (
-          <span className="money text-dim text-[11px] whitespace-nowrap">ab {formatMoney(lowEnd(owned) ?? 0)}</span>
-        )}
+        <span className="money text-soft text-[11px] whitespace-nowrap">
+          <HighEnd owned={owned} />
+        </span>
         {hold && <Badge tone="warn">{hold}</Badge>}
         {listed && <ListedBadge />}
         {warning && <span className="text-warn text-[11px] whitespace-nowrap">{warning}</span>}
@@ -303,12 +302,13 @@ const ListedBadge = () => (
   </Badge>
 )
 
-const lowEnd = ({ marketable, lowestSellCents, bestSellCents, quantity }: InventoryItem) =>
-  marketable && lowestSellCents && lowestSellCents !== bestSellCents ? lowestSellCents * quantity : null
-
-function LowEnd({ owned }: { owned: InventoryItem }) {
-  const cents = lowEnd(owned)
-  return cents === null ? null : `${formatMoney(cents)} bis`
+function HighEnd({ owned: { patientSellCents, patientSellMarket, quantity } }: { owned: InventoryItem }) {
+  if (!patientSellCents) return null
+  return (
+    <span title="Mit Geduld: So viel bleibt nach Gebühren, wenn jemand zum höchsten glaubwürdigen Preis kauft">
+      bis <span className="text-ink font-semibold">{formatMoney(patientSellCents * quantity)}</span> · {patientSellMarket}
+    </span>
+  )
 }
 
 function Proceeds({ owned, className }: { owned: InventoryItem; className: string }) {

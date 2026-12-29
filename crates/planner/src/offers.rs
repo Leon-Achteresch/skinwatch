@@ -126,6 +126,24 @@ pub fn instant_sale(comparison: &Comparison, quantity: u32) -> Option<Cents> {
     Some(bids.map(|offer| offer.total_cents).max()?.min(best))
 }
 
+pub fn patient_sale<'a>(
+    comparison: &'a Comparison,
+    markets: &[MarketTerms],
+    quantity: u32,
+) -> Option<(&'a Offer, Cents)> {
+    let best = best_offer(Side::Sell, comparison, quantity)?.total_cents;
+    trustworthy_offers(Side::Sell, comparison, quantity)
+        .into_iter()
+        .filter(|offer| !offer.instant)
+        .filter_map(|offer| {
+            let market = markets.iter().find(|market| market.id == offer.market_id)?;
+            let price = listing_price(offer.ask_cents?, None);
+            Some((offer, sale_total(price, false, quantity, &market.fees)))
+        })
+        .filter(|(_, total)| *total > best)
+        .max_by_key(|(_, total)| *total)
+}
+
 pub fn fees_confirmed(fees: &FeeProfile) -> bool {
     matches!(fees.confidence, Confidence::Official | Confidence::User)
 }

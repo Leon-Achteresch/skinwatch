@@ -3,4 +3,4 @@ import type { AppliedSticker } from "./AppliedSticker";
 import type { CatalogItem } from "./CatalogItem";
 import type { Purchase } from "./Purchase";
 
-export type InventoryItem = { assetId: string, item: CatalogItem, quantity: number, marketable: boolean, tradable: boolean, tradableAfter: number | null, floatValue: number | null, paintSeed: number | null, stickers: Array<AppliedSticker>, charm: string | null, inspectUrl: string | null, lowestSellCents: number | null, bestSellCents: number | null, bestSellMarket: string | null, instantSellCents: number | null, purchase: Purchase | null, };
+export type InventoryItem = { assetId: string, item: CatalogItem, quantity: number, marketable: boolean, tradable: boolean, tradableAfter: number | null, floatValue: number | null, paintSeed: number | null, stickers: Array<AppliedSticker>, charm: string | null, inspectUrl: string | null, bestSellCents: number | null, bestSellMarket: string | null, patientSellCents: number | null, patientSellMarket: string | null, instantSellCents: number | null, purchase: Purchase | null, };
