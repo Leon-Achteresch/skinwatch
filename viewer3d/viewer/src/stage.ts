@@ -47,6 +47,8 @@ const KEY_TURN = Math.PI / 12
 const TURN_MS = 1100
 const SPIN_MS = 3200
 const KEY_LIGHT = new THREE.Vector3(3, 4, 5)
+const PICTURE_WIDTH = 960
+const PICTURE_BACKGROUND = '#191b20'
 const RIM_LIGHT = new THREE.Vector3(-4, 2, -3)
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
@@ -224,6 +226,19 @@ export class Stage {
     this.home.set(along ? 1 : 0.12, 0.08, along ? 0.12 : 1).setLength(distance)
     this.controls.minDistance = depth / 2 + distance * 0.12
     this.controls.maxDistance = distance * 1.8
+  }
+
+  capture(): string {
+    cancelAnimationFrame(this.frame)
+    this.tick(performance.now())
+    const source = this.renderer.domElement
+    const scale = Math.min(1, PICTURE_WIDTH / source.width)
+    const picture = Object.assign(document.createElement('canvas'), { width: Math.round(source.width * scale), height: Math.round(source.height * scale) })
+    const brush = picture.getContext('2d')!
+    brush.fillStyle = PICTURE_BACKGROUND
+    brush.fillRect(0, 0, picture.width, picture.height)
+    brush.drawImage(source, 0, 0, picture.width, picture.height)
+    return picture.toDataURL('image/jpeg', 0.85)
   }
 
   private resize(): void {

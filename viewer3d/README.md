@@ -50,6 +50,7 @@ App und Viewer reden über `postMessage`. Die App schickt:
 | `cs3d:load` | `id`, `name` und `options`: `float`, `seed`, `stattrak` (Zählerstand), `nametag` (Text auf dem Namensschild), `stickers` (JSON-Liste aus `name`, `slot`, `x`, `y`, `rotation` in Grad und `wear` von 0 bis 1), `view: 'fpv'` für die Hand, `loadout_weapon`, `loadout_gloves`, `loadout_agent`. Statt des Namens gehen auch `def` und `paint` |
 | `cs3d:inspect` | spielt die Inspektion ab |
 | `cs3d:reset` | stellt die Ansicht zurück |
+| `cs3d:capture` | macht mit dieser `id` ein Bild der Ansicht |
 
 Stickerbilder lädt der Viewer von `sticker/<Name>` neben seiner `index.html`. In der App liefert sie der Server.
 
@@ -61,6 +62,7 @@ Der Viewer antwortet:
 | `cs3d:loaded` | das Teil mit dieser `id` ist zu sehen |
 | `cs3d:error` | `code` ist `unknown` (Name nicht gefunden), `files` (Datei fehlt) oder `webgl` (Gerät kann kein 3D) |
 | `cs3d:lost` | das Gerät hat die Grafik beendet, der Viewer startet neu und meldet sich wieder mit `cs3d:ready` |
+| `cs3d:picture` | das Bild zu `cs3d:capture` mit derselben `id`, `data` ist eine JPEG-Daten-URL |
 | `cs3d:key` | Escape oder Pfeiltaste, damit die App reagieren kann |
 
 Die Tasten A und D drehen das Modell nach links und rechts, außer in der Hand.

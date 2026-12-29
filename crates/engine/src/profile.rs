@@ -70,14 +70,14 @@ impl StoredProfile {
     }
 }
 
-fn is_photo(photo: &str) -> bool {
+pub fn is_photo(photo: &str, most: usize) -> bool {
     let parts = photo.strip_prefix("data:image/");
     let Some((kind, encoded)) = parts.and_then(|rest| rest.split_once(";base64,")) else {
         return false;
     };
     let bare = encoded.trim_end_matches('=');
     PHOTO_KINDS.contains(&kind)
-        && photo.len() <= MAX_PHOTO_LENGTH
+        && photo.len() <= most
         && !bare.is_empty()
         && encoded.len().is_multiple_of(4)
         && encoded.len() - bare.len() <= 2
@@ -93,7 +93,8 @@ fn valid(mut draft: ProfileDraft) -> Result<ProfileDraft, EngineError> {
             "Der Name darf höchstens 40 Zeichen lang sein und keine Steuerzeichen enthalten.",
         ));
     }
-    if draft.photo.as_deref().is_some_and(|photo| !is_photo(photo)) {
+    let is_wrong = |photo: &str| !is_photo(photo, MAX_PHOTO_LENGTH);
+    if draft.photo.as_deref().is_some_and(is_wrong) {
         return Err(EngineError::invalid(
             "Dieses Bild geht nicht. Nimm ein JPG, PNG oder WebP mit höchstens 48 KB.",
         ));

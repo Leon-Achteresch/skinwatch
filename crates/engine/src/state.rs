@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -434,6 +434,7 @@ pub struct State {
     pub entries: Vec<Entry>,
     pub markets: Vec<MarketState>,
     pub choices: BTreeMap<String, bool>,
+    pub registered: BTreeSet<String>,
     pub fees: BTreeMap<String, FeeProfile>,
     pub catalog: Arc<Catalog>,
     pub catalog_schedule: Schedule,
@@ -826,6 +827,7 @@ impl State {
                 fees: custom.unwrap_or(&market.built_in_fees).clone(),
                 fees_customized: custom.is_some(),
                 enabled,
+                registered: self.registered.contains(&market.info.id),
                 has_key: market.has_key,
                 error: market
                     .error(now)
@@ -886,6 +888,7 @@ impl State {
                     can_buy: market.info.can_buy,
                     trade_value: market.info.trade_value,
                     day_old_bids: market.market.day_old_bids(),
+                    registered: self.registered.contains(&market.info.id),
                 })
                 .collect(),
             links: links
@@ -1167,9 +1170,9 @@ impl View {
         comparison
     }
 
-    pub fn plan(&self, entries: &[Entry], options: &PlanOptions, now: UnixMs) -> Plan {
+    pub(crate) fn plan_entries(&self, entries: &[Entry], now: UnixMs) -> (Vec<PlanEntry>, Times) {
         let mut times = HashMap::new();
-        let entries: Vec<_> = entries
+        let entries = entries
             .iter()
             .filter(|entry| entry.in_plan)
             .map(|entry| {
@@ -1184,9 +1187,21 @@ impl View {
                 }
             })
             .collect();
-        let mut plan = skinwatch_planner::plan(&entries, options, &self.terms, now);
+        (entries, Times(times))
+    }
+
+    pub fn plan(&self, entries: &[Entry], options: &PlanOptions, now: UnixMs) -> Plan {
+        let (entries, times) = self.plan_entries(entries, now);
+        times.shown_in(skinwatch_planner::plan(&entries, options, &self.terms, now))
+    }
+}
+
+pub(crate) struct Times(HashMap<i64, FetchTimes>);
+
+impl Times {
+    pub fn shown_in(&self, mut plan: Plan) -> Plan {
         for step in &mut plan.steps {
-            show_fetch_time(&mut step.offer, &times[&step.entry_id]);
+            show_fetch_time(&mut step.offer, &self.0[&step.entry_id]);
         }
         plan
     }

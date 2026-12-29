@@ -214,7 +214,7 @@ async fn the_inventory_shows_stickers_with_their_place_and_the_name_tag() {
 }
 
 #[tokio::test]
-async fn sticker_pictures_come_only_from_the_catalog() {
+async fn pictures_come_only_from_the_catalog() {
     let dir = tempfile::tempdir().unwrap();
     let server = MockServer::start().await;
     Mock::given(path("/crown.png"))
@@ -235,13 +235,13 @@ async fn sticker_pictures_come_only_from_the_catalog() {
     }
     std::fs::write(&file, catalog.to_string()).unwrap();
     let app = open_at(config(dir.path(), &[]), Arc::default(), START).unwrap();
-    assert!(app.engine.sticker_picture(CROWN).await.is_err());
+    assert!(app.engine.catalog_picture(CROWN).await.is_err());
     for _ in 0..2 {
-        let picture = app.engine.sticker_picture(CROWN).await.unwrap();
+        let picture = app.engine.catalog_picture(CROWN).await.unwrap();
         assert_eq!(picture, b"\x89PNG");
     }
-    for name in [REDLINE, "Sticker | Unbekannt", "../crown.png"] {
-        assert!(app.engine.sticker_picture(name).await.is_err(), "{name}");
+    for name in ["Sticker | Unbekannt", "../crown.png"] {
+        assert!(app.engine.catalog_picture(name).await.is_err(), "{name}");
     }
 }
 

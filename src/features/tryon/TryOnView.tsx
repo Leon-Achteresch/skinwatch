@@ -84,7 +84,7 @@ export function TryOnView({ openItem, covered }: ViewProps) {
         </div>
       </section>
       <aside aria-label="Skins" className="border-line desk:w-[380px] desk:shrink-0 desk:border-l flex min-h-0 flex-col max-desk:border-t">
-        <Browser key={spot} spot={spot} piece={piece} onPick={wear} />
+        <Browser key={spot} spot={spot} piece={piece} beside={places.filter((place) => place !== worn[spot] && place !== worn.agent).map((place) => place.piece.name)} onPick={wear} />
       </aside>
     </div>
   )

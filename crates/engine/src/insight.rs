@@ -445,7 +445,7 @@ impl Engine {
         entries.cloned().collect()
     }
 
-    fn owned_items(&self) -> Vec<(String, u32)> {
+    pub(crate) fn owned_items(&self) -> Vec<(String, u32)> {
         let state = self.state();
         let owned = state
             .inventory

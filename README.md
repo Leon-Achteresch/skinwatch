@@ -17,7 +17,8 @@ Ausprobieren: [skinwatch.leon-achteresch.de](https://skinwatch.leon-achteresch.d
 | Kisten | was jede Kiste mit Schlüssel im Schnitt zurückgibt, mit Rendite, Gewinnchance und Trend |
 | Alarme | Wunschpreise, Schnäppchen und wann Handelssperren enden |
 | Marktplätze | welche Seiten gerade Preise liefern und welche Gebühren gelten |
-| Loadout, Anprobe | Ausrüstung für beide Seiten planen und in 3D ansehen |
+| Loadout, Anprobe | Ausrüstung für beide Seiten planen und in 3D ansehen, passende Farben zuerst |
+| Vorschläge | deine KI zieht dir Looks an, du bewertest jedes Teil und sie bekommt deine Antwort |
 | Profil | Name, Bild, Lieblingsskin, Zahlen und Abzeichen |
 | Einstellungen | Konto, Geräte, Sicherheit, KI-Zugang, Mitteilungen, hell oder dunkel, Datenexport |
 

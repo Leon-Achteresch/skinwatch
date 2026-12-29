@@ -95,12 +95,13 @@ const worn = (role: string, { name, float, seed }: Shown) => ({
   [`${role}_seed`]: String(seed),
 })
 
-export function sceneOf(look: Look, held: Shown, gloves: Shown, agent: string): Scene {
+export function sceneOf(look: Look, held: Shown, gloves: Shown | null, agent: string | null): Scene {
   const decor = decorOptions(held)
+  const hands = gloves ? worn('loadout_gloves', gloves) : {}
   const own = { float: held.float.toFixed(3), seed: String(held.seed), ...decor }
   if (look === 'alone') return { name: held.name, options: { ...own, view: 'orbit' } }
-  if (look === 'hand') return { name: held.name, options: { ...own, view: 'fpv', loadout_agent: agent, ...worn('loadout_gloves', gloves) } }
-  return { name: agent, options: { view: 'orbit', ...decor, ...worn('loadout_weapon', held), ...worn('loadout_gloves', gloves) } }
+  if (look === 'hand') return { name: held.name, options: { ...own, view: 'fpv', ...(agent && { loadout_agent: agent }), ...hands } }
+  return { name: agent ?? START.pieces.agent.name, options: { view: 'orbit', ...decor, ...worn('loadout_weapon', held), ...hands } }
 }
 
 const KEY = 'skinwatch.tryon'

@@ -12,6 +12,7 @@ pub struct Problem {
     pub items: Vec<Item>,
     pub max_sites: Option<usize>,
     pub site_penalty: Cents,
+    pub extra_penalties: Vec<Cents>,
 }
 
 #[derive(Debug, Clone)]

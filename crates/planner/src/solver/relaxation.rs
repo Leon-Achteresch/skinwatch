@@ -393,7 +393,7 @@ impl<'m> Relaxation<'m> {
         let terms = &self.model.wallets[wallet];
         let weight = self.weights[wallet];
         let penalty = if self.pays_penalty[wallet] {
-            self.model.site_penalty as f64
+            self.model.penalty_at(wallet)
         } else {
             0.0
         };

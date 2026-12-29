@@ -8,6 +8,7 @@ import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { formatAgo, formatBps, formatCount } from '@/lib/format'
 import { useCommand } from '@/lib/queries'
+import { HasAccount } from './Accounts'
 import { CONFIDENCE, germanyLabel, HEALTH, KINDS, shortMoney, tradeLabel } from './labels'
 
 export const MARKET_GRID = 
@@ -69,14 +70,17 @@ export function MarketRow({ market, order, onOpen }: { market: MarketStatus; ord
       <div className="flex min-w-0 items-center gap-2.5 max-desk:col-span-2">
         <MarketMark id={info.id} name={info.name} className={cx('size-8 text-xs', !market.enabled && 'opacity-50 grayscale')} />
         <div className="min-w-0">
-          <button
-            type="button"
-            onClick={onOpen}
-            title={info.name}
-            className="focus-visible:after:outline-accent block max-w-full truncate font-medium after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2"
-          >
-            {info.name}
-          </button>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpen}
+              title={info.name}
+              className="focus-visible:after:outline-accent block min-w-0 truncate font-medium after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2"
+            >
+              {info.name}
+            </button>
+            {market.registered && <HasAccount />}
+          </span>
           <p className="text-dim truncate text-[11px] leading-4">
             {KINDS[info.kind]} · {tradeLabel(info)}
           </p>

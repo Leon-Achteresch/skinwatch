@@ -14,6 +14,7 @@ const FORWARDED_KEYS = ['Escape', 'ArrowLeft', 'ArrowRight']
 export interface StageHandle {
   inspect: () => void
   resetView: () => void
+  capture: () => void
 }
 
 interface StageProps {
@@ -24,10 +25,12 @@ interface StageProps {
   className?: string
   onReady?: (ready: boolean) => void
   onError?: () => void
+  onShown?: (name: string) => void
+  onPicture?: (picture: string) => void
   ref?: Ref<StageHandle>
 }
 
-type Message = { type?: unknown; id?: unknown; key?: unknown }
+type Message = { type?: unknown; id?: unknown; key?: unknown; data?: unknown }
 
 const useViewerLink = () =>
   useQuery({
@@ -39,7 +42,7 @@ const useViewerLink = () =>
     staleTime: LINK_MINUTES * 60_000,
   })
 
-export function SkinStage({ name, options = NO_OPTIONS, picture, label = 'Drehbare 3D-Ansicht', className, onReady, onError, ref }: StageProps) {
+export function SkinStage({ name, options = NO_OPTIONS, picture, label = 'Drehbare 3D-Ansicht', className, onReady, onError, onShown, onPicture, ref }: StageProps) {
   const link = useViewerLink()
   const frame = useRef<HTMLIFrameElement>(null)
   const losses = useRef(0)
@@ -71,6 +74,7 @@ export function SkinStage({ name, options = NO_OPTIONS, picture, label = 'Drehba
     if (data?.type === 'cs3d:loaded' && data.id === name) setShown({ name, wanted, failed: false })
     if (data?.type === 'cs3d:error' && data.id === name) setShown({ name, wanted, failed: true })
     if (data?.type === 'cs3d:error' && data.id === null) setBroken(true)
+    if (data?.type === 'cs3d:picture' && data.id === name && typeof data.data === 'string') onPicture?.(data.data)
     if (data?.type === 'cs3d:lost') {
       losses.current += 1
       if (losses.current > 1) setBroken(true)
@@ -101,10 +105,16 @@ export function SkinStage({ name, options = NO_OPTIONS, picture, label = 'Drehba
     return () => clearTimeout(limit)
   }, [link.data, startedAt])
   useEffect(() => report(ready, failed), [ready, failed])
+  const settled = ready && !loading
+  const tell = useEffectEvent(() => onShown?.(name))
+  useEffect(() => {
+    if (settled) tell()
+  }, [settled, name, wanted])
   useImperativeHandle(ref, () => ({
     inspect: () => send({ type: 'cs3d:inspect' }),
     resetView: () => send({ type: 'cs3d:reset' }),
-  }), [])
+    capture: () => send({ type: 'cs3d:capture', id: name }),
+  }), [name])
 
   return (
     <div className={cx('relative overflow-hidden', className)}>

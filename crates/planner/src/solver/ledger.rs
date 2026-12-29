@@ -92,16 +92,18 @@ impl<'m> Ledger<'m> {
 
     pub fn rating(&self) -> Rating {
         let small_orders = (0..self.totals.len()).filter(|&site| self.has_small_order(site));
-        let (mut sites_used, mut cash, mut stuck) = (0usize, 0, 0);
-        for (totals, fees) in self.totals.iter().zip(self.model.sites) {
+        let (mut sites_used, mut cash, mut stuck, mut extra) = (0usize, 0, 0, 0);
+        for (site, (totals, fees)) in self.totals.iter().zip(self.model.sites).enumerate() {
             if totals.units > 0 {
                 let settlement = settle(totals.proceeds, totals.purchases, fees);
                 sites_used += 1;
                 cash += settlement.payout - settlement.deposit;
                 stuck += settlement.stuck;
+                let penalty = self.model.extra_penalties.get(site);
+                extra += penalty.copied().unwrap_or_default();
             }
         }
-        let penalty = self.model.site_penalty * sites_used.max(1) as Cents;
+        let penalty = self.model.site_penalty * sites_used.max(1) as Cents + extra;
         Rating {
             sites_over_limit: Reverse(sites_used.saturating_sub(self.model.max_sites)),
             small_orders: Reverse(small_orders.count()),

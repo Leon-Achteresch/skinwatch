@@ -35,6 +35,7 @@ pub fn market(id: &str, fees: FeeProfile) -> MarketTerms {
         can_buy: true,
         trade_value: false,
         day_old_bids: false,
+        registered: false,
     }
 }
 

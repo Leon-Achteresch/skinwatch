@@ -1,4 +1,4 @@
-import { AtSign, ChevronRight, KeyRound, Link2, type LucideIcon, MonitorDown, Scale, Target, X } from 'lucide-react'
+import { AtSign, ChevronRight, KeyRound, Link2, type LucideIcon, MonitorDown, Scale, Target, UserCheck, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import type { ViewProps } from '@/App'
@@ -6,6 +6,7 @@ import { IconButton } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Display'
 import { Ring } from '@/components/ui/Effects'
 import { ListRow, Rise } from '@/components/ui/Motion'
+import { AccountsDialog } from '@/features/markets/Accounts'
 import { ProfileEditor } from '@/features/profile/ProfileEditor'
 import { useInstall } from '@/lib/install'
 import { useAccount, useAppState, useEntries, useProfile } from '@/lib/queries'
@@ -29,10 +30,12 @@ export function FirstSteps({ goTo, openSearch }: ViewProps) {
   const { installed, way } = useInstall()
   const [hidden, setHidden] = useState(() => localStorage.getItem(KEY) !== null)
   const [editing, setEditing] = useState(false)
+  const [ticking, setTicking] = useState(false)
   if (!state || !entries || !profile || !account) return null
 
   const steps: Step[] = [
     { icon: Link2, title: 'Steam verbinden', text: 'Zeigt, was dein Inventar wert ist', done: state.account !== null, run: () => goTo('settings', 'steam') },
+    { icon: UserCheck, title: 'Deine Konten ankreuzen', text: 'Seiten mit Konto kommen dann zuerst', done: state.markets.some(({ registered }) => registered), run: () => setTicking(true) },
     { icon: Scale, title: 'Einen Skin auf die Liste', text: 'Was willst du kaufen oder verkaufen?', done: entries.length > 0, run: openSearch },
     { icon: Target, title: 'Wunschpreis setzen', text: 'Du bekommst dann eine Mitteilung', done: entries.some(({ targetCents }) => targetCents !== null), run: () => goTo(entries.length ? 'plan' : 'alerts') },
     { icon: AtSign, title: 'Profil einrichten', text: 'Name, Bild und Lieblingsskin', done: !!profile.name || profile.favorite !== null, run: () => setEditing(true) },
@@ -81,6 +84,7 @@ export function FirstSteps({ goTo, openSearch }: ViewProps) {
           </Rise>
         )}
       </AnimatePresence>
+      <AccountsDialog open={ticking} onClose={() => setTicking(false)} />
       <ProfileEditor open={editing} onClose={() => setEditing(false)} />
     </>
   )

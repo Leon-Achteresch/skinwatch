@@ -752,6 +752,39 @@ async fn dispatch_knows_every_command_of_the_interface() {
             json!({ "query": { "name": REDLINE, "floatValue": null, "paintSeed": null, "stickers": [], "askSales": false } }),
             None,
         ),
+        ("list_looks", Value::Null, None),
+        (
+            "save_look",
+            json!({ "look": { "id": null, "name": "Leer", "note": null, "author": null, "skins": [] } }),
+            Some("invalid_input"),
+        ),
+        (
+            "answer_look",
+            json!({ "answer": { "id": 99, "liked": true, "comment": null, "pieces": [] } }),
+            Some("not_found"),
+        ),
+        ("remove_look", json!({ "id": 99 }), Some("not_found")),
+        (
+            "save_look_picture",
+            json!({ "id": 99, "version": 1, "weapon": REDLINE, "picture": "data:image/jpeg;base64,/9j/4AAQ" }),
+            Some("not_found"),
+        ),
+        ("look_picture", json!({ "id": 99, "weapon": REDLINE }), None),
+        (
+            "match_skins",
+            json!({ "wish": { "group": "gloves", "weapon": null, "maxCents": null, "limit": 5 } }),
+            Some("invalid_input"),
+        ),
+        (
+            "one_site_deals",
+            json!({ "buy": [{ "name": REDLINE, "quantity": 1 }], "sell": [], "instantOnly": false }),
+            None,
+        ),
+        (
+            "set_market_registered",
+            json!({ "id": "good", "registered": true }),
+            None,
+        ),
     ];
     let names: BTreeSet<_> = calls.iter().map(|(name, ..)| *name).collect();
     assert_eq!(names, COMMANDS.iter().copied().collect());
@@ -845,6 +878,7 @@ async fn dispatch_knows_every_command_of_the_interface() {
         EngineEvent::LoadoutsUpdated,
         EngineEvent::ProfileUpdated,
         EngineEvent::TradeUpsUpdated,
+        EngineEvent::LooksUpdated,
     ] {
         assert!(interface.contains(&format!("'{}': null", event.name().unwrap())));
         assert_eq!(event.payload(), Value::Null);

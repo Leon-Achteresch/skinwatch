@@ -1,12 +1,14 @@
-use std::collections::HashSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::Deserialize;
 use skinwatch_core::names::split_name;
 use skinwatch_core::types::{
-    CatalogItem, Cents, Loadout, LoadoutDraft, LoadoutOption, LoadoutSkin, LoadoutSlot,
+    CatalogItem, Cents, Loadout, LoadoutDraft, LoadoutOption, LoadoutSkin, LoadoutSlot, SkinMatch,
     SkinVariant, SlotGroup, Team, UnixMs,
 };
 
+use crate::colors::{self, Color};
 use crate::commands::MAX_TARGET;
 use crate::contribute::is_name;
 use crate::state::{State, View};
@@ -14,8 +16,10 @@ use crate::{Engine, EngineError, EngineEvent, db};
 
 const MAX_LOADOUTS: usize = 20;
 const MAX_NAME_LENGTH: usize = 40;
-const TEAMS: [Team; 2] = [Team::T, Team::Ct];
-const WEAPONS: [&str; 5] = [
+const MOST_MATCHES: usize = 300;
+const MOST_TARGETS: usize = 20;
+pub const TEAMS: [Team; 2] = [Team::T, Team::Ct];
+pub const WEAPONS: [&str; 5] = [
     "Gewehr",
     "Pistole",
     "Maschinenpistole",
@@ -115,6 +119,24 @@ pub struct LoadoutWish {
     pub skins: Vec<WishedSkin>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchWish {
+    pub group: SlotGroup,
+    pub weapon: Option<String>,
+    #[serde(default)]
+    pub to: Vec<String>,
+    #[serde(default)]
+    pub colors: Vec<String>,
+    pub max_cents: Option<Cents>,
+    pub limit: usize,
+}
+
+pub fn has_weapon(team: Team, weapon: &str) -> bool {
+    let mut groups = CHOICES.iter();
+    groups.any(|(group, _)| weapons(*group, team).contains(&weapon))
+}
+
 fn weapons(group: SlotGroup, team: Team) -> &'static [&'static str] {
     let choices = CHOICES.iter().find(|(known, _)| *known == group);
     choices.map_or(&[], |(_, [t, ct])| if team == Team::T { t } else { ct })
@@ -136,7 +158,7 @@ fn empty_slots() -> Vec<LoadoutSlot> {
     TEAMS.into_iter().flat_map(per_team).collect()
 }
 
-fn is_agent_of_other_team(item: &CatalogItem, team: Team) -> bool {
+pub fn is_agent_of_other_team(item: &CatalogItem, team: Team) -> bool {
     item.category.as_deref() == category(SlotGroup::Agent) && {
         let faction = item.name.rsplit(" | ").next().unwrap_or_default();
         T_FACTIONS.contains(&faction) != (team == Team::T)
@@ -289,31 +311,72 @@ impl View {
         Loadout { skins, ..loadout }
     }
 
-    fn options(&self, group: SlotGroup, weapon: Option<&str>, now: UnixMs) -> Vec<LoadoutOption> {
+    fn choices(&self, group: SlotGroup, weapon: Option<&str>) -> Vec<Vec<SkinVariant>> {
         let every_weapon = category(group).is_none() && weapon.is_none();
         let families = self.catalog.families(|item| match &item.category {
             Some(category) if every_weapon => WEAPONS.contains(&category.as_str()),
             _ => fits(group, weapon, item),
         });
-        families
+        let families = families.into_iter().map(|mut variants| {
+            let edition = variants[0].edition;
+            variants.retain(|variant| variant.edition == edition);
+            variants
+        });
+        families.collect()
+    }
+
+    fn option(&self, variants: Vec<SkinVariant>, now: UnixMs) -> LoadoutOption {
+        let items = variants.iter().map(|variant| variant.item.clone());
+        let items: Vec<_> = items.collect();
+        let details = self.catalog.details(&items[0].name);
+        LoadoutOption {
+            skin: self.skin_hit(&items, variants, now),
+            collections: details
+                .into_iter()
+                .flat_map(|details| details.collections)
+                .map(|collection| collection.name)
+                .collect(),
+        }
+    }
+
+    fn options(&self, group: SlotGroup, weapon: Option<&str>, now: UnixMs) -> Vec<LoadoutOption> {
+        let choices = self.choices(group, weapon).into_iter();
+        choices.map(|variants| self.option(variants, now)).collect()
+    }
+
+    fn matches(&self, wish: &MatchWish, wanted: &[Color], now: UnixMs) -> Vec<SkinMatch> {
+        let choices = self.choices(wish.group, wish.weapon.as_deref());
+        let mut ranked: Vec<_> = choices
             .into_iter()
-            .map(|mut variants| {
-                let edition = variants[0].edition;
-                variants.retain(|variant| variant.edition == edition);
-                let items: Vec<_> = variants
-                    .iter()
-                    .map(|variant| variant.item.clone())
-                    .collect();
-                let details = self.catalog.details(&items[0].name);
-                LoadoutOption {
-                    skin: self.skin_hit(&items, variants, now),
-                    collections: details
-                        .into_iter()
-                        .flat_map(|details| details.collections)
-                        .map(|collection| collection.name)
-                        .collect(),
+            .flat_map(|variants| {
+                let has_phases = variants.iter().any(|variant| variant.phase.is_some());
+                let mut by_phase: BTreeMap<Option<String>, Vec<SkinVariant>> = BTreeMap::new();
+                for variant in variants {
+                    if variant.phase.is_some() || !has_phases {
+                        let phase = variant.phase.clone();
+                        by_phase.entry(phase).or_default().push(variant);
+                    }
                 }
+                by_phase.into_values()
             })
+            .filter_map(|variants| {
+                let own = colors::of(&variants[0].item.name)?;
+                Some((colors::score(own, wanted), variants))
+            })
+            .collect();
+        ranked.sort_by_key(|(score, _)| Reverse(*score));
+        let most = wish.max_cents.unwrap_or(Cents::MAX);
+        ranked
+            .into_iter()
+            .map(|(score, variants)| SkinMatch {
+                option: self.option(variants, now),
+                score,
+            })
+            .filter(|found| {
+                let low = found.option.skin.low_cents;
+                wish.max_cents.is_none() || low.is_some_and(|cents| cents <= most)
+            })
+            .take(wish.limit.min(MOST_MATCHES))
             .collect()
     }
 }
@@ -413,6 +476,34 @@ impl Engine {
         }
         self.emit(EngineEvent::LoadoutsUpdated);
         Ok(())
+    }
+
+    pub async fn match_skins(&self, wish: MatchWish) -> Result<Vec<SkinMatch>, EngineError> {
+        if wish.to.len() + wish.colors.len() > MOST_TARGETS {
+            return Err(EngineError::invalid("Zu viele Vorgaben auf einmal."));
+        }
+        let mut wanted = Vec::new();
+        for name in &wish.to {
+            let known = colors::of(name).ok_or_else(|| {
+                EngineError::invalid(&format!("Von {name} sind keine Farben bekannt."))
+            })?;
+            wanted.extend_from_slice(known);
+        }
+        for hex in &wish.colors {
+            let color = Color::new(hex, 20.0).ok_or_else(|| {
+                EngineError::invalid(&format!("{hex} ist keine Farbe wie #ff4fa3."))
+            })?;
+            wanted.push(color);
+        }
+        if wanted.is_empty() {
+            return Err(EngineError::invalid(
+                "Nenn mindestens einen Skin oder eine Farbe, zu der es passen soll.",
+            ));
+        }
+        let now = self.now();
+        let view = self.state().view();
+        self.compute(move || view.matches(&wish, &wanted, now))
+            .await
     }
 
     pub async fn loadout_options(

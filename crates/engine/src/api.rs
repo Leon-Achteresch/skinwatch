@@ -35,6 +35,7 @@ pub const COMMANDS: &[&str] = &[
     "steam_set_profile",
     "steam_logout",
     "set_market_enabled",
+    "set_market_registered",
     "set_market_key",
     "set_market_fees",
     "update_settings",
@@ -54,6 +55,14 @@ pub const COMMANDS: &[&str] = &[
     "save_trade_up",
     "remove_trade_up",
     "find_trade_ups",
+    "list_looks",
+    "save_look",
+    "answer_look",
+    "remove_look",
+    "save_look_picture",
+    "look_picture",
+    "match_skins",
+    "one_site_deals",
     "case_values",
     "list_cases",
     "specimen",
@@ -170,6 +179,11 @@ impl Engine {
                 let id: String = arg(args, "id")?;
                 reply(self.set_market_enabled(&id, arg(args, "enabled")?).await?)
             }
+            "set_market_registered" => {
+                let id: String = arg(args, "id")?;
+                let registered = arg(args, "registered")?;
+                reply(self.set_market_registered(&id, registered).await?)
+            }
             "set_market_key" => {
                 let id: String = arg(args, "id")?;
                 reply(self.set_market_key(&id, arg(args, "key")?).await?)
@@ -225,6 +239,26 @@ impl Engine {
                 let most = arg(args, "maxCostCents")?;
                 reply(self.find_trade_ups(most, source).await?)
             }
+            "list_looks" => reply(self.list_looks().await?),
+            "save_look" => reply(self.save_look(arg(args, "look")?).await?),
+            "answer_look" => reply(self.answer_look(arg(args, "answer")?).await?),
+            "remove_look" => reply(self.remove_look(arg(args, "id")?).await?),
+            "save_look_picture" => {
+                let (id, weapon) = (arg(args, "id")?, arg(args, "weapon")?);
+                let picture = arg(args, "picture")?;
+                let version = arg(args, "version")?;
+                reply(self.save_look_picture(id, version, weapon, picture).await?)
+            }
+            "look_picture" => {
+                let id = arg(args, "id")?;
+                reply(self.look_picture(id, arg(args, "weapon")?).await?)
+            }
+            "match_skins" => reply(self.match_skins(arg(args, "wish")?).await?),
+            "one_site_deals" => {
+                let (buy, sell) = (arg(args, "buy")?, arg(args, "sell")?);
+                let instant_only = arg(args, "instantOnly")?;
+                reply(self.one_site_deals(buy, sell, instant_only).await?)
+            }
             "case_values" => reply(self.case_values().await?),
             "list_cases" => reply(self.list_cases(source(args)?).await?),
             "specimen" => reply(self.specimen(arg(args, "query")?).await?),
@@ -251,6 +285,7 @@ impl EngineEvent {
             Self::LoadoutsUpdated => Some("loadouts-updated"),
             Self::ProfileUpdated => Some("profile-updated"),
             Self::TradeUpsUpdated => Some("trade-ups-updated"),
+            Self::LooksUpdated => Some("looks-updated"),
             Self::Alert(_) => Some("alert"),
             Self::Notice(_) => Some("notice"),
             Self::Widget(_) => Some("widget"),
@@ -268,7 +303,8 @@ impl EngineEvent {
             | Self::EntriesUpdated
             | Self::LoadoutsUpdated
             | Self::ProfileUpdated
-            | Self::TradeUpsUpdated => Ok(Value::Null),
+            | Self::TradeUpsUpdated
+            | Self::LooksUpdated => Ok(Value::Null),
         }
         .unwrap_or_default()
     }

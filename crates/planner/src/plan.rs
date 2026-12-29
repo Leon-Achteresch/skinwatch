@@ -9,6 +9,7 @@ use crate::solver::{Item, Lot, Problem, solve};
 use crate::{MarketTerms, PlanEntry};
 
 const SITE_PENALTY: Cents = 100;
+const NEW_ACCOUNT_PENALTY: Cents = 500;
 
 struct PlanOffer {
     offer: Offer,
@@ -34,16 +35,37 @@ pub fn plan(
     markets: &[MarketTerms],
     now: UnixMs,
 ) -> Plan {
+    plan_on(entries, options, markets, None, now)
+}
+
+pub fn plan_on(
+    entries: &[PlanEntry],
+    options: &PlanOptions,
+    markets: &[MarketTerms],
+    only: Option<&str>,
+    now: UnixMs,
+) -> Plan {
     let markets = ordered_markets(markets);
+    let is_allowed = |market: &MarketTerms| {
+        only.is_none_or(|id| market.id == id) && (!options.only_registered || market.registered)
+    };
     let candidates: Vec<Candidate> = ordered_entries(entries)
         .into_iter()
-        .map(|entry| candidate_of(entry, options, &markets, now))
+        .map(|entry| candidate_of(entry, options, &markets, is_allowed, now))
         .collect();
+    let has_accounts = markets.iter().any(|market| market.registered);
     let solution = solve(&Problem {
         sites: markets.iter().map(|market| market.fees.clone()).collect(),
         items: candidates.iter().map(item_of).collect(),
         max_sites: options.max_markets.map(|limit| limit as usize),
         site_penalty: SITE_PENALTY,
+        extra_penalties: markets
+            .iter()
+            .map(|market| match has_accounts && !market.registered {
+                true => NEW_ACCOUNT_PENALTY,
+                false => 0,
+            })
+            .collect(),
     });
     let placements = placements_of(&candidates, &solution.units);
     let (cash_flows, stuck) = cash_flows_of(&placements, &markets);
@@ -100,6 +122,7 @@ fn candidate_of<'a>(
     entry: &'a PlanEntry,
     options: &PlanOptions,
     markets: &[MarketTerms],
+    is_allowed: impl Fn(&MarketTerms) -> bool,
     now: UnixMs,
 ) -> Candidate<'a> {
     let pricing = Pricing::new(&entry.prices, markets, entry.quantity, now);
@@ -113,6 +136,7 @@ fn candidate_of<'a>(
         .into_iter()
         .filter(|offer| is_usable(&entry.prices.item.name, offer))
         .filter_map(|offer| plan_offer(entry.side, quantity, offer, options, markets))
+        .filter(|offer| is_allowed(&markets[offer.lot.site]))
         .collect();
     let supply_at_any_price = supply(&offers);
     offers.retain(|offer| reaches_target(entry, &offer.offer));

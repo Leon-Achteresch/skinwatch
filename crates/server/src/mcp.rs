@@ -1,3 +1,4 @@
+mod looks;
 mod tools;
 
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use skinwatch_core::{now_ms, unpacked_size};
 
+use crate::devices::Device;
 use crate::routes::{
     BODY_TIMEOUT, Failure, SMALL_BODY, SMALL_UNPACKED, finish, keep_until_sent, read, single,
 };
@@ -24,13 +26,21 @@ const VERSIONS: [&str; 3] = [CURRENT, LATEST_WITH_HANDSHAKE, "2025-06-18"];
 const VERSION_FIELD: &str = "io.modelcontextprotocol/protocolVersion";
 const TOOLS_AGE_MS: u32 = 3_600_000;
 const INSTRUCTIONS: &str = "Skinwatch vergleicht CS2-Skin-Preise auf vielen Marktplätzen und \
-    verwaltet Inventar, Beobachtungsliste, Loadouts und Trade-Ups dieses Kontos. Felder mit \
+    verwaltet Inventar, Beobachtungsliste, Loadouts, Vorschläge und Trade-Ups dieses Kontos. Felder mit \
     „Cents“ sind Euro-Cent. Verkaufspreise sind nach allen Gebühren. \
     Trade-Ups und Kisten rechnen mit Steam-Preisen, außer du setzt prices auf markets. Zeiten sind Unix-Millisekunden. \
     Skinwatch kauft und verkauft nie selbst, alles hier ist Planung. Skins heißen wie auf dem \
     Steam-Markt, zum Beispiel „AK-47 | Redline (Field-Tested)“. Such den genauen Namen zuerst mit \
     search_skins. Prüf einen Trade-Up mit check_trade_up, bevor du ihn speicherst, und nenne dem \
-    Nutzer Einsatz, Gewinnchance und Risiko. Gespeichertes sieht der Nutzer sofort in der App.";
+    Nutzer Einsatz, Gewinnchance und Risiko. Gespeichertes sieht der Nutzer sofort in der App. \
+    So findest du passende Skins: 1. Lies inventory und suggestions, dort steht sein Geschmack. \
+    2. Such mit matching_skins farblich passende Skins zu Messer und Handschuhen. \
+    3. Schlag mit try_on einen Look vor, gern mit mehreren Skins für einen Platz zur Auswahl. \
+    4. Sieh ihn dir mit look_at an und verbessere ihn, wenn etwas nicht passt. \
+    5. Hol mit wait_for_answer seine Bewertung und ändere den Look mit id, bis er ihm gefällt. \
+    So bleibt der Kauf bequem: Nimm zuerst Seiten, auf denen er angemeldet ist (sites), und such mit \
+    one_site eine Seite, auf der er alles verkaufen, kaufen und den Rest auszahlen kann. \
+    Prüf teure Skins mit prices bei allen Anbietern.";
 
 #[derive(Deserialize)]
 struct Request {
@@ -131,7 +141,7 @@ fn greeting(params: &Value) -> Value {
 
 async fn result(
     shared: &Arc<Shared>,
-    guest: Option<String>,
+    device: &Device,
     request: Request,
     is_modern: bool,
 ) -> Result<Value, Refused> {
@@ -153,7 +163,13 @@ async fn result(
         "tools/call" => {
             let name = request.params["name"].as_str().unwrap_or_default();
             let args = request.params["arguments"].clone();
-            let answer = tools::call(shared, guest, name, args).await;
+            let caller = tools::Caller {
+                shared,
+                guest: device.guest().map(str::to_owned),
+                device: device.id.clone(),
+                author: device.name.clone(),
+            };
+            let answer = tools::call(caller, name, args).await;
             let Some(answer) = answer else {
                 return Err(Refused::new(
                     if is_modern {
@@ -165,11 +181,13 @@ async fn result(
                     &format!("Unknown tool: {name}"),
                 ));
             };
-            let (text, is_error) = match answer {
-                Ok(found) => (found.to_string(), false),
-                Err(failure) => (failure.message, true),
+            let (text, pictures, is_error) = match answer {
+                Ok(found) => (found.text.to_string(), found.pictures, false),
+                Err(failure) => (failure.message, Vec::new(), true),
             };
-            Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
+            let mut content = vec![json!({ "type": "text", "text": text })];
+            content.extend(pictures);
+            Ok(json!({ "content": content, "isError": is_error }))
         }
         _ => Err(Refused::new(
             if is_modern {
@@ -217,10 +235,11 @@ pub async fn answer(
         Ok(is_modern) => is_modern,
         Err(refused) => return Ok(refuse(&id, refused)),
     };
-    let guest = device.guest().map(str::to_owned);
+    let waits = request.params["name"].as_str().is_some_and(looks::waits);
+    let turn = turn.filter(|_| !waits);
     let held = turn.clone();
     let work = async move {
-        let found = result(&shared, guest, request, is_modern).await;
+        let found = result(&shared, &device, request, is_modern).await;
         drop(held);
         Ok::<_, Failure>(found)
     };

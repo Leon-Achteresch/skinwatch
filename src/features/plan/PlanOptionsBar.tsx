@@ -1,10 +1,13 @@
 import type { PlanOptions } from '@/bindings/PlanOptions'
 import { Segmented, Toggle } from '@/components/ui/Controls'
+import { AccountsButton } from '@/features/markets/Accounts'
+import { useRegistered } from '@/lib/queries'
 
 export function PlanOptionsBar({ options, onChange }: {
   options: PlanOptions
   onChange: (options: PlanOptions) => void
 }) {
+  const hasAccounts = useRegistered().size > 0
   return (
     <div role="group" aria-label="Optionen" className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <Segmented
@@ -38,6 +41,17 @@ export function PlanOptionsBar({ options, onChange }: {
         />
         Nur bestätigte Gebühren
       </label>
+      {(hasAccounts || options.onlyRegistered) && (
+        <label className="text-soft flex items-center gap-2 touch:min-h-11">
+          <Toggle
+            label="Nur Seiten mit Konto"
+            checked={options.onlyRegistered}
+            onChange={(onlyRegistered) => onChange({ ...options, onlyRegistered })}
+          />
+          Nur Seiten mit Konto
+        </label>
+      )}
+      <AccountsButton />
     </div>
   )
 }

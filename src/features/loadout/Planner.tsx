@@ -7,6 +7,7 @@ import type { LoadoutSlot } from '@/bindings/LoadoutSlot'
 import type { Team } from '@/bindings/Team'
 import { Rise } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
+import { OneSiteDialog } from '@/features/onesite/OneSiteDialog'
 import { useMedia } from '@/lib/media'
 import { useCommand, useEntries, useStoredInventory } from '@/lib/queries'
 import { Board, type Celebration, type Highlight } from './Board'
@@ -37,12 +38,15 @@ export function Planner({ loadout, saving, onStore, openItem, goTo }: PlannerPro
   const [fit, setFit] = useState<FitResult | null>(null)
   const [highlight, setHighlight] = useState<Highlight>(null)
   const [celebration, setCelebration] = useState<Celebration | null>(null)
+  const [trading, setTrading] = useState(false)
 
   const { slots, budgetCents } = loadout
   const items = useMemo(() => inventory.data?.items ?? [], [inventory.data])
   const ownedNames = useMemo(() => new Set(items.map(({ item }) => item.name)), [items])
   const choices = useMemo(() => choicesOf(loadout, ownedNames), [loadout, ownedNames])
   const { owned, missing, missingCents } = summarize(choices)
+  const wanted = useMemo(() => choices.filter((choice) => !choice.owned).map(({ item }) => item), [choices])
+  const inLoadout = useMemo(() => new Set(choices.map(({ item }) => item.name)), [choices])
   const listed = entries.data ?? []
   const selling = sellingOwned(owned, items, listed)
   const stage = chosen ?? showpiece(slots, team, choices)
@@ -149,8 +153,10 @@ export function Planner({ loadout, saving, onStore, openItem, goTo }: PlannerPro
           onUndo={(before) => change({ slots: before.slots })}
           onAddMissing={() => addMissing.mutate(missing)}
           onShowPlan={() => goTo('plan')}
+          onTrade={() => setTrading(true)}
         />
       </Rise>
+      <OneSiteDialog open={trading} title={`${loadout.name} auf einer Seite`} buy={wanted} keep={inLoadout} onClose={() => setTrading(false)} />
       <SkinPicker
         open={open}
         loadout={loadout}

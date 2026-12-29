@@ -18,6 +18,9 @@ import type { Inventory } from '@/bindings/Inventory'
 import type { Loadout } from '@/bindings/Loadout'
 import type { LoadoutDraft } from '@/bindings/LoadoutDraft'
 import type { LoadoutOption } from '@/bindings/LoadoutOption'
+import type { Look } from '@/bindings/Look'
+import type { LookAnswer } from '@/bindings/LookAnswer'
+import type { LookDraft } from '@/bindings/LookDraft'
 import type { NewPurchase } from '@/bindings/NewPurchase'
 import type { NewWatchEntry } from '@/bindings/NewWatchEntry'
 import type { Notice } from '@/bindings/Notice'
@@ -27,9 +30,12 @@ import type { PriceSource } from '@/bindings/PriceSource'
 import type { Profile } from '@/bindings/Profile'
 import type { ProfileDraft } from '@/bindings/ProfileDraft'
 import type { Settings } from '@/bindings/Settings'
+import type { SiteDeal } from '@/bindings/SiteDeal'
+import type { SiteWish } from '@/bindings/SiteWish'
 import type { Skin } from '@/bindings/Skin'
 import type { SkinHit } from '@/bindings/SkinHit'
 import type { SkinInsight } from '@/bindings/SkinInsight'
+import type { SkinMatch } from '@/bindings/SkinMatch'
 import type { SlotGroup } from '@/bindings/SlotGroup'
 import type { Specimen } from '@/bindings/Specimen'
 import type { SpecimenQuery } from '@/bindings/SpecimenQuery'
@@ -101,6 +107,15 @@ export interface UpdateStatus {
   ready: string | null
 }
 
+export interface MatchWish {
+  group: SlotGroup
+  weapon: string | null
+  to: string[]
+  colors: string[]
+  maxCents: number | null
+  limit: number
+}
+
 export interface Commands {
   get_state: { args: undefined; result: AppState }
   refresh_prices: { args: undefined; result: null }
@@ -127,6 +142,14 @@ export interface Commands {
   list_loadouts: { args: undefined; result: Loadout[] }
   save_loadout: { args: { loadout: LoadoutDraft }; result: Loadout }
   remove_loadout: { args: { id: number }; result: null }
+  match_skins: { args: { wish: MatchWish }; result: SkinMatch[] }
+  one_site_deals: { args: { buy: SiteWish[]; sell: SiteWish[]; instantOnly: boolean }; result: SiteDeal[] }
+  list_looks: { args: undefined; result: Look[] }
+  save_look: { args: { look: LookDraft }; result: Look }
+  answer_look: { args: { answer: LookAnswer }; result: Look }
+  remove_look: { args: { id: number }; result: null }
+  save_look_picture: { args: { id: number; version: number; weapon: string; picture: string }; result: null }
+  look_picture: { args: { id: number; weapon: string }; result: string | null }
   loadout_options: { args: { group: SlotGroup; weapon: string | null }; result: LoadoutOption[] }
   list_trade_ups: { args: { prices: PriceSource }; result: TradeUp[] }
   save_trade_up: { args: { tradeUp: TradeUpDraft; prices: PriceSource }; result: TradeUp }
@@ -145,6 +168,7 @@ export interface Commands {
   steam_set_profile: { args: { input: string }; result: SteamAccount }
   steam_logout: { args: undefined; result: null }
   set_market_enabled: { args: { id: string; enabled: boolean }; result: null }
+  set_market_registered: { args: { id: string; registered: boolean }; result: null }
   set_market_key: { args: { id: string; key: string | null }; result: null }
   set_market_fees: { args: { id: string; fees: FeeProfile | null }; result: null }
   update_settings: { args: { settings: Settings }; result: Settings }
@@ -193,6 +217,7 @@ export interface Events {
   'inventory-updated': null
   'entries-updated': null
   'loadouts-updated': null
+  'looks-updated': null
   'trade-ups-updated': null
   'profile-updated': null
   alert: AlertEvent

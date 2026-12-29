@@ -71,13 +71,20 @@ const TABLES: [Table; 10] = [
             UNION ALL
             SELECT 'profile', account -> 'profile' WHERE account -> 'profile' <> 'null'
             UNION ALL
-            SELECT 'tradeUps', account -> 'trade_ups' WHERE account -> 'trade_ups' <> '[]'",
+            SELECT 'tradeUps', account -> 'trade_ups' WHERE account -> 'trade_ups' <> '[]'
+            UNION ALL
+            SELECT 'looks', account -> 'looks' WHERE account -> 'looks' <> '[]'
+            UNION ALL
+            SELECT 'registered', account -> 'registered' WHERE account -> 'registered' <> '[]'",
         part: "
             'settings', (
-                SELECT jsonb_object_agg(name, value) FROM settings WHERE name NOT IN ('profile', 'tradeUps')
+                SELECT jsonb_object_agg(name, value) FROM settings 
+                WHERE name NOT IN ('profile', 'tradeUps', 'looks', 'registered')
             ),
             'profile', (SELECT value FROM settings WHERE name = 'profile'),
-            'trade_ups', (SELECT coalesce(max(value::text)::jsonb, '[]') FROM settings WHERE name = 'tradeUps')",
+            'trade_ups', (SELECT coalesce(max(value::text)::jsonb, '[]') FROM settings WHERE name = 'tradeUps'),
+            'looks', (SELECT coalesce(max(value::text)::jsonb, '[]') FROM settings WHERE name = 'looks'),
+            'registered', (SELECT coalesce(max(value::text)::jsonb, '[]') FROM settings WHERE name = 'registered')",
     },
     Table {
         name: "market_settings",

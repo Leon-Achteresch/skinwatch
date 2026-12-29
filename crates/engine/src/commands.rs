@@ -405,6 +405,31 @@ impl Engine {
         Ok(())
     }
 
+    pub async fn set_market_registered(
+        &self,
+        id: &str,
+        registered: bool,
+    ) -> Result<(), EngineError> {
+        self.market(id, |_| ())?;
+        {
+            let _write = self.write.lock().await;
+            let mut all = self.state().registered.clone();
+            match registered {
+                true => all.insert(id.to_owned()),
+                false => all.remove(id),
+            };
+            let stored = json(&all);
+            self.db
+                .call(move |connection| db::put(connection, "registered", &stored))
+                .await?;
+            let mut state = self.state();
+            state.registered = all;
+            state.prices_changed();
+        }
+        self.publish().await;
+        Ok(())
+    }
+
     pub async fn set_market_key(&self, id: &str, key: Option<String>) -> Result<(), EngineError> {
         self.only_owner()?;
         let key_id = self.market(id, |market| {

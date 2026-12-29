@@ -34,7 +34,7 @@ use crate::{Peer, Shared, mcp, self_service, viewer};
 const COOKIE_NAME: &str = "skinwatch_session";
 const MOST_COOKIES: usize = 4;
 const FORWARDED_FOR: &str = "x-forwarded-for";
-const LARGE_COMMANDS: [&str; 2] = ["import_inventory", "import_account"];
+const LARGE_COMMANDS: [&str; 3] = ["import_inventory", "import_account", "save_look_picture"];
 const LARGE_BODY: usize = 6 * 1024 * 1024;
 const LARGE_UNPACKED: usize = 150_000_000;
 pub const SMALL_BODY: usize = 64 * 1024;

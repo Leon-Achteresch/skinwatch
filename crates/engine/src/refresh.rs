@@ -570,6 +570,7 @@ pub fn load_account(connection: &rusqlite::Connection, state: &mut State) -> rus
     state.settings = db::get(connection, "settings")?.unwrap_or_default();
     state.account = db::get(connection, "account")?;
     state.choices = db::get(connection, "enabled")?.unwrap_or_default();
+    state.registered = db::get(connection, "registered")?.unwrap_or_default();
     state.fees = db::get(connection, "fees")?.unwrap_or_default();
     state.inventory = db::get(connection, "inventory")?;
     state.entries = db::entries(connection)?;

@@ -61,6 +61,7 @@ function start(container: HTMLElement): void {
     if (data.type === 'cs3d:load' && typeof data.name === 'string') void load({ id: String(data.id ?? data.name), name: data.name, options: data.options ?? {} })
     if (data.type === 'cs3d:inspect') stage.inspect()
     if (data.type === 'cs3d:reset') stage.reset()
+    if (data.type === 'cs3d:capture') send({ type: 'cs3d:picture', id: data.id, data: stage.capture() })
   })
   addEventListener('keydown', ({ key, altKey, ctrlKey, metaKey }) => {
     if (FORWARDED_KEYS.has(key)) send({ type: 'cs3d:key', key })

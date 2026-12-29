@@ -246,7 +246,7 @@ impl<'m> Search<'m> {
                 0.0
             };
             relaxation.overestimate(wallet, balance)
-                + self.model.site_penalty as f64
+                + self.model.penalty_at(wallet)
                 + over_limit
                 + small_order
         };

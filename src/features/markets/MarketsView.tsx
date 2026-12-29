@@ -12,6 +12,7 @@ import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { formatAgo } from '@/lib/format'
 import { belongsToOwner, useAppState, useCommand } from '@/lib/queries'
+import { AccountsButton } from './Accounts'
 import { type GroupId, GROUPS, HEALTH } from './labels'
 import { MarketPanel } from './MarketPanel'
 import { MARKET_GRID, MarketRow } from './MarketRow'
@@ -193,6 +194,7 @@ function Summary({ markets, isOwner, refreshing, lastRefreshAt, onOpen }: {
       <div aria-hidden className="flex flex-wrap gap-1.5 md:hidden">
         <Logos markets={ordered} onOpen={onOpen} />
       </div>
+      <AccountsButton primary />
       {isOwner && problems > 0 ? (
         <Button
           variant="primary"

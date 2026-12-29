@@ -35,6 +35,7 @@ pub struct MarketTerms {
     pub can_buy: bool,
     pub trade_value: bool,
     pub day_old_bids: bool,
+    pub registered: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -77,4 +78,14 @@ pub fn plan(
     now: UnixMs,
 ) -> Plan {
     plan::plan(entries, options, markets, now)
+}
+
+pub fn one_site_plan(
+    entries: &[PlanEntry],
+    options: &PlanOptions,
+    markets: &[MarketTerms],
+    market_id: &str,
+    now: UnixMs,
+) -> Plan {
+    plan::plan_on(entries, options, markets, Some(market_id), now)
 }

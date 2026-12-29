@@ -7,6 +7,7 @@ import { ErrorText } from '@/components/ui/Motion'
 import { Dialog, DialogHeader } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
 import { useCommand } from '@/lib/queries'
+import { useAccountToggle } from './Accounts'
 import { FeeEditor } from './FeeEditor'
 import { KeySection } from './KeySection'
 import { germanyLabel, HEALTH, KINDS, tradeLabel } from './labels'
@@ -47,6 +48,7 @@ function StatusSection({ market, isOwner, refreshing }: { market: MarketStatus; 
   const health = HEALTH[market.health]
   const detail = statusDetail(market)
   const toggle = useMarketToggle(market)
+  const account = useAccountToggle(market)
   const refresh = useCommand('refresh_prices')
   const openUrl = useCommand('open_url')
   const error = refresh.error ?? openUrl.error ?? toggle.error
@@ -64,6 +66,10 @@ function StatusSection({ market, isOwner, refreshing }: { market: MarketStatus; 
         </div>
         <Toggle checked={toggle.enabled} onChange={setEnabled} label={`${info.name} nutzen`} />
       </div>
+      <label className="border-line bg-canvas flex min-h-11 items-center gap-3 rounded-xl border px-3">
+        <span className="min-w-0 flex-1 font-medium">Hier habe ich ein Konto</span>
+        <Toggle label={`Konto bei ${info.name}`} checked={account.registered} onChange={account.set} />
+      </label>
       <div className="flex flex-wrap gap-1.5">
         <Badge>{KINDS[info.kind]}</Badge>
         <Badge>{tradeLabel(info)}</Badge>

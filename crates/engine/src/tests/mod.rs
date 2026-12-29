@@ -9,6 +9,7 @@ mod guests;
 mod insight;
 mod loadouts;
 mod login;
+mod looks;
 mod prices;
 mod profile;
 mod skins;

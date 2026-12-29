@@ -100,7 +100,9 @@ pub async fn sticker(
     Path((token, name)): Path<(String, String)>,
 ) -> Result<Response, Failure> {
     let guest = shared.viewer_dir.as_ref();
-    let guest = guest.and_then(|_| enter(&shared, &peer, &token));
+    let guest = guest
+        .filter(|_| name.starts_with("Sticker | "))
+        .and_then(|_| enter(&shared, &peer, &token));
     let guest = guest.ok_or_else(Failure::not_found)?;
     let picture = shared.backend.picture(guest, name).await;
     let picture = picture.map_err(|_| Failure::not_found())?;

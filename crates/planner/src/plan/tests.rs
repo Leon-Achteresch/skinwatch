@@ -10,6 +10,7 @@ const ANY: PlanOptions = PlanOptions {
     max_markets: None,
     instant_only: false,
     confirmed_fees_only: false,
+    only_registered: false,
 };
 
 fn entry(id: i64, side: Side, quotes: Vec<PricedQuote>) -> PlanEntry {
@@ -516,6 +517,7 @@ fn any_input() -> impl Strategy<Value = (Vec<PlanEntry>, PlanOptions, Vec<Market
         )
             .prop_map(
                 |(max_markets, instant_only, confirmed_fees_only)| PlanOptions {
+                    only_registered: false,
                     max_markets,
                     instant_only,
                     confirmed_fees_only,
@@ -856,4 +858,48 @@ proptest! {
         prop_assume!(before.proven_optimal && after.proven_optimal);
         prop_assert!((bought_units(&after), worth(&after)) >= (bought_units(&before), worth(&before)));
     }
+}
+
+fn with_account(market: MarketTerms) -> MarketTerms {
+    MarketTerms {
+        registered: true,
+        ..market
+    }
+}
+
+#[test]
+fn a_site_with_an_account_wins_until_the_other_is_clearly_better() {
+    let known = with_account(market("known", free_market()));
+    let markets = [known, market("new", free_market())];
+    let buys = |asks_new| {
+        let offers = asks(&[("known", 10_000), ("new", asks_new)]);
+        [entry(1, Side::Buy, offers)]
+    };
+    let at = |asks_new| {
+        let plan = crate::plan(&buys(asks_new), &ANY, &markets, NOW);
+        plan.steps[0].offer.market_id.clone()
+    };
+    assert_eq!(at(9_600), "known");
+    assert_eq!(at(9_400), "new");
+    let only = PlanOptions {
+        only_registered: true,
+        ..ANY
+    };
+    let plan = crate::plan(&buys(9_000), &only, &markets, NOW);
+    assert_eq!(steps(&plan), [(1, "known", 1)]);
+}
+
+#[test]
+fn a_plan_for_one_site_says_what_is_missing_there() {
+    let markets = [market("a", free_market()), market("b", free_market())];
+    let entries = [
+        entry(1, Side::Sell, asks(&[("a", 5_000), ("b", 5_000)])),
+        entry(2, Side::Buy, asks(&[("a", 2_000), ("b", 1_900)])),
+        entry(3, Side::Buy, asks(&[("b", 1_000)])),
+    ];
+    let on = |id| crate::one_site_plan(&entries, &ANY, &markets, id, NOW);
+    assert_eq!(steps(&on("a")), [(1, "a", 1), (2, "a", 1)]);
+    assert_eq!(reasons(&on("a")), [(3, UnplacedReason::NoOffer)]);
+    assert_eq!(reasons(&on("b")), []);
+    assert!(on("b").net_cents > 0);
 }

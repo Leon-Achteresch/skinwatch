@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowLeftRight, Bell, BellRing, Bot, Boxes, Contrast, Crosshair, Download, Eye, EyeOff, Hammer, KeyRound, LayoutDashboard, LifeBuoy, type LucideIcon, PackageOpen, RefreshCw, Scale, Search, Settings2, Shirt, Store, UserRound } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowLeftRight, Bell, BellRing, Bot, Boxes, Contrast, Crosshair, Download, Eye, EyeOff, Hammer, KeyRound, LayoutDashboard, LifeBuoy, type LucideIcon, PackageOpen, RefreshCw, Scale, Search, Settings2, Shirt, Sparkles, Store, UserRound } from 'lucide-react'
 import { AnimatePresence, motion, useTransform } from 'motion/react'
 import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IconButton } from './components/ui/Button'
@@ -25,6 +25,9 @@ import { type Action, SearchPalette } from './features/search/SearchPalette'
 import { SettingsView } from './features/settings/SettingsView'
 import { RestartButton } from './features/settings/Updates'
 import { SkinPage } from './features/skin/SkinPage'
+import { LookRenderer } from './features/suggestions/LookRenderer'
+import { SuggestionsView } from './features/suggestions/SuggestionsView'
+import { useNewLooks } from './features/suggestions/useNewLooks'
 import { TradeUpsView } from './features/tradeups/TradeUpsView'
 import { TryOnView } from './features/tryon/TryOnView'
 import { errorCode, on } from './lib/api'
@@ -39,7 +42,7 @@ import { useAppState, useFreshInventory, useLiveUpdates } from './lib/queries'
 import { useRefreshPrices } from './lib/refresh'
 import { setTheme, useTheme } from './lib/theme'
 
-export type View = 'home' | 'inventory' | 'plan' | 'tradeups' | 'cases' | 'alerts' | 'markets' | 'loadout' | 'tryon' | 'profile' | 'settings'
+export type View = 'home' | 'inventory' | 'plan' | 'tradeups' | 'cases' | 'alerts' | 'markets' | 'loadout' | 'tryon' | 'suggestions' | 'profile' | 'settings'
 export type SettingsSection = 'account' | 'security' | 'steam' | 'ai' | 'notifications' | 'look' | 'app' | 'data' | 'help' | 'operator'
 export type AlertTab = 'goals' | 'bargains' | 'locks'
 
@@ -62,6 +65,7 @@ const VIEWS: { id: View; label: string; words?: string; icon: LucideIcon; compon
   { id: 'markets', label: 'Marktplätze', words: 'Gebühren Seiten', icon: Store, component: MarketsView },
   { id: 'loadout', label: 'Loadout', words: 'Ausrüstung bauen', icon: Crosshair, component: LoadoutView },
   { id: 'tryon', label: 'Anprobe', words: '3D ansehen', icon: Shirt, component: TryOnView },
+  { id: 'suggestions', label: 'Vorschläge', words: 'KI Look Idee bewerten Handschuhe passend', icon: Sparkles, component: SuggestionsView },
   { id: 'profile', label: 'Profil', words: 'Abzeichen Vitrine Name Bild', icon: UserRound, component: ProfileView },
   { id: 'settings', label: 'Einstellungen', icon: Settings2, component: SettingsView },
 ]
@@ -71,7 +75,7 @@ const VIEW_IDS = VIEWS.map(({ id }) => id)
 const KEYS = VIEW_IDS.slice(0, 9)
 const keyOf = (id: View) => (id === 'settings' ? ',' : KEYS.includes(id) ? String(KEYS.indexOf(id) + 1) : null)
 const TRADING: View[] = ['plan', 'tradeups', 'cases', 'alerts', 'markets']
-const GEAR: View[] = ['loadout', 'tryon']
+const GEAR: View[] = ['loadout', 'tryon', 'suggestions']
 const SIDEBAR: { title?: string; views: View[] }[] = [{ views: ['home', 'inventory'] }, { title: 'Handeln', views: TRADING }, { title: 'Ausrüstung', views: GEAR }]
 const TABS: { label: string; icon: LucideIcon; views: View[] }[] = [
   { label: 'Start', icon: LayoutDashboard, views: ['home'] },
@@ -128,6 +132,8 @@ export function App() {
     },
     [closeOverlays, setViewInHistory],
   )
+  const showLooks = useCallback(() => goTo('suggestions'), [goTo])
+  const waiting = useNewLooks(showLooks)
   useEarnBadges(goTo, !!state.data?.settings.onboardingDone)
   const theme = useTheme()
   const hides = usePrivate()
@@ -251,6 +257,7 @@ export function App() {
                     <Icon />
                   </ViewIcon>
                   <span className="relative flex-1 text-left">{text}</span>
+                  {id === 'suggestions' && waiting > 0 && <Waiting count={waiting} />}
                 </motion.button>
               ))}
             </div>
@@ -330,6 +337,7 @@ export function App() {
               >
                 {id === viewId && <ActivePill id="siblings" value={viewId} />}
                 <span className="relative">{text}</span>
+                {id === 'suggestions' && waiting > 0 && <span aria-hidden className="bg-accent absolute top-1.5 right-1.5 size-1.5 rounded-full" />}
               </button>
             ))}
           </nav>
@@ -405,6 +413,7 @@ export function App() {
           })}
         </div>
       </nav>
+      <LookRenderer />
       <SearchPalette actions={actions} open={searching} onClose={() => setSearching(false)} openItem={openItem} />
       <NotificationsPanel
         open={notified}
@@ -416,6 +425,19 @@ export function App() {
     </div>
   )
 }
+
+const Waiting = ({ count }: { count: number }) => (
+  <motion.span
+    key={count}
+    role="img"
+    aria-label={`${count} noch nicht bewertet`}
+    initial={{ scale: 0.3 }}
+    animate={{ scale: 1 }}
+    className="bg-accent text-on-accent money relative flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold"
+  >
+    {count}
+  </motion.span>
+)
 
 const WIGGLE = { type: 'spring', visualDuration: 0.25, bounce: 0.5 } as const
 

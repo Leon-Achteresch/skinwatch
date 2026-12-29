@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
@@ -6,11 +7,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use skinwatch_core::names::split_name;
 
+use super::looks::Found;
 use crate::Shared;
 use crate::routes::Failure;
 
 const MOST_OFFERS: usize = 5;
 const SHOWN_DAYS: usize = 30;
+const DAY_MS: i64 = 86_400_000;
 const NOISE: [&str; 9] = [
     "imageUrl",
     "avatarUrl",
@@ -223,6 +226,161 @@ fn all() -> Vec<Tool> {
             &["id"],
         ),
         (
+            "suggestions",
+            "Vorschläge und Geschmack",
+            "Alle Looks, die du dem Nutzer vorgeschlagen hast, mit seinen Antworten: liked true heißt besser, false heißt schlechter, dazu Kommentare. taste sammelt, was ihm gefällt und was nicht. Lies das, bevor du etwas Neues vorschlägst.",
+            Kind::Reads,
+            json!({}),
+            &[],
+        ),
+        (
+            "matching_skins",
+            "Farblich passende Skins",
+            "Sortiert alle Skins eines Platzes danach, wie gut ihre Farben zu anderen Skins oder zu Wunschfarben passen. score 100 passt perfekt, unter 40 beißt es sich eher. Neutrale Skins in Schwarz, Weiß oder Grau liegen bei 50.",
+            Kind::Reads,
+            json!({
+                "place": text("Waffe wie „AK-47“ oder knife, gloves, agent"),
+                "to": { "type": "array", "items": { "type": "string" }, "description": "Genaue Namen, zu denen es passen soll, zum Beispiel Messer und Handschuhe" },
+                "colors": { "type": "array", "items": { "type": "string" }, "description": "Wunschfarben wie „#ff4fa3“" },
+                "maxCents": number("Höchstpreis in Cent"),
+                "limit": number("Höchstens so viele, sonst 20"),
+            }),
+            &["place"],
+        ),
+        (
+            "skin_pictures",
+            "Bilder von Skins",
+            "Zeigt dir die Vorschaubilder von bis zu 8 Skins, damit du Farben und Muster selbst beurteilen kannst.",
+            Kind::Reads,
+            json!({ "names": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string" }, "description": "Genaue Namen" } }),
+            &["names"],
+        ),
+        (
+            "try_on",
+            "Look vorschlagen",
+            "Zieht dem Nutzer in der App einen Look an und legt ihn unter Vorschläge ab. Er sieht jede Waffe in 3D in der Hand mit den Handschuhen, dem Messer und dem Agent und bewertet jedes Teil mit besser oder schlechter. Gib für einen Platz bis zu 4 Skins an, wenn er wählen soll, zum Beispiel 3 Handschuhe. Mit id änderst du einen Vorschlag, skins ist dann die ganze neue Liste. Danach look_at zum Selbstansehen und wait_for_answer für die Antwort.",
+            Kind::Writes,
+            json!({
+                "id": number("Nur zum Ändern: id aus suggestions"),
+                "name": text("Kurzer Name, höchstens 60 Zeichen"),
+                "note": text("Warum das zusammenpasst, 1 bis 2 einfache Sätze"),
+                "skins": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 30,
+                    "items": {
+                        "type": "object",
+                        "required": ["name"],
+                        "properties": {
+                            "name": text("Genauer Name mit Abnutzung"),
+                            "floatValue": { "type": "number", "minimum": 0, "maximum": 1, "description": "Muss zur Abnutzung passen" },
+                            "paintSeed": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "Muster" },
+                            "stickers": { "type": "array", "maxItems": 5, "items": { "type": "string" }, "description": "Genaue Namen wie „Sticker | Crown (Foil)“" },
+                        },
+                    },
+                },
+            }),
+            &["name", "skins"],
+        ),
+        (
+            "look_at",
+            "Vorschlag ansehen",
+            "Zeigt dir, wie ein Vorschlag aussieht: 3D-Bilder aus der Hand, wenn die App des Nutzers offen ist, sonst Vorschaubilder der Teile. Prüf damit, ob die Farben wirklich zusammenpassen.",
+            Kind::Reads,
+            json!({ "id": number("id aus try_on oder suggestions"), "weapon": text("Nur diese Waffe, zum Beispiel „AWP“") }),
+            &["id"],
+        ),
+        (
+            "wait_for_answer",
+            "Auf die Antwort warten",
+            "Wartet bis zu 45 Sekunden, bis der Nutzer den Vorschlag in der App bewertet hat. answered false heißt noch keine Antwort: Ruf es noch einmal auf oder frag im Chat nach.",
+            Kind::Reads,
+            json!({ "id": number("id des Vorschlags"), "seconds": { "type": "integer", "minimum": 1, "maximum": 45, "default": 45 } }),
+            &["id"],
+        ),
+        (
+            "remove_suggestion",
+            "Vorschlag löschen",
+            "Löscht einen Vorschlag für immer, samt Bewertung.",
+            Kind::Writes,
+            json!({ "id": number("id aus suggestions") }),
+            &["id"],
+        ),
+        (
+            "sites",
+            "Marktplätze",
+            "Alle Marktplätze mit Gebühren. registered heißt: Dort hat der Nutzer schon ein Konto, diese Seiten zuerst nehmen. payoutPossible heißt: Geld lässt sich auszahlen. balanceReusable heißt: Mit dem Erlös lässt sich dort direkt einkaufen.",
+            Kind::Reads,
+            json!({}),
+            &[],
+        ),
+        (
+            "set_site",
+            "Marktplatz einstellen",
+            "Merkt sich, ob der Nutzer auf einem Marktplatz angemeldet ist oder ob er ihn benutzen will. Nur ändern, wenn er es gesagt hat.",
+            Kind::Writes,
+            json!({
+                "id": text("id aus sites"),
+                "registered": { "type": "boolean", "description": "Hat dort ein Konto" },
+                "enabled": { "type": "boolean", "description": "Soll in Preisen und Plänen vorkommen" },
+            }),
+            &["id"],
+        ),
+        (
+            "prices",
+            "Preise aller Anbieter",
+            "Was ein Skin auf jedem Marktplatz gerade kostet und einbringt, nach allen Gebühren. Seiten mit Konto stehen mit registered dabei.",
+            Kind::Reads,
+            json!({ "name": text("Genauer Name"), "quantity": number("Stückzahl, sonst 1") }),
+            &["name"],
+        ),
+        (
+            "one_site",
+            "Alles auf einer Seite",
+            "Vergleicht je Marktplatz, ob sich dort alles auf einmal erledigen lässt: verkaufen, vom Erlös kaufen und den Rest auszahlen. Die beste Seite zuerst, Seiten mit Konto werden bevorzugt. netCents ist, was am Ende übrig bleibt oder fehlt. Ohne Angaben gilt die Beobachtungsliste.",
+            Kind::Reads,
+            json!({
+                "buy": { "type": "array", "items": { "type": "string" }, "description": "Genaue Namen zum Kaufen" },
+                "sell": { "type": "array", "items": { "type": "string" }, "description": "Genaue Namen zum Verkaufen, am besten aus inventory" },
+                "loadoutId": number("Kauft, was für dieses Loadout noch fehlt"),
+                "suggestionId": number("Kauft, was für diesen Vorschlag noch fehlt"),
+                "instantOnly": { "type": "boolean", "default": false, "description": "Nur sofort verkaufen oder direkt tauschen, nicht einstellen und warten" },
+                "limit": number("Höchstens so viele Seiten, sonst 6"),
+            }),
+            &[],
+        ),
+        (
+            "single_pieces",
+            "Einzelne Angebote",
+            "Einzelne Stücke eines Skins auf CSFloat mit Float, Muster, Stickern und Link zum Angebot.",
+            Kind::Reads,
+            json!({
+                "name": text("Genauer Name"),
+                "order": { "type": "string", "enum": ["lowestPrice", "bestDeal", "lowestFloat", "highestFloat", "newest"], "default": "lowestPrice" },
+                "minFloat": { "type": "number", "minimum": 0, "maximum": 1 },
+                "maxFloat": { "type": "number", "minimum": 0, "maximum": 1 },
+                "paintSeed": { "type": "integer", "minimum": 0, "maximum": 1000 },
+                "maxPriceCents": number("Höchstpreis in Cent"),
+            }),
+            &["name"],
+        ),
+        (
+            "price_history",
+            "Preisverlauf",
+            "Tiefster Preis je Tag über alle Marktplätze und die Verkäufe der letzten Zeit.",
+            Kind::Reads,
+            json!({ "name": text("Genauer Name"), "days": number("Wie viele Tage zurück, sonst 30") }),
+            &["name"],
+        ),
+        (
+            "refresh_inventory",
+            "Inventar neu laden",
+            "Holt das Steam-Inventar des Nutzers neu, zum Beispiel nach einem Kauf.",
+            Kind::Writes,
+            json!({}),
+            &[],
+        ),
+        (
             "find_trade_ups",
             "Lohnende Trade-Ups",
             "Trade-Ups aus lauter gleichen Skins, die nach allen Gebühren im Schnitt Gewinn machen, der höchste Gewinn je Einsatz zuerst.",
@@ -324,7 +482,7 @@ fn grade(item: &Value) -> Option<&'static str> {
     known.filter(|_| is_weapon_skin).map(|(_, grade)| *grade)
 }
 
-fn slim(value: Value) -> Value {
+pub fn slim(value: Value) -> Value {
     match value {
         Value::Array(rows) => rows.into_iter().map(slim).collect(),
         Value::Object(fields) if fields.contains_key("rarityColor") => {
@@ -347,7 +505,7 @@ fn slim(value: Value) -> Value {
     }
 }
 
-fn rows(value: &Value) -> impl Iterator<Item = &Value> {
+pub fn rows(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
 }
 
@@ -355,7 +513,7 @@ fn first(value: &Value, most: usize) -> Value {
     rows(value).take(most).cloned().collect()
 }
 
-fn contains(value: &Value, query: &str) -> bool {
+pub fn contains(value: &Value, query: &str) -> bool {
     let text = value.as_str().unwrap_or_default();
     text.to_lowercase().contains(&query.to_lowercase())
 }
@@ -462,7 +620,7 @@ fn owned(item: &Value) -> Value {
     }))
 }
 
-fn given<T: DeserializeOwned>(args: Value) -> Result<T, Failure> {
+pub fn given<T: DeserializeOwned>(args: Value) -> Result<T, Failure> {
     let args = match args {
         Value::Null => Value::Object(Map::new()),
         args => args,
@@ -485,8 +643,27 @@ struct Named {
 }
 
 #[derive(Deserialize)]
-struct Numbered {
-    id: i64,
+pub struct Numbered {
+    pub id: i64,
+}
+
+#[derive(Deserialize)]
+struct Site {
+    id: String,
+    registered: Option<bool>,
+    enabled: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct Priceless {
+    name: String,
+    quantity: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct Past {
+    name: String,
+    days: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -560,6 +737,13 @@ struct Planned {
 
 const MOST_PICKS: usize = 11;
 
+pub fn place_of(place: &str) -> (&str, Option<&str>) {
+    match GEAR.contains(&place) {
+        true => (place, None),
+        false => ("rifle", Some(place)),
+    }
+}
+
 fn picks(skins: &[Pick]) -> Vec<Value> {
     let each = skins.iter().flat_map(|skin| {
         let pick =
@@ -569,13 +753,15 @@ fn picks(skins: &[Pick]) -> Vec<Value> {
     each.take(MOST_PICKS).collect()
 }
 
-struct Caller<'a> {
-    shared: &'a Arc<Shared>,
-    guest: Option<String>,
+pub struct Caller<'a> {
+    pub shared: &'a Arc<Shared>,
+    pub guest: Option<String>,
+    pub device: String,
+    pub author: String,
 }
 
 impl Caller<'_> {
-    async fn ask(&self, command: &str, args: Value) -> Result<Value, Failure> {
+    pub async fn ask(&self, command: &str, args: Value) -> Result<Value, Failure> {
         let backend = &self.shared.backend;
         let answer = backend.dispatch(self.guest.clone(), command.into(), args);
         Ok(answer.await?)
@@ -679,6 +865,90 @@ impl Caller<'_> {
         })))
     }
 
+    async fn registered(&self) -> Result<Vec<Value>, Failure> {
+        let state = self.ask("get_state", json!({})).await?;
+        let markets = rows(&state["markets"]).filter(|market| market["registered"] == true);
+        Ok(markets.map(|market| market["info"]["id"].clone()).collect())
+    }
+
+    async fn sites(&self) -> Result<Value, Failure> {
+        let state = self.ask("get_state", json!({})).await?;
+        let sites = rows(&state["markets"]).map(|market| {
+            let (info, fees) = (&market["info"], &market["fees"]);
+            json!({
+                "id": info["id"],
+                "name": info["name"],
+                "url": info["url"],
+                "registered": market["registered"],
+                "enabled": market["enabled"],
+                "prices": market["health"],
+                "canSell": info["canSell"],
+                "canBuy": info["canBuy"],
+                "tradesSkins": info["tradeValue"],
+                "sellFeePercent": fees["sellBps"].as_f64().map(|bps| bps / 100.0),
+                "payoutPossible": fees["payoutPossible"],
+                "payoutFeePercent": fees["payoutBps"].as_f64().map(|bps| bps / 100.0),
+                "payoutFromCents": fees["payoutMinCents"],
+                "balanceReusable": fees["balanceReusable"],
+            })
+        });
+        let mut sites: Vec<_> = sites.collect();
+        sites.sort_by_key(|site| (site["registered"] != true, site["enabled"] != true));
+        Ok(slim(json!(sites)))
+    }
+
+    async fn set_site(&self, wanted: Site) -> Result<Value, Failure> {
+        if let Some(registered) = wanted.registered {
+            let args = json!({ "id": wanted.id, "registered": registered });
+            self.ask("set_market_registered", args).await?;
+        }
+        if let Some(enabled) = wanted.enabled {
+            let args = json!({ "id": wanted.id, "enabled": enabled });
+            self.ask("set_market_enabled", args).await?;
+        }
+        Ok(json!("Gespeichert"))
+    }
+
+    async fn prices(&self, wanted: Priceless) -> Result<Value, Failure> {
+        let quantity = wanted.quantity.unwrap_or(1);
+        let args = json!({ "name": wanted.name, "quantity": quantity });
+        let found = self.ask("compare_item", args).await?;
+        let registered = self.registered().await?;
+        let side = |offers: &Value| -> Value {
+            let offers = rows(offers).map(|offer| {
+                let mut offer = offer.clone();
+                offer["registered"] = json!(registered.contains(&offer["marketId"]));
+                offer
+            });
+            offers.collect()
+        };
+        Ok(slim(json!({
+            "name": wanted.name,
+            "buy": side(&found["buy"]),
+            "sell": side(&found["sell"]),
+            "sellNow": side(&found["sellNow"]),
+        })))
+    }
+
+    async fn history(&self, wanted: Past) -> Result<Value, Failure> {
+        let days = wanted.days.unwrap_or(30);
+        let args = json!({ "name": wanted.name, "days": days });
+        let found = self.ask("item_history", args).await?;
+        let mut by_day: BTreeMap<i64, i64> = BTreeMap::new();
+        for point in rows(&found["points"]) {
+            let day = point["at"].as_i64().unwrap_or_default() / DAY_MS * DAY_MS;
+            if let Some(cents) = point["askCents"].as_i64() {
+                let lowest = by_day.entry(day).or_insert(cents);
+                *lowest = cents.min(*lowest);
+            }
+        }
+        let days = by_day.iter();
+        let days = days.map(|(day, cents)| json!({ "day": day, "lowCents": cents }));
+        Ok(slim(
+            json!({ "name": wanted.name, "days": days.collect::<Vec<_>>(), "sales": found["sales"] }),
+        ))
+    }
+
     async fn plan(&self) -> Result<Value, Failure> {
         let state = self.ask("get_state", json!({})).await?;
         let options = json!({ "options": state["settings"]["planOptions"] });
@@ -688,10 +958,7 @@ impl Caller<'_> {
     }
 
     async fn options(&self, wanted: Place) -> Result<Value, Failure> {
-        let (group, weapon) = match GEAR.contains(&wanted.place.as_str()) {
-            true => (wanted.place.as_str(), None),
-            false => ("rifle", Some(&wanted.place)),
-        };
+        let (group, weapon) = place_of(&wanted.place);
         let args = json!({ "group": group, "weapon": weapon });
         let known = self.ask("loadout_options", args).await?;
         let query = wanted.query.unwrap_or_default();
@@ -784,6 +1051,30 @@ impl Caller<'_> {
             }
             "save_trade_up" => Ok(trade_up(&self.save_trade_up(given(args)?).await?)),
             "delete_trade_up" => self.delete("remove_trade_up", args).await,
+            "sites" => self.sites().await,
+            "set_site" => self.set_site(given(args)?).await,
+            "prices" => self.prices(given(args)?).await,
+            "single_pieces" => {
+                let mut query = args;
+                for (field, usual) in [
+                    ("order", json!("lowestPrice")),
+                    ("minFloat", Value::Null),
+                    ("maxFloat", Value::Null),
+                    ("paintSeed", Value::Null),
+                    ("maxPriceCents", Value::Null),
+                ] {
+                    if query[field].is_null() {
+                        query[field] = usual;
+                    }
+                }
+                let found = self.ask("float_offers", json!({ "query": query })).await?;
+                Ok(slim(found))
+            }
+            "price_history" => self.history(given(args)?).await,
+            "refresh_inventory" => {
+                self.ask("refresh_inventory", json!({})).await?;
+                self.inventory(given(json!({}))?).await
+            }
             _ => Err(Failure::not_found()),
         }
     }
@@ -795,14 +1086,12 @@ impl Caller<'_> {
     }
 }
 
-pub async fn call(
-    shared: &Arc<Shared>,
-    guest: Option<String>,
-    name: &str,
-    args: Value,
-) -> Option<Result<Value, Failure>> {
+pub async fn call(caller: Caller<'_>, name: &str, args: Value) -> Option<Result<Found, Failure>> {
     if !all().iter().any(|(known, ..)| *known == name) {
         return None;
     }
-    Some(Caller { shared, guest }.run(name, args).await)
+    if let Some(found) = Box::pin(caller.run_look(name, args.clone())).await {
+        return Some(found);
+    }
+    Some(caller.run(name, args).await.map(Found::from))
 }

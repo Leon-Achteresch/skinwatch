@@ -295,6 +295,8 @@ pub struct PlanOptions {
     pub max_markets: Option<u32>,
     pub instant_only: bool,
     pub confirmed_fees_only: bool,
+    #[serde(default)]
+    pub only_registered: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -377,6 +379,26 @@ pub struct Plan {
     pub stuck_cents: Cents,
     #[ts(type = "number")]
     pub computed_at: UnixMs,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SiteDeal {
+    pub market_id: String,
+    pub market_name: String,
+    pub registered: bool,
+    pub payout_possible: bool,
+    pub balance_reusable: bool,
+    pub plan: Plan,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SiteWish {
+    pub name: String,
+    pub quantity: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -610,6 +632,7 @@ pub struct MarketStatus {
     pub fees: FeeProfile,
     pub fees_customized: bool,
     pub enabled: bool,
+    pub registered: bool,
     pub has_key: bool,
     pub health: MarketHealth,
     pub error: Option<String>,
@@ -636,6 +659,7 @@ impl Default for PlanOptions {
             max_markets: Some(3),
             instant_only: false,
             confirmed_fees_only: false,
+            only_registered: false,
         }
     }
 }
@@ -888,6 +912,93 @@ pub struct LoadoutOption {
     #[serde(flatten)]
     pub skin: SkinHit,
     pub collections: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SkinMatch {
+    #[serde(flatten)]
+    pub option: LoadoutOption,
+    pub score: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LookPick {
+    pub name: String,
+    #[serde(default)]
+    pub float_value: Option<f64>,
+    #[serde(default)]
+    pub paint_seed: Option<u32>,
+    #[serde(default)]
+    pub stickers: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LookDraft {
+    #[ts(type = "number | null")]
+    pub id: Option<i64>,
+    pub name: String,
+    pub note: Option<String>,
+    pub author: Option<String>,
+    pub skins: Vec<LookPick>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LookPiece {
+    pub item: CatalogItem,
+    pub float_value: Option<f64>,
+    pub paint_seed: Option<u32>,
+    pub stickers: Vec<ShownSticker>,
+    pub buy: Option<PriceRange>,
+    pub owned: bool,
+    pub liked: Option<bool>,
+    pub comment: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Look {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub name: String,
+    pub note: Option<String>,
+    pub author: Option<String>,
+    #[ts(type = "number")]
+    pub updated_at: UnixMs,
+    #[ts(type = "number | null")]
+    pub answered_at: Option<UnixMs>,
+    pub liked: Option<bool>,
+    pub comment: Option<String>,
+    pub pictures: Vec<String>,
+    pub pieces: Vec<LookPiece>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PieceAnswer {
+    pub name: String,
+    pub liked: Option<bool>,
+    pub comment: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LookAnswer {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub liked: Option<bool>,
+    pub comment: Option<String>,
+    pub pieces: Vec<PieceAnswer>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]

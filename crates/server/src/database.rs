@@ -971,6 +971,13 @@ mod tests {
                 "name": "Mia", "picture": "photo", "photo": "data:image/webp;base64,AAAA",
                 "favorite": "AK-47 | Redline", "badges": { "goal": START + 5, "steam": START }, "since": START,
             },
+            "looks": [
+                { "id": 6, "name": "Pink", "note": "Passt zum Messer", "author": "Claude", "updated_at": START, "answered_at": START + 9,
+                  "liked": true, "comment": null,
+                  "picks": [{ "name": "AWP | Asiimov (Field-Tested)", "floatValue": 0.2, "paintSeed": null,
+                              "stickers": ["Sticker | Crown (Foil)"], "liked": false, "comment": "Zu \"orange\"" }] },
+            ],
+            "registered": ["csfloat", "steam"],
         });
         let data = serde_json::from_value(given.clone()).unwrap();
         assert_eq!(json!(data), given);

@@ -261,7 +261,7 @@ impl Backend for Arc<Accounts> {
         let accounts = Arc::clone(self);
         async move {
             let room = accounts.room(guest.as_deref()).await?;
-            room.engine.sticker_picture(&name).await
+            room.engine.catalog_picture(&name).await
         }
         .boxed()
     }

@@ -18,6 +18,7 @@ import { MOCK_CHARM, mockFloats, mockStickers } from './mockFloats'
 import { mockImage } from './mockImages'
 import { mockInsights } from './mockInsights'
 import { LOADOUT_ITEMS, mockLoadouts } from './mockLoadouts'
+import { mockLooks } from './mockLooks'
 import { mockTradeUps } from './mockTradeUps'
 import type { ConnectionStatus } from './platform'
 import { hasPhases, WEARS } from './skins'
@@ -167,7 +168,7 @@ export function createMockBackend(): Backend {
       refreshMinutes: 10,
       notifications: true,
       autostart: false,
-      planOptions: { maxMarkets: 3, instantOnly: false, confirmedFeesOnly: false },
+      planOptions: { maxMarkets: 3, instantOnly: false, confirmedFeesOnly: false, onlyRegistered: false },
       onboardingDone: !location.search.includes('onboarding'),
       muted: [],
     },
@@ -188,6 +189,7 @@ export function createMockBackend(): Backend {
       fees: { ...FEES, ...fees },
       feesCustomized: false,
       enabled: true,
+      registered: !empty && id === 'csfloat',
       hasKey: id === 'csfloat' && !location.search.includes('nokey'),
       health: 'ok',
       error: null,
@@ -399,13 +401,12 @@ export function createMockBackend(): Backend {
       })
       .sort((a, b) => a.edition.localeCompare(b.edition) || (a.phase ?? '').localeCompare(b.phase ?? '') || WEARS.findIndex(({ name: wear }) => wear === a.wear) - WEARS.findIndex(({ name: wear }) => wear === b.wear))
 
-  const plan = (): Plan => {
-    const steps = entries
-      .filter((candidate) => candidate.inPlan)
+  const planOf = (wanted: Pick<WatchEntry, 'id' | 'side' | 'item' | 'quantity'>[], marketId?: string): Plan => {
+    const steps = wanted
       .flatMap((candidate) => {
         const comparison = compare(candidate.item.name)
         const offer = (candidate.side === 'sell' ? comparison.sell : comparison.buy).find(
-          (option) => candidate.side === 'buy' || !option.warnings.includes('noPayoutToGermany'),
+          (option) => (candidate.side === 'buy' || !option.warnings.includes('noPayoutToGermany')) && (marketId ?? option.marketId) === option.marketId,
         )
         if (!offer) return []
         const { side, id: entryId, item, quantity } = candidate
@@ -423,7 +424,9 @@ export function createMockBackend(): Backend {
     return {
       steps,
       cashFlows: cashFlows.map(({ stuckCents: _, ...flow }) => flow),
-      unplaced: [],
+      unplaced: wanted
+        .filter(({ id }) => !steps.some(({ entryId }) => entryId === id))
+        .map(({ id, side, item }) => ({ entryId: id, side, item, reason: 'noOffer' })),
       proceedsCents: total('proceedsCents'),
       purchasesCents: total('purchasesCents'),
       feesCents: total('feesCents'),
@@ -555,10 +558,40 @@ export function createMockBackend(): Backend {
       entries = entries.filter((candidate) => candidate.id !== id)
       return null
     },
-    compute_plan: plan,
+    compute_plan: () => planOf(entries.filter(({ inPlan }) => inPlan)),
     ...insights,
     ...mockTradeUps(insights.check_contract, () => emit('trade-ups-updated', null), empty),
     ...depot.commands,
+    ...mockLooks({
+      byName,
+      rangeOf: (name) => variantsOf(name).find(({ item }) => item.name === name)?.buy ?? null,
+      isOwned: (name) => inventory.some(({ item }) => item.name === name),
+      changed: () => emit('looks-updated', null),
+      empty,
+    }),
+    match_skins: ({ wish }) => {
+      const options = implementation.loadout_options({ group: wish.group, weapon: wish.weapon })
+      return options
+        .toSorted((a, b) => b.item.name.length - a.item.name.length)
+        .slice(0, wish.limit)
+        .map((option, index) => ({ ...option, score: Math.max(0, 94 - index * 6) }))
+    },
+    one_site_deals: ({ buy, sell }) => {
+      const wanted = [...buy.map((wish) => ({ ...wish, side: 'buy' as const })), ...sell.map((wish) => ({ ...wish, side: 'sell' as const }))].map(
+        ({ name, quantity, side }, index) => ({ id: index + 1, side, item: byName(name), quantity }),
+      )
+      return live()
+        .map(({ info, registered, fees }) => ({
+          marketId: info.id,
+          marketName: info.name,
+          registered,
+          payoutPossible: fees.payoutPossible,
+          balanceReusable: fees.balanceReusable,
+          plan: planOf(wanted, info.id),
+        }))
+        .filter(({ plan }) => plan.steps.length > 0)
+        .sort((a, b) => a.plan.unplaced.length - b.plan.unplaced.length || Number(b.registered) - Number(a.registered) || b.plan.netCents - a.plan.netCents)
+    },
     ...mockLoadouts(known, variantsOf, () => emit('loadouts-updated', null), empty),
     get_inventory: () => {
       if (limited || !state.account) return { items: [], totalBestCents: 0, hiddenCount: 0, fetchedAt: null }
@@ -601,6 +634,10 @@ export function createMockBackend(): Backend {
       market.enabled = enabled
       const seed = MARKET_SEEDS.find(([seedId]) => seedId === id)!
       market.health = enabled ? (seed[3].health ?? 'ok') : 'disabled'
+      return null
+    },
+    set_market_registered: ({ id, registered }) => {
+      state.markets.find((candidate) => candidate.info.id === id)!.registered = registered
       return null
     },
     set_market_key: ({ id, key }) => {

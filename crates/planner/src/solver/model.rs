@@ -53,6 +53,7 @@ pub struct Model<'p> {
     pub lots: Vec<WalletLot>,
     pub max_sites: usize,
     pub site_penalty: Cents,
+    pub extra_penalties: &'p [Cents],
     pub missing_cost: f64,
 }
 
@@ -72,7 +73,7 @@ impl<'p> Model<'p> {
                 source_lots: item.lots.len(),
             });
         }
-        limit_undecided_weights(&mut wallets, &demands, &lots, problem.site_penalty);
+        limit_undecided_weights(&mut wallets, &demands, &lots, problem);
         Self {
             sites: &problem.sites,
             missing_cost: cost_above_any_plan(problem, &demands, &lots),
@@ -81,7 +82,13 @@ impl<'p> Model<'p> {
             lots,
             max_sites: problem.max_sites.unwrap_or(usize::MAX),
             site_penalty: problem.site_penalty,
+            extra_penalties: &problem.extra_penalties,
         }
+    }
+
+    pub fn penalty_at(&self, wallet: usize) -> f64 {
+        let extra = self.extra_penalties.get(self.wallets[wallet].site);
+        (self.site_penalty + extra.copied().unwrap_or_default()) as f64
     }
 
     pub fn wallet_cash(&self, wallet: usize, balance: Cents) -> Cents {
@@ -196,7 +203,7 @@ fn limit_undecided_weights(
     wallets: &mut [Wallet],
     demands: &[Demand],
     lots: &[WalletLot],
-    site_penalty: Cents,
+    problem: &Problem,
 ) {
     let wallet_sites: Vec<usize> = wallets.iter().map(|wallet| wallet.site).collect();
     let mut largest_sales = vec![0; wallets.len()];
@@ -213,7 +220,8 @@ fn limit_undecided_weights(
     let wallets_at = |site: usize| wallet_sites.iter().filter(|other| **other == site).count();
     for (index, wallet) in wallets.iter_mut().enumerate() {
         let own_penalty = if wallets_at(wallet.site) == 1 {
-            site_penalty as f64
+            let extra = problem.extra_penalties.get(wallet.site);
+            (problem.site_penalty + extra.copied().unwrap_or_default()) as f64
         } else {
             0.0
         };
@@ -249,5 +257,6 @@ fn cost_above_any_plan(problem: &Problem, demands: &[Demand], lots: &[WalletLot]
             (fees + problem.site_penalty) as f64
         })
         .sum();
-    2.0 * (traded + fixed_costs) + 1.0
+    let extra: Cents = problem.extra_penalties.iter().sum();
+    2.0 * (traded + fixed_costs + extra as f64) + 1.0
 }

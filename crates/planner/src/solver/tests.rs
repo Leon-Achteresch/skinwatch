@@ -188,6 +188,7 @@ fn problem_of(input: Input) -> Problem {
         items: sells.chain(buys).collect(),
         max_sites: input.options.max_sites,
         site_penalty: input.options.site_penalty,
+        extra_penalties: Vec::new(),
         sites,
     }
 }
@@ -197,12 +198,13 @@ struct Result {
     missing: u64,
     net: Cents,
     sites: usize,
+    extra: Cents,
     small_orders: usize,
 }
 
 impl Result {
     fn value(&self, problem: &Problem) -> Cents {
-        self.net - problem.site_penalty * self.sites.max(1) as Cents
+        self.net - self.extra - problem.site_penalty * self.sites.max(1) as Cents
     }
 
     fn rank(&self, problem: &Problem) -> (std::cmp::Reverse<u64>, Cents) {
@@ -242,6 +244,12 @@ fn result_of(problem: &Problem, units: &[Vec<u32>]) -> Result {
         missing,
         net,
         sites: totals.iter().filter(|(_, _, used)| *used).count(),
+        extra: totals
+            .iter()
+            .zip(&problem.extra_penalties)
+            .filter(|((_, _, used), _)| *used)
+            .map(|(_, extra)| extra)
+            .sum(),
         small_orders: totals
             .iter()
             .zip(&problem.sites)
@@ -380,6 +388,7 @@ fn a_site_that_keeps_sales_and_purchases_apart_costs_its_penalty_only_once() {
         ],
         max_sites: None,
         site_penalty: 140,
+        extra_penalties: Vec::new(),
     };
     let best = brute_force(&problem);
     assert_eq!(best.value(&problem), -433);
@@ -450,17 +459,21 @@ fn any_problem() -> impl Strategy<Value = Problem> {
                 prop::collection::vec(any_item(Side::Buy, sites), 0..=3),
                 prop::option::weighted(0.4, 0usize..=2),
                 prop_oneof![Just(0), 1..200i64],
+                prop::collection::vec(prop_oneof![Just(0), 1..900i64], sites),
             )
         })
-        .prop_map(|(sites, mut items, buys, max_sites, site_penalty)| {
-            items.extend(buys);
-            Problem {
-                sites,
-                items,
-                max_sites,
-                site_penalty,
-            }
-        })
+        .prop_map(
+            |(sites, mut items, buys, max_sites, site_penalty, extra_penalties)| {
+                items.extend(buys);
+                Problem {
+                    sites,
+                    items,
+                    max_sites,
+                    site_penalty,
+                    extra_penalties,
+                }
+            },
+        )
 }
 
 proptest! {
@@ -573,6 +586,9 @@ fn large_problem(seed: u64, sites: usize, items: usize, max_sites: Option<usize>
         items,
         max_sites,
         site_penalty: 100,
+        extra_penalties: (0..sites)
+            .map(|site| if site % 3 == 0 { 0 } else { 500 })
+            .collect(),
     }
 }
 

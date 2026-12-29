@@ -3,4 +3,4 @@ import type { FeeProfile } from "./FeeProfile";
 import type { MarketHealth } from "./MarketHealth";
 import type { MarketInfo } from "./MarketInfo";
 
-export type MarketStatus = { info: MarketInfo, fees: FeeProfile, feesCustomized: boolean, enabled: boolean, hasKey: boolean, health: MarketHealth, error: string | null, itemCount: number, updatedAt: number | null, };
+export type MarketStatus = { info: MarketInfo, fees: FeeProfile, feesCustomized: boolean, enabled: boolean, registered: boolean, hasKey: boolean, health: MarketHealth, error: string | null, itemCount: number, updatedAt: number | null, };

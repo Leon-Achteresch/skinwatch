@@ -1,4 +1,4 @@
-import { Check, ListChecks, type LucideIcon, ShoppingCart, Tag, Undo2, WandSparkles } from 'lucide-react'
+import { Check, ListChecks, type LucideIcon, PackageCheck, ShoppingCart, Tag, Undo2, WandSparkles } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Loadout } from '@/bindings/Loadout'
 import type { LoadoutSlot } from '@/bindings/LoadoutSlot'
@@ -37,10 +37,11 @@ interface SummaryProps {
   onUndo: (fit: FitResult) => void
   onAddMissing: () => void
   onShowPlan: () => void
+  onTrade: () => void
 }
 
 export function Summary({
-  loadout, choices, ownedNames, toBuyCount, fit, saving, adding, highlight, onHighlight, onBudget, onFit, onUndo, onAddMissing, onShowPlan,
+  loadout, choices, ownedNames, toBuyCount, fit, saving, adding, highlight, onHighlight, onBudget, onFit, onUndo, onAddMissing, onShowPlan, onTrade,
 }: SummaryProps) {
   const { owned, missing, ownedCents, missingCents, unpriced, unpricedInAll } = summarize(choices)
   const { budgetCents, slots } = loadout
@@ -133,6 +134,11 @@ export function Summary({
             </Button>
           )}
         </div>
+      )}
+      {missing.length > 0 && (
+        <Button className="mt-2 w-full" onClick={onTrade}>
+          <PackageCheck className="size-4" aria-hidden /> Alles auf einer Seite tauschen
+        </Button>
       )}
     </Card>
   )

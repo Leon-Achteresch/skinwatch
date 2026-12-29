@@ -272,6 +272,21 @@ impl Shared {
         closed
     }
 
+    fn is_watched(&self, guest: Option<&str>) -> bool {
+        let listeners: Vec<String> = {
+            let streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+            let open = streams.iter().filter(|stream| !stream.open.is_closed());
+            open.map(|stream| stream.listener.clone()).collect()
+        };
+        let devices = self.devices();
+        listeners.iter().any(|listener| match guest {
+            Some(guest) => listener == guest,
+            None => devices
+                .get(listener)
+                .is_some_and(|device| device.guest().is_none()),
+        })
+    }
+
     fn is_encrypted(&self) -> bool {
         self.public_url
             .as_ref()

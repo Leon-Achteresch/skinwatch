@@ -28,7 +28,7 @@ export function AiCard({ goTo }: Pick<ViewProps, 'goTo'>) {
         </motion.span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-semibold">{latest ? `${latest.name}${more}` : 'Verbinde deine KI'}</span>
-          <span className="text-soft block text-xs">{latest ? `Zuletzt aktiv: ${formatAgo(latest.lastSeenAt)}` : 'Sie baut dir Loadouts und Trade-Ups'}</span>
+          <span className="text-soft block text-xs">{latest ? `Zuletzt aktiv: ${formatAgo(latest.lastSeenAt)}` : 'Sie zieht dir Looks an und baut Loadouts'}</span>
         </span>
         <ArrowRight className="text-dim size-4 shrink-0" aria-hidden />
       </motion.button>

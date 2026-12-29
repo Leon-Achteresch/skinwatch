@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -15,6 +15,7 @@ use tokio::time::{sleep, timeout};
 use crate::contribute::is_name;
 use crate::db::{self, Db, json};
 use crate::depot::{StoredNotice, StoredPurchase};
+use crate::looks::{self, StoredLook};
 use crate::profile::{self, StoredProfile};
 use crate::state::{Entry, StoredInventory};
 use crate::{Engine, EngineError, EngineEvent, commands, loadouts, refresh, trade_ups};
@@ -42,10 +43,12 @@ pub struct AccountData {
     pub alerts: Vec<StoredAlert>,
     pub loadouts: Vec<LoadoutDraft>,
     pub trade_ups: Vec<TradeUp>,
+    pub looks: Vec<StoredLook>,
     pub settings: Option<Settings>,
     pub steam: Option<SteamAccount>,
     pub inventory: Option<StoredInventory>,
     pub enabled: BTreeMap<String, bool>,
+    pub registered: BTreeSet<String>,
     pub fees: BTreeMap<String, FeeProfile>,
     pub purchases: Vec<StoredPurchase>,
     pub depot_days: Vec<DepotDay>,
@@ -96,10 +99,12 @@ fn read(connection: &Connection) -> rusqlite::Result<AccountData> {
             })
             .collect(),
         trade_ups: trade_ups::stored(connection)?,
+        looks: looks::stored(connection)?,
         settings: db::get(connection, "settings")?,
         steam: db::get(connection, "account")?,
         inventory: db::get(connection, "inventory")?,
         enabled: db::get(connection, "enabled")?.unwrap_or_default(),
+        registered: db::get(connection, "registered")?.unwrap_or_default(),
         fees: db::get(connection, "fees")?.unwrap_or_default(),
         purchases: db::purchases(connection)?,
         depot_days: db::depot_days(connection)?,
@@ -129,6 +134,7 @@ fn replace(connection: &Connection, data: &AccountData) -> rusqlite::Result<()> 
         db::insert_loadout(connection, loadout, usize::MAX)?;
     }
     trade_ups::store(connection, &data.trade_ups)?;
+    looks::store(connection, &data.looks)?;
     for purchase in &data.purchases {
         db::insert_purchase(connection, purchase)?;
     }
@@ -143,6 +149,7 @@ fn replace(connection: &Connection, data: &AccountData) -> rusqlite::Result<()> 
     put(connection, "account", data.steam.as_ref().map(json))?;
     put(connection, "inventory", data.inventory.as_ref().map(json))?;
     db::put(connection, "enabled", &json(&data.enabled))?;
+    db::put(connection, "registered", &json(&data.registered))?;
     db::put(connection, "fees", &json(&data.fees))
 }
 
@@ -207,6 +214,17 @@ fn adopt(connection: &Connection, data: AccountData) -> rusqlite::Result<Adopted
         }
     }
     trade_ups::store(connection, &trade_ups)?;
+    let mut looks = known.looks;
+    for given in data.looks {
+        let is_known = looks
+            .iter()
+            .any(|known| (&known.name, &known.picks) == (&given.name, &given.picks));
+        if !is_known {
+            let id = looks::next_id(&looks);
+            looks.push(StoredLook { id, ..given });
+        }
+    }
+    looks::store(connection, &looks)?;
     for purchase in data.purchases {
         let is_known = known.purchases.iter().any(|known| {
             (
@@ -259,6 +277,9 @@ fn adopt(connection: &Connection, data: AccountData) -> rusqlite::Result<Adopted
     let mut enabled = data.enabled;
     enabled.extend(known.enabled);
     db::put(connection, "enabled", &json(&enabled))?;
+    let mut registered = data.registered;
+    registered.extend(known.registered);
+    db::put(connection, "registered", &json(&registered))?;
     let mut fees = data.fees;
     fees.extend(known.fees);
     db::put(connection, "fees", &json(&fees))?;
@@ -294,6 +315,7 @@ impl AccountData {
             steam.steam_id.len() == 17 && steam.steam_id.bytes().all(|byte| byte.is_ascii_digit())
         });
         self.trade_ups.clear();
+        self.looks.clear();
         self.purchases.clear();
         self.depot_days.clear();
         self.notices.clear();
@@ -314,6 +336,7 @@ impl Engine {
                 markets.find(|market| market.info.id == id)
             };
             data.enabled.retain(|id, _| built_in(id).is_some());
+            data.registered.retain(|id| built_in(id).is_some());
             let fees = std::mem::take(&mut data.fees).into_iter();
             data.fees = fees
                 .filter_map(|(id, fees)| {
@@ -352,6 +375,7 @@ impl Engine {
         self.publish().await;
         self.emit(EngineEvent::LoadoutsUpdated);
         self.emit(EngineEvent::TradeUpsUpdated);
+        self.emit(EngineEvent::LooksUpdated);
         self.emit(EngineEvent::ProfileUpdated);
         self.wake.notify_one();
     }

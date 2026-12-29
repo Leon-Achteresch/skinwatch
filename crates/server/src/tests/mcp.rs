@@ -6,6 +6,7 @@ use crate::devices::MOST_AI;
 
 const MODERN: &str = "2026-07-28";
 const BLUE: &str = "MP7 | Blue (Field-Tested)";
+const PURPLE: &str = "MP9 | Purple (Field-Tested)";
 const GLOVES: &str = "★ Driver Gloves | Racing Green (Field-Tested)";
 
 fn write_catalog(dir: &Path) {
@@ -14,7 +15,7 @@ fn write_catalog(dir: &Path) {
     let catalog = json!({
         "items": [
             item(BLUE, "Maschinenpistole", "#4b69ff"),
-            item("MP9 | Purple (Field-Tested)", "Maschinenpistole", "#8847ff"),
+            item(PURPLE, "Maschinenpistole", "#8847ff"),
             item(GLOVES, "Handschuhe", "#eb4b4b"),
         ],
         "phases": [],
@@ -74,6 +75,18 @@ impl Assistant {
             result["content"][0]["text"].as_str().unwrap().to_owned(),
             result["isError"].as_bool().unwrap(),
         )
+    }
+
+    async fn pictures(&self, tool: &str, args: Value) -> Vec<(String, String)> {
+        let params = json!({ "name": tool, "arguments": args });
+        let answer = self.ask("tools/call", params).await;
+        let content = answer["result"]["content"].as_array().unwrap();
+        let pictures = content[1..].chunks(2).map(|pair| {
+            assert_eq!(pair[1]["type"], "image");
+            let part = |value: &Value| value.as_str().unwrap().to_owned();
+            (part(&pair[0]["text"]), part(&pair[1]["data"]))
+        });
+        pictures.collect()
     }
 
     async fn using(&self, tool: &str, args: Value) -> Value {
@@ -169,6 +182,124 @@ async fn an_assistant_builds_what_the_account_then_sees() {
     assert!(is_error && !text.is_empty());
     let (text, is_error) = assistant.try_use("skin", json!({ "namen": 1 })).await;
     assert!(is_error && text.contains("name"));
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn an_assistant_proposes_a_look_and_gets_the_answer() {
+    let dir = TempDir::new().unwrap();
+    write_catalog(dir.path());
+    let app = Real::start_with(dir.path(), None).await;
+    let stranger = app.enter("ich@example.org").await;
+    let guest = app.enter("gast@example.org").await;
+    let assistant = Assistant::on(&app, &guest).await;
+
+    let look = json!({
+        "name": "Grün",
+        "note": "Passt zu den Handschuhen",
+        "skins": [{ "name": BLUE, "floatValue": 0.2, "paintSeed": 7 }, { "name": PURPLE }, { "name": GLOVES }],
+    });
+    let tried = assistant.using("try_on", look).await;
+    let id = tried["id"].clone();
+    assert_eq!(
+        (&tried["appOpen"], &tried["withoutPrice"]),
+        (&json!(false), &json!(3))
+    );
+    let (text, is_error) = assistant
+        .try_use(
+            "try_on",
+            json!({ "name": "x", "skins": [{ "name": "MP7 | Erfunden" }] }),
+        )
+        .await;
+    assert!(is_error && text.contains("Erfunden"));
+
+    let seen = app.answer(&guest, "list_looks", json!({})).await;
+    assert_eq!(
+        (&seen[0]["author"], &seen[0]["note"]),
+        (&json!("Claude"), &json!("Passt zu den Handschuhen"))
+    );
+    let foreign = app.answer(&stranger, "list_looks", json!({})).await;
+    assert_eq!(foreign, json!([]));
+
+    let asked = json!({ "id": id, "seconds": 30 });
+    let answer = json!({
+        "id": id,
+        "liked": null,
+        "comment": "Bitte ruhiger",
+        "pieces": [
+            { "name": BLUE, "liked": true, "comment": null },
+            { "name": PURPLE, "liked": false, "comment": "Zu lila" },
+        ],
+    });
+    let (waited, _) = tokio::join!(assistant.using("wait_for_answer", asked), async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        app.answer(&guest, "answer_look", json!({ "answer": answer }))
+            .await
+    });
+    assert_eq!(waited["answered"], true);
+    assert_eq!(waited["suggestion"]["comment"], "Bitte ruhiger");
+    let known = assistant.using("suggestions", json!({})).await;
+    assert_eq!(
+        known["taste"],
+        json!({ "liked": [{ "name": BLUE }], "disliked": [{ "name": PURPLE, "comment": "Zu lila" }] })
+    );
+
+    let shown = &app.answer(&guest, "list_looks", json!({})).await[0];
+    let picture = json!({
+        "id": id,
+        "version": shown["answeredAt"],
+        "weapon": BLUE,
+        "picture": "data:image/jpeg;base64,/9j/4AAQ",
+    });
+    app.answer(&guest, "save_look_picture", picture).await;
+    assert_eq!(
+        assistant.pictures("look_at", json!({ "id": id })).await,
+        [(BLUE.to_owned(), "/9j/4AAQ".to_owned())]
+    );
+    let other = json!({ "id": id, "weapon": "MP9" });
+    assert!(assistant.pictures("look_at", other).await.is_empty());
+
+    let again =
+        json!({ "id": id, "name": "Grün 2", "skins": [{ "name": BLUE }, { "name": GLOVES }] });
+    let again = assistant.using("try_on", again).await;
+    assert_eq!(again["skins"][0]["liked"], true);
+    let pending = json!({ "id": id, "seconds": 1 });
+    assert_eq!(
+        assistant.using("wait_for_answer", pending).await["answered"],
+        false
+    );
+    assistant
+        .using("remove_suggestion", json!({ "id": id }))
+        .await;
+    let (_, is_error) = assistant.try_use("look_at", json!({ "id": id })).await;
+    assert!(is_error);
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn an_assistant_asks_for_prices_sites_and_colours() {
+    let dir = TempDir::new().unwrap();
+    write_catalog(dir.path());
+    let app = Real::start_with(dir.path(), None).await;
+    let guest = app.enter("gast@example.org").await;
+    let assistant = Assistant::on(&app, &guest).await;
+    assert_eq!(assistant.using("sites", json!({})).await, json!([]));
+    let (_, is_error) = assistant
+        .try_use("set_site", json!({ "id": "fremd", "registered": true }))
+        .await;
+    assert!(is_error);
+    for (tool, args) in [
+        ("prices", json!({ "name": BLUE })),
+        ("price_history", json!({ "name": BLUE })),
+        (
+            "matching_skins",
+            json!({ "place": "MP7", "colors": ["#4b69ff"] }),
+        ),
+        ("one_site", json!({ "buy": [BLUE], "sell": [PURPLE] })),
+        ("one_site", json!({})),
+    ] {
+        assistant.using(tool, args).await;
+    }
     app.stop().await;
 }
 

@@ -261,7 +261,7 @@ describe('PlanView', () => {
     await user.click(await screen.findByRole('radio', { name: 'Sofort verkaufen' }))
     await user.click(screen.getByRole('radio', { name: '2' }))
     await user.click(screen.getByRole('switch', { name: 'Nur bestätigte Gebühren' }))
-    const planOptions = { maxMarkets: 2, instantOnly: true, confirmedFeesOnly: true }
+    const planOptions = { maxMarkets: 2, instantOnly: true, confirmedFeesOnly: true, onlyRegistered: false }
     await waitFor(() => expect(call).toHaveBeenCalledWith('compute_plan', { options: planOptions }))
     expect(call.mock.calls.findLast(([name]) => name === 'update_settings')?.[1]).toMatchObject({ settings: { planOptions } })
   })
@@ -309,7 +309,7 @@ it('shows each row with the span over all pages and keeps its settings closed', 
 describe('groupByMarket', () => {
   it('lists sales before the purchases they pay for and numbers all steps', async () => {
     const plan = await createMockBackend().call('compute_plan', {
-      options: { maxMarkets: null, instantOnly: false, confirmedFeesOnly: false },
+      options: { maxMarkets: null, instantOnly: false, confirmedFeesOnly: false, onlyRegistered: false },
     })
     const [sellA, sellB, , buyA, buyB] = plan.steps
     const at = (step: typeof sellA, marketId: string) => ({ ...step!, offer: { ...step!.offer, marketId } })

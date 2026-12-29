@@ -468,13 +468,10 @@ impl Engine {
         self.pieces(&query.name, rows).await
     }
 
-    pub async fn sticker_picture(&self, name: &str) -> Result<Vec<u8>, EngineError> {
+    pub async fn catalog_picture(&self, name: &str) -> Result<Vec<u8>, EngineError> {
         let unknown = || EngineError::new("not_found", "Dieses Bild gibt es nicht.");
         let item = self.state().catalog.get(name);
-        let url = item
-            .filter(|_| name.starts_with("Sticker | "))
-            .and_then(|item| item.image_url)
-            .ok_or_else(unknown)?;
+        let url = item.and_then(|item| item.image_url).ok_or_else(unknown)?;
         let main = self.prices();
         if let Some(picture) = main.pictures.lock().await.get(name) {
             return Ok(picture.clone());
