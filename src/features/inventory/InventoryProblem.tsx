@@ -4,7 +4,7 @@ import { Card, EmptyState } from '@/components/ui/Display'
 import { ErrorText, Rise } from '@/components/ui/Motion'
 import { errorCode, errorMessage } from '@/lib/api'
 import { useCommand } from '@/lib/queries'
-import { InventoryImport } from './InventoryImport'
+import { type FirstPage, InventoryImport } from './InventoryImport'
 
 const PRIVACY_URL = 'https://steamcommunity.com/my/edit/settings'
 
@@ -23,7 +23,7 @@ interface ProblemProps {
   busy: boolean
   onRetry: () => void
   onImport: () => void
-  onImported: () => void
+  onImported: (page?: FirstPage) => void
 }
 
 export function InventoryProblem({ error, busy, onRetry, onImport, onImported }: ProblemProps) {

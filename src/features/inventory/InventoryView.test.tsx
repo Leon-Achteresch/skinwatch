@@ -202,11 +202,44 @@ test('fetches locked skins through the Steam window', async () => {
   await waitFor(() => expect(screen.queryByText(/blendet Steam aus/)).not.toBeInTheDocument())
 })
 
-test('a browser points to the Mac app for locked skins', async () => {
+test('a browser fetches locked skins from two copied pages', async () => {
   setConnection({ device: 'browser', mode: 'remote', online: true })
-  renderWithBackend(<InventoryView {...props} />)
-  expect(await screen.findByText(/Die Mac-App kann sie holen/)).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Gesperrte Skins holen' })).not.toBeInTheDocument()
+  const { call } = renderWithBackend(<InventoryView {...props} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Gesperrte Skins holen' }))
+  expect(screen.getByRole('dialog', { name: 'Dein Inventar (1 von 2)' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('textbox', { name: 'Kopierten Text einfügen' }))
+  await userEvent.paste('{"assets":[]}')
+  expect(await screen.findByRole('dialog', { name: 'Gesperrte Skins (2 von 2)' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Im Browser öffnen' }))
+  expect(call).toHaveBeenCalledWith('open_url', { url: 'https://steamcommunity.com/inventory/76561190000000000/730/16?l=english&count=2000' })
+  call.mockClear()
+  await userEvent.click(screen.getByRole('textbox', { name: 'Kopierten Text einfügen' }))
+  await userEvent.paste('{"success":1,"assets":[{"contextid":"2"}]}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('nicht die Seite mit den gesperrten Skins')
+  expect(call).not.toHaveBeenCalledWith('import_inventory', expect.anything())
+  await userEvent.paste('{"success":1,"assets":[{"contextid":"16"}]}')
+  await waitFor(() => expect(screen.getByText('Inventar importiert')).toBeInTheDocument())
+  expect(call).toHaveBeenCalledWith('import_inventory', { json: '{"assets":[]}\n{"success":1,"assets":[{"contextid":"16"}]}', complete: true })
+  await waitFor(() => expect(screen.queryByText(/blendet Steam aus/)).not.toBeInTheDocument())
+  act(() => setConnection({ device: 'mac', mode: 'remote', online: true }))
+})
+
+test.each([0, 2])('an empty second page is only fine when Steam hides nothing (%i)', async (hiddenCount) => {
+  setConnection({ device: 'browser', mode: 'remote', online: true })
+  const mock = createMockBackend()
+  const { call } = renderWithBackend(<InventoryView {...props} />, {
+    import_inventory: async (args) => ({ ...(await mock.call('import_inventory', args)), hiddenCount }),
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Gesperrte Skins holen' }))
+  await userEvent.click(screen.getByRole('textbox', { name: 'Kopierten Text einfügen' }))
+  await userEvent.paste('{"assets":[]}')
+  await screen.findByRole('dialog', { name: 'Gesperrte Skins (2 von 2)' })
+  call.mockClear()
+  await userEvent.click(screen.getByRole('textbox', { name: 'Kopierten Text einfügen' }))
+  await userEvent.paste('null')
+  if (hiddenCount) expect(await screen.findByRole('alert')).toHaveTextContent('Steam blendet noch Skins aus')
+  else await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(call).not.toHaveBeenCalledWith('import_inventory', expect.anything())
   act(() => setConnection({ device: 'mac', mode: 'remote', online: true }))
 })
 

@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowUpRight, ClipboardPaste, Coins, Minus, PackageCheck, RefreshCw, Zap } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, ClipboardPaste, Coins, LockOpen, Minus, PackageCheck, RefreshCw, Zap } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ReactNode, useMemo, useState } from 'react'
 import type { Inventory } from '@/bindings/Inventory'
@@ -74,9 +74,15 @@ export function DepotHeader({ inventory, reloading, onReload, onImport, openItem
               <>
                 <p className="text-warn money text-[11px] leading-4">
                   {hiddenText(hiddenCount)}
-                  {!desktop && '. Die Mac-App kann sie holen'}
                 </p>
-                {desktop && <OwnInventoryButton className="mt-2 self-start" />}
+                {desktop ? (
+                  <OwnInventoryButton className="mt-2 self-start" />
+                ) : (
+                  <Button variant="primary" className="mt-2 self-start" onClick={onImport}>
+                    <LockOpen className="size-3.5" aria-hidden />
+                    Gesperrte Skins holen
+                  </Button>
+                )}
               </>
             )}
           </div>

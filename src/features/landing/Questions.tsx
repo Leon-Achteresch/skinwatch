@@ -14,7 +14,7 @@ const QUESTIONS: { question: string; answer: ReactNode }[] = [
   },
   {
     question: 'Braucht ihr mein Steam-Passwort?',
-    answer: 'Nein. Im Browser reicht der Link zu deinem öffentlichen Steam-Profil. In der Mac-App kannst du dich direkt bei Steam anmelden, dein Passwort bekommt Skinwatch auch dort nicht.',
+    answer: 'Nein. Du meldest dich direkt bei Steam an, dein Passwort bekommt Skinwatch nie. Oder du nimmst einfach den Link zu deinem öffentlichen Steam-Profil.',
   },
   {
     question: 'Woher kommen die Preise?',

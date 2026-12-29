@@ -5,6 +5,7 @@ import { useToast } from '@/components/ui/Overlay'
 import { Avatar } from '@/features/profile/Avatar'
 import { ProfileEditor } from '@/features/profile/ProfileEditor'
 import { useMe } from '@/features/profile/useMe'
+import { useMedia } from '@/lib/media'
 import { usePlatform } from '@/lib/platform'
 import { belongsToOwner, useAccount, useAppState } from '@/lib/queries'
 import { EmailDialog } from './EmailDialog'
@@ -14,7 +15,8 @@ import { SignOutDialog } from './SignOutDialog'
 const month = new Intl.DateTimeFormat('de-DE', { month: 'short', year: 'numeric' })
 
 export function Account() {
-  const { desktop } = usePlatform()
+  const { desktop, native } = usePlatform()
+  const hasMouse = !useMedia('(pointer: coarse)')
   const { data } = useAccount()
   const me = useMe()
   const [opened, setOpened] = useState<'profile' | 'email' | 'signOut' | null>(null)
@@ -35,7 +37,7 @@ export function Account() {
       </Group>
       <Group index={1}>
         <EmailRow onChange={() => setOpened('email')} />
-        {desktop && data && <PhoneHint url={data.url} />}
+        {(desktop || (!native && hasMouse)) && data && <PhoneHint url={data.url} />}
         <Row icon={LogOut} label="Dieses Gerät" hint="Deine Listen bleiben im Konto">
           <Button onClick={() => setOpened('signOut')}>Abmelden</Button>
         </Row>

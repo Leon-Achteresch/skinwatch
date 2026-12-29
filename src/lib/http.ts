@@ -1,10 +1,13 @@
 import type { AppState } from '@/bindings/AppState'
+import type { SteamAccount } from '@/bindings/SteamAccount'
 import type { AppError, Backend, Events, LegalPage, Login, Recover } from './api'
 import type { ConnectionStatus } from './platform'
 import { parseUrl } from './url'
 
 const RETRY_MS = 3_000
 const TIMEOUT_MS = 90_000
+const LOGIN_LIMIT_MS = 15 * 60_000
+const LOGIN_RETRIES = 5
 
 async function request(path: string, body?: unknown): Promise<unknown> {
   let response: Response
@@ -54,6 +57,43 @@ function openTab(url: string) {
   }
   window.open(url, '_blank', 'noopener,noreferrer')
   return null
+}
+
+async function steamLogin(send: (path: string, body: unknown) => Promise<unknown>) {
+  const tab = window.open('', '_blank')
+  if (!tab) {
+    throw {
+      code: 'popup_blocked',
+      message: 'Dein Browser hat das Steam-Fenster blockiert. Erlaube Pop-ups für Skinwatch und versuch es noch einmal.',
+    } satisfies AppError
+  }
+  try {
+    tab.opener = null
+    const { id, url } = (await send('/api/steam_begin_login', {})) as { id: string; url: string }
+    if (parseUrl(url)?.origin !== 'https://steamcommunity.com') {
+      throw { code: 'invalid_url', message: 'Diese Adresse ist nicht sicher.' } satisfies AppError
+    }
+    tab.location.href = url
+    const started = Date.now()
+    let failures = 0
+    while (Date.now() - started < LOGIN_LIMIT_MS) {
+      try {
+        const account = (await send('/api/steam_await_login', { id })) as SteamAccount | null
+        if (account) return account
+        failures = 0
+      } catch (error) {
+        if ((error as AppError).code !== 'offline' || failures >= LOGIN_RETRIES) throw error
+        failures += 1
+        await new Promise((resolve) => setTimeout(resolve, 1_000 * failures))
+      }
+    }
+    throw {
+      code: 'login_timeout',
+      message: 'Die Anmeldung bei Steam hat zu lange gedauert. Versuche es noch einmal.',
+    } satisfies AppError
+  } finally {
+    tab.close()
+  }
 }
 
 export function createHttpBackend(): Backend {
@@ -116,6 +156,7 @@ export function createHttpBackend(): Backend {
   return {
     call: async (name, ...args) => {
       if (name === 'open_url') return openTab((args[0] as { url: string }).url) as never
+      if (name === 'steam_login') return (await steamLogin(send)) as never
       if (name === 'open_inventory_page') {
         if (!steamId) throw { code: 'no_account', message: 'Verbinde zuerst dein Steam-Profil.' } satisfies AppError
         return openTab(`https://steamcommunity.com/inventory/${steamId}/730/2?l=english&count=2000`) as never

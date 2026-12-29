@@ -563,6 +563,7 @@ export function createMockBackend(): Backend {
       if (!json.trim().startsWith('{')) {
         throw { code: 'invalid_inventory', message: 'Das ist kein Steam-Inventar. Kopiere den ganzen Text der Seite.' }
       }
+      if (/"contextid":"16"/.test(json)) hidden = 0
       return implementation.get_inventory(undefined)
     },
     load_own_inventory: () => {

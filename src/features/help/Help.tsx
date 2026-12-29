@@ -61,8 +61,8 @@ export function Help({ show, goTo }: SectionProps) {
           </Answer>
         </Question>
         <Question icon={Hourglass} text="Was ist eine Handelssperre?">
-          Nach einem Kauf oder Tausch kannst du einen Skin 7 Tage lang nicht weitergeben. In dieser Zeit zeigt Steam ihn nur dir. In der Mac-App holst du
-          ihn im Inventar mit „Gesperrte Skins holen“ dazu, danach siehst du ihn auf allen Geräten.
+          Nach einem Kauf oder Tausch kannst du einen Skin 7 Tage lang nicht weitergeben. In dieser Zeit zeigt Steam ihn nur dir. Im Inventar holst du
+          ihn mit „Gesperrte Skins holen“ dazu, danach siehst du ihn auf allen Geräten. Die Mac-App macht das allein, im Browser kopierst du zwei Seiten.
           <Answer onClick={() => goTo('alerts', 'locks')}>Sehen, wann etwas frei wird</Answer>
         </Question>
         <Question icon={HandCoins} text="Kauft oder verkauft Skinwatch für mich?">

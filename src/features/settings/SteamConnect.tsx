@@ -7,11 +7,9 @@ import { Badge, MarketMark } from '@/components/ui/Display'
 import { ErrorText, Rise, Spinner } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
 import { errorMessage } from '@/lib/api'
-import { usePlatform } from '@/lib/platform'
 import { useCommand } from '@/lib/queries'
 
 export function SteamConnect() {
-  const { native } = usePlatform()
   const login = useCommand('steam_login')
   const cancel = useCommand('steam_cancel_login')
   const setProfile = useCommand('steam_set_profile')
@@ -41,31 +39,25 @@ export function SteamConnect() {
   }
   return (
     <div className="flex w-full flex-col gap-3">
-      {native ? (
-        <>
-          <Button
-            variant="primary"
-            className="h-10 w-full"
-            disabled={cancel.isPending || setProfile.isPending}
-            onClick={() => {
-              setProfile.reset()
-              login.mutate(undefined)
-            }}
-          >
-            <MarketMark id="steam" name="Steam" className="size-5" />
-            Mit Steam anmelden
-          </Button>
-          {login.isError && (
-            <ErrorText className="text-alarm">{errorMessage(login.error)}</ErrorText>
-          )}
-          <p className="text-soft text-center text-xs">Die App sieht dein Passwort nie und kann nicht handeln.</p>
-          <div className="text-dim flex items-center gap-3 text-xs before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
-            oder ohne Anmeldung
-          </div>
-        </>
-      ) : (
-        <p className="text-soft text-left">Hier reicht dein Profil-Link. Die Anmeldung mit Steam geht nur in der App.</p>
+      <Button
+        variant="primary"
+        className="h-10 w-full"
+        disabled={cancel.isPending || setProfile.isPending}
+        onClick={() => {
+          setProfile.reset()
+          login.mutate(undefined)
+        }}
+      >
+        <MarketMark id="steam" name="Steam" className="size-5" />
+        Mit Steam anmelden
+      </Button>
+      {login.isError && (
+        <ErrorText className="text-alarm">{errorMessage(login.error)}</ErrorText>
       )}
+      <p className="text-soft text-center text-xs">Skinwatch sieht dein Passwort nie und kann nicht handeln.</p>
+      <div className="text-dim flex items-center gap-3 text-xs before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
+        oder ohne Anmeldung
+      </div>
       <form
         className="flex gap-2 max-md:flex-col"
         onSubmit={(event) => {
@@ -86,7 +78,7 @@ export function SteamConnect() {
           aria-describedby={setProfile.isError ? errorId : undefined}
           className={setProfile.isError ? 'border-bad!' : undefined}
         />
-        <Button type="submit" variant={native ? 'secondary' : 'primary'} busy={setProfile.isPending} disabled={!profile}>
+        <Button type="submit" busy={setProfile.isPending} disabled={!profile}>
           Verbinden
         </Button>
       </form>

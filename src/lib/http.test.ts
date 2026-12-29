@@ -178,3 +178,49 @@ test('signs out on the server and closes the stream', async () => {
   expect(fetchMock.mock.lastCall).toMatchObject(['/api/logout', { method: 'POST' }])
   expect(latest().readyState).toBe(FakeEventSource.CLOSED)
 })
+
+const steamPage = 'https://steamcommunity.com/openid/login?openid.mode=checkid_setup'
+const fakeTab = () => {
+  const tab = { opener: window as Window | null, location: { href: '' }, close: vi.fn() }
+  vi.spyOn(window, 'open').mockReset().mockReturnValue(tab as unknown as Window)
+  return tab
+}
+
+test('signs in with Steam in its own tab, waits through a short outage and closes the tab', async () => {
+  const tab = fakeTab()
+  const account = { steamId: '76561197960287930', name: 'Gabe' }
+  fetchMock
+    .mockImplementationOnce(reply({ id: 'eins', url: steamPage }))
+    .mockImplementationOnce(reply(null))
+    .mockRejectedValueOnce(new TypeError('Load failed'))
+    .mockImplementationOnce(reply(account))
+  const login = createHttpBackend().call('steam_login')
+  expect(window.open).toHaveBeenCalledExactlyOnceWith('', '_blank')
+  expect(tab.opener).toBeNull()
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(await login).toEqual(account)
+  expect(tab.location.href).toBe(steamPage)
+  expect(fetchMock.mock.lastCall).toMatchObject(['/api/steam_await_login', { body: '{"id":"eins"}' }])
+  expect(tab.close).toHaveBeenCalledOnce()
+})
+
+test('closes the Steam tab after a cancel and never opens a foreign page', async () => {
+  const cancelled = fakeTab()
+  fetchMock
+    .mockImplementationOnce(reply({ id: 'eins', url: steamPage }))
+    .mockImplementationOnce(reply({ code: 'login_cancelled', message: 'Abgebrochen.' }, 400))
+  await expect(createHttpBackend().call('steam_login')).rejects.toMatchObject({ code: 'login_cancelled' })
+  expect(cancelled.close).toHaveBeenCalledOnce()
+
+  const foreign = fakeTab()
+  fetchMock.mockImplementationOnce(reply({ id: 'zwei', url: 'https://steamcommunity.com.example.com/' }))
+  await expect(createHttpBackend().call('steam_login')).rejects.toMatchObject({ code: 'invalid_url' })
+  expect(foreign.location.href).toBe('')
+  expect(foreign.close).toHaveBeenCalledOnce()
+})
+
+test('explains a blocked Steam tab without starting a login', async () => {
+  vi.spyOn(window, 'open').mockReset().mockReturnValue(null)
+  await expect(createHttpBackend().call('steam_login')).rejects.toMatchObject({ code: 'popup_blocked' })
+  expect(fetchMock).not.toHaveBeenCalled()
+})

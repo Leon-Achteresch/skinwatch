@@ -122,7 +122,7 @@ export interface Commands {
   loadout_options: { args: { group: SlotGroup; weapon: string | null }; result: LoadoutOption[] }
   get_inventory: { args: undefined; result: Inventory }
   refresh_inventory: { args: undefined; result: Inventory }
-  import_inventory: { args: { json: string }; result: Inventory }
+  import_inventory: { args: { json: string; complete?: boolean }; result: Inventory }
   load_own_inventory: { args: undefined; result: Inventory }
   open_inventory_page: { args: undefined; result: null }
   get_depot: { args: undefined; result: Depot }

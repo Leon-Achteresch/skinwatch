@@ -773,7 +773,7 @@ async fn steam_return(
         Ok(()) => (
             StatusCode::OK,
             "Fertig",
-            "Du bist bei Steam angemeldet. Geh jetzt zurück zu Skinwatch.",
+            "Du bist bei Steam angemeldet. Geh jetzt zurück zu Skinwatch. Diesen Tab kannst du schließen.",
         ),
         Err(failure) if failure.code == "login_cancelled" => (
             StatusCode::OK,
@@ -790,7 +790,7 @@ async fn steam_return(
         "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width\"><title>{title} · Skinwatch</title>\
          <style>{RETURN_STYLE}</style></head><body><main><h1>{title}</h1><p>{text}</p>\
-         <a href=\"skinwatch://open\">Zurück zu Skinwatch</a></main></body></html>"
+         <a href=\"skinwatch://open\">Skinwatch-App öffnen</a></main></body></html>"
     );
     let headers = [
         (CONTENT_TYPE, "text/html; charset=utf-8"),

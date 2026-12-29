@@ -13,9 +13,10 @@ import { ownedPicks } from '@/features/contract/model'
 import { SteamConnect } from '@/features/settings/SteamConnect'
 import { errorCode, errorMessage } from '@/lib/api'
 import { formatCount } from '@/lib/format'
+import { usePlatform } from '@/lib/platform'
 import { useAppState, useCommand, useDepot, useEntries, useInventory } from '@/lib/queries'
 import { DepotHeader } from './DepotHeader'
-import { InventoryImport } from './InventoryImport'
+import { type FirstPage, InventoryImport } from './InventoryImport'
 import { InventoryItems, type Layout } from './InventoryItems'
 import { InventoryProblem, ProblemBanner } from './InventoryProblem'
 import { categoriesOf, type Filter, filterItems, hiddenText, marketWarnings, NO_FILTER, type Selection, type Sort, summarize } from './model'
@@ -30,13 +31,24 @@ export function InventoryView({ openItem, goTo }: ViewProps) {
   const depot = useDepot(!!account).data
   const hasSales = !!depot && (depot.gone.length > 0 || depot.settledCents !== null)
   const refresh = useCommand('refresh_inventory')
+  const { desktop } = usePlatform()
   const [importing, setImporting] = useState(false)
+  const [first, setFirst] = useState<FirstPage | null>(null)
   const toast = useToast()
   const reload = () => (inventory.data ? refresh.mutate(undefined) : void inventory.refetch())
-  const openImport = () => setImporting(true)
-  const finishImport = () => {
+  const openImport = () => {
+    setFirst(null)
+    setImporting(true)
+  }
+  const closeImport = () => setImporting(false)
+  const finishImport = (page?: FirstPage) => {
     refresh.reset()
-    setImporting(false)
+    if (!desktop && page && !(importing && first)) {
+      setFirst(page)
+      setImporting(true)
+      return
+    }
+    closeImport()
     toast({ tone: 'info', text: 'Inventar importiert' })
   }
 
@@ -58,11 +70,12 @@ export function InventoryView({ openItem, goTo }: ViewProps) {
       </EmptyState>
     )
   }
+  const importTitle = desktop ? 'Inventar selbst importieren' : !first ? 'Dein Inventar (1 von 2)' : 'Gesperrte Skins (2 von 2)'
   const importDialog = (
-    <Dialog open={importing} onClose={() => setImporting(false)} label="Inventar selbst importieren" className="w-[420px]">
-      <DialogHeader title="Inventar selbst importieren" onClose={() => setImporting(false)} />
+    <Dialog open={importing} onClose={closeImport} label={importTitle} className="w-[420px]">
+      <DialogHeader title={importTitle} onClose={closeImport} />
       <div className="p-4">
-        <InventoryImport onDone={finishImport} />
+        <InventoryImport key={first ? 2 : 1} first={first} onDone={finishImport} />
       </div>
     </Dialog>
   )
