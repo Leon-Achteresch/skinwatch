@@ -34,12 +34,13 @@ const contract = (nets: (number | null)[], costCents: number | null): Contract =
   costCents,
   expectedCents: null,
   winChance: null,
+  otherPrices: 0,
 })
 
 it('names a contract after the skin it mostly takes', () => {
   const picks = (name: string, count: number) => Array.from({ length: count }, () => ({ name }))
-  expect(titleOf(picks(REDLINE, 10))).toBe('10 × AK-47 Redline')
-  expect(titleOf([...picks('MP9 | Starlight Protector (Field-Tested)', 1), ...picks(REDLINE, 3), ...picks('P250 | Sand Dune (Field-Tested)', 1)])).toBe('3 × AK-47 Redline und 2 mehr')
+  expect(titleOf(picks(REDLINE, 10))).toBe('10 × AK-47 Redline FT')
+  expect(titleOf([...picks('MP9 | Starlight Protector (Field-Tested)', 1), ...picks(REDLINE, 3), ...picks('P250 | Sand Dune (Field-Tested)', 1)])).toBe('3 × AK-47 Redline FT und 2 mehr')
   expect(titleOf([])).toBe('')
 })
 

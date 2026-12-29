@@ -93,7 +93,7 @@ function Window() {
       </div>
       <img
         src="/landing/start.webp"
-        alt="Die Startansicht von Skinwatch mit Depotwert, Tauschplan, Schnäppchen und Mitteilungen"
+        alt="Das Dashboard von Skinwatch mit Depotwert, Tauschplan, Schnäppchen, beobachteten Skins und Trade-Ups"
         width={1280}
         height={800}
         draggable={false}

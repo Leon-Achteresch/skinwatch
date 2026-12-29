@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use skinwatch_core::types::{
-    AlternativeKind, AppliedSticker, ContractPick, SaleAdvice, SalesWindow, SpecimenQuery,
-    SteamAccount,
+    AlternativeKind, AppliedSticker, ContractPick, PriceSource, SaleAdvice, SalesWindow,
+    SpecimenQuery, SteamAccount,
 };
 use skinwatch_steam::inventory::{OwnedItem, OwnedItems};
 use wiremock::matchers::{method, path};
@@ -10,7 +10,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::*;
 use crate::state::{StoredInventory, StoredSales};
 
-const CASE: &str = "Prisma Case";
+pub(super) const CASE: &str = "Prisma Case";
 const REDLINE_MW: &str = "AK-47 | Redline (Minimal Wear)";
 pub(super) const STEAM_ID: &str = "76561197960287930";
 
@@ -296,7 +296,7 @@ async fn a_contract_shows_chances_costs_and_refuses_mixed_skins() {
     let market = Arc::new(fake("a", &[(blue, 101), (purple, 1_501), (two, 401)]));
     let app = running(dir.path(), &[&market]);
     app.settle().await;
-    let check = |picks: Vec<ContractPick>| app.engine.check_contract(picks);
+    let check = |picks: Vec<ContractPick>| app.engine.check_contract(picks, PriceSource::Markets);
     let contract = check(vec![pick(blue, Some(0.2), false); 10]).await.unwrap();
     assert_eq!((contract.size, contract.cost_cents), (10, Some(1_010)));
     let outcomes: Vec<_> = contract
@@ -390,7 +390,11 @@ async fn a_contract_never_counts_one_offer_for_ten_skins() {
     many.set(&[(purple, 2_401)]);
     app.advance(15 * 60).await;
     let picks = vec![pick(blue, None, false); 10];
-    let contract = app.engine.check_contract(picks).await.unwrap();
+    let contract = app
+        .engine
+        .check_contract(picks, PriceSource::Markets)
+        .await
+        .unwrap();
     assert_eq!(contract.inputs[0].cost_cents, Some(100));
     assert_eq!(contract.inputs[1].cost_cents, None);
     assert_eq!(contract.cost_cents, None);

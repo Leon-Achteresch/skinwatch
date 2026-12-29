@@ -1,5 +1,6 @@
 import type { Contract } from '@/bindings/Contract'
 import type { ContractPick } from '@/bindings/ContractPick'
+import type { PriceSource } from '@/bindings/PriceSource'
 import type { TradeUp } from '@/bindings/TradeUp'
 import type { Commands } from './api'
 
@@ -11,7 +12,7 @@ const IDEAS = ['USP-S | Cortex (Well-Worn)', 'AK-47 | Slate (Field-Tested)', 'Gl
 
 const ten = (name: string, floatValue: number | null = null): ContractPick[] => Array.from({ length: 10 }, () => ({ name, floatValue, owned: false }))
 
-export function mockTradeUps(check: (args: { picks: ContractPick[] }) => Contract, changed: () => void, empty: boolean): Handlers {
+export function mockTradeUps(check: (args: Commands['check_contract']['args']) => Contract, changed: () => void, empty: boolean): Handlers {
   let saved: Omit<TradeUp, 'contract'>[] = empty
     ? []
     : [
@@ -33,22 +34,22 @@ export function mockTradeUps(check: (args: { picks: ContractPick[] }) => Contrac
         },
       ]
   let nextId = 3
-  const priced = (tradeUp: (typeof saved)[number]): TradeUp => ({ ...tradeUp, contract: check(tradeUp) })
+  const priced = (tradeUp: (typeof saved)[number], prices: PriceSource): TradeUp => ({ ...tradeUp, contract: check({ picks: tradeUp.picks, prices }) })
   return {
-    list_trade_ups: () => saved.map(priced),
-    save_trade_up: ({ tradeUp: { id, byAi, ...draft } }) => {
+    list_trade_ups: ({ prices }) => saved.map((tradeUp) => priced(tradeUp, prices)),
+    save_trade_up: ({ prices, tradeUp: { id, byAi, ...draft } }) => {
       const old = saved.find((known) => known.id === id)
       const next = { byAi, createdAt: Date.now(), ...old, ...draft, id: old?.id ?? nextId++ }
       saved = old ? saved.map((known) => (known.id === next.id ? next : known)) : [...saved, next]
       changed()
-      return priced(next)
+      return priced(next, prices)
     },
     remove_trade_up: ({ id }) => {
       saved = saved.filter((known) => known.id !== id)
       changed()
       return null
     },
-    find_trade_ups: ({ maxCostCents }) =>
-      empty ? [] : IDEAS.map((name) => check({ picks: ten(name) })).filter(({ costCents }) => maxCostCents === null || costCents! <= maxCostCents),
+    find_trade_ups: ({ maxCostCents, prices }) =>
+      empty ? [] : IDEAS.map((name) => check({ picks: ten(name), prices })).filter(({ costCents }) => maxCostCents === null || costCents! <= maxCostCents),
   }
 }

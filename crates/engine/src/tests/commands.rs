@@ -735,6 +735,7 @@ async fn dispatch_knows_every_command_of_the_interface() {
         ("remove_trade_up", json!({ "id": 7 }), Some("not_found")),
         ("find_trade_ups", json!({ "maxCostCents": null }), None),
         ("case_values", Value::Null, None),
+        ("list_cases", json!({ "prices": "steam" }), None),
         (
             "specimen",
             json!({ "query": { "name": REDLINE, "floatValue": null, "paintSeed": null, "stickers": [], "askSales": false } }),
@@ -819,6 +820,7 @@ async fn dispatch_knows_every_command_of_the_interface() {
         "price_demand",
         "import_account",
         "build_loadout",
+        "case_values",
     ];
     let asked_by_the_page = COMMANDS
         .iter()

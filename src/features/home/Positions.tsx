@@ -5,6 +5,7 @@ import { Segmented } from '@/components/ui/Controls'
 import { Card, ItemImage, ItemName } from '@/components/ui/Display'
 import { OrderedRow, Rise } from '@/components/ui/Motion'
 import { ROW_BUTTON } from '@/features/alerts/logic'
+import { tradedNames } from '@/features/inventory/model'
 import { cx } from '@/lib/cx'
 import { formatMoney, formatSignedMoney, formatTrend } from '@/lib/format'
 import { useInsights } from '@/lib/insights'
@@ -23,7 +24,7 @@ const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_5.5rem_6.5rem_7rem] items-center 
 
 export function Positions({ openItem, goTo }: Pick<ViewProps, 'openItem' | 'goTo'>) {
   const items = useStoredInventory().data?.items
-  const names = useMemo(() => (items ?? []).filter(({ marketable }) => marketable).map(({ item }) => item.name), [items])
+  const names = useMemo(() => tradedNames(items ?? []), [items])
   const insights = useInsights(names).data
   const [order, setOrder] = useState<Order>('value')
   const positions = useMemo(() => positionsOf(items ?? [], insights ?? []), [items, insights])

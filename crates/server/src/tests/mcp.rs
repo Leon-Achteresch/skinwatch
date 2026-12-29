@@ -136,6 +136,33 @@ async fn an_assistant_builds_what_the_account_then_sees() {
     let own = app.answer(&owner, "list_trade_ups", json!({})).await;
     assert_eq!(own, json!([]));
 
+    let changed = json!({
+        "id": seen[0]["id"],
+        "name": "Neu",
+        "skins": [
+            { "name": BLUE, "quantity": 4, "owned": true, "floatValue": 0.2 },
+            { "name": BLUE, "quantity": 5, "floatValue": 0.2 },
+            { "name": BLUE },
+        ],
+    });
+    let changed = assistant.using("save_trade_up", changed).await;
+    assert_eq!(changed["note"], "Nur ein Ergebnis");
+    let skins = changed["contract"]["skins"].as_array().unwrap();
+    let shown: Vec<_> = skins
+        .iter()
+        .map(|skin| (&skin["quantity"], skin.get("owned"), skin.get("floatValue")))
+        .collect();
+    let float = json!(0.2);
+    assert_eq!(
+        shown,
+        [
+            (&json!(4), Some(&json!(true)), Some(&float)),
+            (&json!(5), None, Some(&float)),
+            (&json!(1), None, None),
+        ]
+    );
+    assert_eq!(skins[2]["estimatedFloat"], 0.265);
+
     let gone = json!({ "id": seen[0]["id"] });
     assistant.using("delete_trade_up", gone.clone()).await;
     let (text, is_error) = assistant.try_use("delete_trade_up", gone).await;
@@ -160,6 +187,7 @@ async fn every_reading_tool_answers_an_empty_account() {
         ("loadouts", json!({})),
         ("find_trade_ups", json!({ "maxCostCents": 5000 })),
         ("trade_ups", json!({})),
+        ("cases", json!({ "prices": "markets" })),
     ] {
         assert_eq!(assistant.using(tool, args).await, json!([]), "{tool}");
     }
@@ -178,11 +206,15 @@ async fn every_reading_tool_answers_an_empty_account() {
     let checked = assistant.using("check_trade_up", json!({ "skins": skins }));
     assert_eq!(checked.await["outcomes"].as_array().unwrap().len(), 1);
     assistant.using("craft_skin", json!({ "name": BLUE })).await;
-    let wish = json!({ "side": "buy", "name": BLUE, "targetCents": 100 });
+    let wish = json!({ "side": "buy", "name": BLUE, "quantity": 2, "targetCents": 100 });
     let watched = assistant.using("watch_skin", wish).await;
+    let wish = json!({ "side": "buy", "name": BLUE, "targetCents": 90 });
+    assert_eq!(assistant.using("watch_skin", wish).await["quantity"], 2);
+    let entries = app.answer(&guest, "list_entries", json!({})).await;
+    assert_eq!(entries.as_array().unwrap().len(), 1);
     assert_eq!(
-        app.answer(&guest, "list_entries", json!({})).await[0]["id"],
-        watched["id"]
+        (&entries[0]["id"], &entries[0]["targetCents"]),
+        (&watched["id"], &json!(90))
     );
     assistant.using("trade_plan", json!({})).await;
     assistant

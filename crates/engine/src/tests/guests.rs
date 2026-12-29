@@ -20,7 +20,7 @@ use crate::{ArchivedPrices, Contribution, PriceArchive, db};
 const VULCAN: &str = "AK-47 | Vulcan (Field-Tested)";
 const SHARED: &str = "Skin 29";
 
-fn guest_of(main: &App, dir: &TempDir) -> App {
+pub(super) fn guest_of(main: &App, dir: &TempDir) -> App {
     let config = EngineConfig::guest(dir.path().into(), main.engine.clone(), None);
     let app = open_at(config, Arc::default(), main.engine.now()).unwrap();
     app.engine.state().rates = None;

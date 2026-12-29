@@ -12,18 +12,21 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use skinwatch_core::{now_ms, unpacked_size};
 
-use crate::routes::{BODY_TIMEOUT, Failure, SMALL_BODY, SMALL_UNPACKED, read, single};
+use crate::routes::{
+    BODY_TIMEOUT, Failure, SMALL_BODY, SMALL_UNPACKED, finish, keep_until_sent, read, single,
+};
 use crate::{Peer, Shared};
 
 pub const PATH: &str = "/mcp";
 const CURRENT: &str = "2026-07-28";
 const LATEST_WITH_HANDSHAKE: &str = "2025-11-25";
-const VERSIONS: [&str; 4] = [CURRENT, LATEST_WITH_HANDSHAKE, "2025-06-18", "2025-03-26"];
+const VERSIONS: [&str; 3] = [CURRENT, LATEST_WITH_HANDSHAKE, "2025-06-18"];
 const VERSION_FIELD: &str = "io.modelcontextprotocol/protocolVersion";
 const TOOLS_AGE_MS: u32 = 3_600_000;
 const INSTRUCTIONS: &str = "Skinwatch vergleicht CS2-Skin-Preise auf vielen Marktplätzen und \
     verwaltet Inventar, Beobachtungsliste, Loadouts und Trade-Ups dieses Kontos. Felder mit \
-    „Cents“ sind Euro-Cent. Verkaufspreise sind nach allen Gebühren. Zeiten sind Unix-Millisekunden. \
+    „Cents“ sind Euro-Cent. Verkaufspreise sind nach allen Gebühren. \
+    Trade-Ups und Kisten rechnen mit Steam-Preisen, außer du setzt prices auf markets. Zeiten sind Unix-Millisekunden. \
     Skinwatch kauft und verkauft nie selbst, alles hier ist Planung. Skins heißen wie auf dem \
     Steam-Markt, zum Beispiel „AK-47 | Redline (Field-Tested)“. Such den genauen Namen zuerst mit \
     search_skins. Prüf einen Trade-Up mit check_trade_up, bevor du ihn speicherst, und nenne dem \
@@ -195,7 +198,7 @@ pub async fn answer(
         return Ok(signed_out());
     };
     peer.welcome(&device);
-    let _turn = shared.turn(&device).await;
+    let turn = shared.turn(&device).await.map(Arc::new);
     let bytes = read(body, SMALL_BODY, BODY_TIMEOUT).await?;
     if shared.devices().get(&device.id).is_none() {
         return Ok(signed_out());
@@ -215,7 +218,13 @@ pub async fn answer(
         Err(refused) => return Ok(refuse(&id, refused)),
     };
     let guest = device.guest().map(str::to_owned);
-    Ok(match result(&shared, guest, request, is_modern).await {
+    let held = turn.clone();
+    let work = async move {
+        let found = result(&shared, guest, request, is_modern).await;
+        drop(held);
+        Ok::<_, Failure>(found)
+    };
+    let response = match finish(work).await? {
         Ok(mut result) => {
             if is_modern {
                 result["resultType"] = json!("complete");
@@ -224,5 +233,9 @@ pub async fn answer(
             Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response()
         }
         Err(refused) => refuse(&id, refused),
+    };
+    Ok(match turn {
+        Some(turn) => keep_until_sent(response, turn),
+        None => response,
     })
 }

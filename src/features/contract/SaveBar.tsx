@@ -1,6 +1,7 @@
 import { BookmarkPlus } from 'lucide-react'
 import { useState } from 'react'
 import type { ContractPick } from '@/bindings/ContractPick'
+import type { PriceSource } from '@/bindings/PriceSource'
 import type { TradeUp } from '@/bindings/TradeUp'
 import { Button } from '@/components/ui/Button'
 import { TextInput } from '@/components/ui/Controls'
@@ -11,14 +12,14 @@ import { titleOf } from './model'
 
 const MOST_LETTERS = 60
 
-export function SaveBar({ picks, saved, onSaved }: { picks: ContractPick[]; saved?: TradeUp; onSaved: () => void }) {
+export function SaveBar({ picks, prices, saved, onSaved }: { picks: ContractPick[]; prices: PriceSource; saved?: TradeUp; onSaved: () => void }) {
   const [name, setName] = useState(saved?.name ?? '')
   const save = useCommand('save_trade_up')
   const toast = useToast()
   const suggested = titleOf(picks)
   const submit = () =>
     save.mutate(
-      { tradeUp: { id: saved?.id ?? null, name: name.trim() || suggested, note: saved?.note ?? null, byAi: false, picks } },
+      { prices, tradeUp: { id: saved?.id ?? null, name: name.trim() || suggested, note: saved?.note ?? null, byAi: false, picks } },
       {
         onSuccess: (stored) => {
           onSaved()

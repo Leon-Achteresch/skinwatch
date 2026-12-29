@@ -77,6 +77,10 @@ impl Devices {
         entries.retain(|entry| {
             entry.device.account.is_some() == entry.token_sha256.starts_with(GUEST)
         });
+        for entry in &mut entries {
+            let kind = entry.token_sha256.trim_start_matches(GUEST);
+            entry.device.ai = kind.starts_with(AI);
+        }
         let mut devices = Self {
             path,
             entries,
@@ -376,6 +380,17 @@ mod tests {
         assert_eq!(reopened.authenticate_ai(&session, 1), None);
         let known = reopened.authenticate_ai(&key, 1).unwrap();
         assert_eq!((known.id, known.account), (device.id, guest("anna")));
+
+        let file = dir.path().join(FILE);
+        let mut stored: serde_json::Value =
+            serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        for entry in stored.as_array_mut().unwrap() {
+            entry.as_object_mut().unwrap().remove("ai");
+        }
+        fs::write(&file, stored.to_string()).unwrap();
+        let mut after_an_older_server = Devices::open(dir.path(), 1).unwrap();
+        assert!(after_an_older_server.authenticate_ai(&key, 1).unwrap().ai);
+        assert!(!after_an_older_server.authenticate(&session, 1).unwrap().ai);
 
         for _ in 1..MOST_AI {
             assert!(devices.add_ai("Codex", guest("anna"), 0).unwrap().is_some());

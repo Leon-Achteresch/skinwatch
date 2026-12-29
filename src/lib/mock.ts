@@ -151,7 +151,7 @@ export function createMockBackend(): Backend {
     ...[...ITEMS, ...MORE_VARIANTS].map(([name, , , cents]) => [name, cents] as const),
     ...LOADOUT_ITEMS.map(({ item, cents }) => [item.name, cents] as const),
   ])
-  const byName = (name: string) => known.find((item) => item.name === name) ?? { name, imageUrl: null, category: null, rarityColor: null }
+  const byName = (name: string) => known.find((item) => item.name === name) ?? { name, imageUrl: mockImage(name), category: null, rarityColor: null }
   const handlers = new Map<string, Set<(payload: never) => void>>()
   const emit = <K extends keyof Events>(name: K, payload: Events[K]) => {
     for (const handler of handlers.get(name) ?? []) handler(inServerKeyOrder(payload) as never)
@@ -456,7 +456,7 @@ export function createMockBackend(): Backend {
   }
   const depot = mockDepot({ now: NOW, inventory, byName, totals, changed: () => emit('inventory-updated', null), empty })
 
-  const insights = mockInsights({ compare, variantsOf, byName, entries: () => entries })
+  const insights = mockInsights({ compare, variantsOf, byName, entries: () => entries, empty })
   const implementation: { [K in keyof Commands]: (args: Commands[K]['args']) => Commands[K]['result'] } = {
     get_state: () => structuredClone(state),
     refresh_prices: () => {

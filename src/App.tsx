@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowLeftRight, Bell, BellRing, Bot, Boxes, Contrast, Crosshair, Download, Eye, EyeOff, Hammer, KeyRound, LayoutDashboard, LifeBuoy, type LucideIcon, RefreshCw, Scale, Search, Settings2, Shirt, Store, UserRound } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowLeftRight, Bell, BellRing, Bot, Boxes, Contrast, Crosshair, Download, Eye, EyeOff, Hammer, KeyRound, LayoutDashboard, LifeBuoy, type LucideIcon, PackageOpen, RefreshCw, Scale, Search, Settings2, Shirt, Store, UserRound } from 'lucide-react'
 import { AnimatePresence, motion, useTransform } from 'motion/react'
 import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IconButton } from './components/ui/Button'
@@ -6,6 +6,7 @@ import { Kbd, StatusDot } from './components/ui/Display'
 import { ActivePill, Rise, Spin } from './components/ui/Motion'
 import { AlertsView } from './features/alerts/AlertsView'
 import { NotificationsPanel } from './features/alerts/NotificationsPanel'
+import { CasesView } from './features/cases/CasesView'
 import { HomeView } from './features/home/HomeView'
 import { greeting } from './features/home/greeting'
 import { InventoryView } from './features/inventory/InventoryView'
@@ -38,7 +39,7 @@ import { useAppState, useFreshInventory, useLiveUpdates } from './lib/queries'
 import { useRefreshPrices } from './lib/refresh'
 import { setTheme, useTheme } from './lib/theme'
 
-export type View = 'home' | 'inventory' | 'plan' | 'tradeups' | 'alerts' | 'markets' | 'loadout' | 'tryon' | 'profile' | 'settings'
+export type View = 'home' | 'inventory' | 'plan' | 'tradeups' | 'cases' | 'alerts' | 'markets' | 'loadout' | 'tryon' | 'profile' | 'settings'
 export type SettingsSection = 'account' | 'security' | 'steam' | 'ai' | 'notifications' | 'look' | 'app' | 'data' | 'help' | 'operator'
 export type AlertTab = 'goals' | 'bargains' | 'locks'
 
@@ -56,6 +57,7 @@ const VIEWS: { id: View; label: string; words?: string; icon: LucideIcon; compon
   { id: 'inventory', label: 'Inventar', words: 'Depot Gewinn verkaufen', icon: Boxes, component: InventoryView },
   { id: 'plan', label: 'Tauschplan', words: 'Kaufen verkaufen Beobachtungsliste', icon: Scale, component: PlanView },
   { id: 'tradeups', label: 'Trade-Ups', words: 'Tradeup Vertrag bauen Contract', icon: Hammer, component: TradeUpsView },
+  { id: 'cases', label: 'Kisten', words: 'Cases Rendite ROI öffnen Schlüssel', icon: PackageOpen, component: CasesView },
   { id: 'alerts', label: 'Alarme', words: 'Ziele Schnäppchen Sperren', icon: Bell, component: AlertsView },
   { id: 'markets', label: 'Marktplätze', words: 'Gebühren Seiten', icon: Store, component: MarketsView },
   { id: 'loadout', label: 'Loadout', words: 'Ausrüstung bauen', icon: Crosshair, component: LoadoutView },
@@ -66,7 +68,9 @@ const VIEWS: { id: View; label: string; words?: string; icon: LucideIcon; compon
 
 const TITLE = document.title
 const VIEW_IDS = VIEWS.map(({ id }) => id)
-const TRADING: View[] = ['plan', 'tradeups', 'alerts', 'markets']
+const KEYS = VIEW_IDS.slice(0, 9)
+const keyOf = (id: View) => (id === 'settings' ? ',' : KEYS.includes(id) ? String(KEYS.indexOf(id) + 1) : null)
+const TRADING: View[] = ['plan', 'tradeups', 'cases', 'alerts', 'markets']
 const GEAR: View[] = ['loadout', 'tryon']
 const SIDEBAR: { title?: string; views: View[] }[] = [{ views: ['home', 'inventory'] }, { title: 'Handeln', views: TRADING }, { title: 'Ausrüstung', views: GEAR }]
 const TABS: { label: string; icon: LucideIcon; views: View[] }[] = [
@@ -129,7 +133,7 @@ export function App() {
   const hides = usePrivate()
   const actions = useMemo<Action[]>(
     () => [
-      ...VIEWS.map(({ id, label, words, icon }, index) => ({ label, words, icon, hint: <Kbd>{shortcut(id === 'settings' ? ',' : String(index + 1))}</Kbd>, run: () => goTo(id) })),
+      ...VIEWS.map(({ id, label, words, icon }) => ({ label, words, icon, hint: keyOf(id) && <Kbd>{shortcut(keyOf(id)!)}</Kbd>, run: () => goTo(id) })),
       { label: 'Preise aktualisieren', words: 'neu laden', icon: RefreshCw, hint: <Kbd>{shortcut('R')}</Kbd>, run: refreshPrices },
       { label: theme === 'light' ? 'Dunkel anzeigen' : 'Hell anzeigen', words: 'Aussehen Theme Modus hell dunkel', icon: Contrast, run: () => setTheme(theme === 'light' ? 'dark' : 'light') },
       { label: hides ? 'Depotwert anzeigen' : 'Depotwert verbergen', words: 'Beträge Geld ausblenden privat', icon: hides ? Eye : EyeOff, run: () => setPrivate(!hides) },
@@ -164,11 +168,11 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey)) return
-      const view = VIEWS[Number(event.key) - 1]
+      const view = KEYS[Number(event.key) - 1]
       if (event.key === 'k') setSearching(true)
       else if (event.key === 'r') refreshPrices()
       else if (event.key === ',') goTo('settings')
-      else if (view) goTo(view.id)
+      else if (view) goTo(view)
       else return
       event.preventDefault()
     }

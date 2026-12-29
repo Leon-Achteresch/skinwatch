@@ -10,12 +10,14 @@ import { TextInput } from '@/components/ui/Controls'
 import { ItemImage, ItemName, Skeleton } from '@/components/ui/Display'
 import { useTilt } from '@/components/ui/Effects'
 import { ErrorText, Reveal } from '@/components/ui/Motion'
+import { PriceBar } from '@/components/ui/PriceBar'
 import { formatFloat } from '@/features/inventory/model'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { formatMoney } from '@/lib/format'
 import { groupBy } from '@/lib/group'
 import { useContract } from '@/lib/insights'
+import { usePriceSource } from '@/lib/prices'
 import { useSearch } from '@/lib/queries'
 import { CONTRACT_SIZE, fillUp, isContractSkin, parseFloatInput, pickOf, type Slot, slotOf } from './model'
 import { type Goal, Result } from './Result'
@@ -28,7 +30,9 @@ export function Calculator({ start, goal, saved, onSaved }: { start: ContractPic
   const [slots, setSlots] = useState<Slot[]>(() => start.map(slotOf))
   const [selected, setSelected] = useState<number | null>(null)
   const picks = slots.map(pickOf)
-  const contract = useContract(picks)
+  const chosenPrices = usePriceSource()
+  const prices = goal ? 'markets' : chosenPrices
+  const contract = useContract(picks, prices)
   const data = slots.length && !contract.isError ? contract.data : undefined
   const size = data?.size ?? CONTRACT_SIZE
   const inputs = slots.map(({ name }, index) => (data?.inputs[index]?.item.name === name ? data.inputs[index] : undefined))
@@ -92,6 +96,7 @@ export function Calculator({ start, goal, saved, onSaved }: { start: ContractPic
           </Reveal>
         </div>
         <div className="min-w-0">
+          {!goal && <PriceBar className="mb-4" />}
           {saved?.note && <Note tradeUp={saved} />}
           {contract.isError ? (
             <ErrorText className="border-line text-warn flex items-start gap-2 rounded-2xl border px-4 py-3">
@@ -106,7 +111,7 @@ export function Calculator({ start, goal, saved, onSaved }: { start: ContractPic
           )}
         </div>
       </div>
-      <SaveBar picks={contract.isError ? [] : picks} saved={saved} onSaved={onSaved} />
+      <SaveBar picks={contract.isError ? [] : picks} prices={prices} saved={saved} onSaved={onSaved} />
     </>
   )
 }

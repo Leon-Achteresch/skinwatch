@@ -9,6 +9,8 @@ const TIERS: [&str; 6] = [
 const COVERT: usize = 5;
 const RARE: usize = 6;
 const FIRST_CASE_TIER: usize = 2;
+const CASE_ENDING: &str = " Case";
+pub const CASE_COLORS: [&str; 5] = ["#4b69ff", "#8847ff", "#d32ce6", "#eb4b4b", "#e4ae39"];
 const CASE_TIERS: usize = 5;
 const NOT_FOR_CONTRACTS: &str = "Limited Edition Item";
 
@@ -168,6 +170,16 @@ impl Catalog {
             inputs.retain(|input| input.has_stattrak);
         }
         inputs
+    }
+
+    pub fn cases(&self) -> Vec<&str> {
+        let names = self.sources.iter().map(|source| source.name.as_str());
+        let mut found: Vec<_> = names
+            .filter(|name| name.ends_with(CASE_ENDING) && self.get(name).is_some())
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found
     }
 
     pub fn case_tiers(&self, name: &str) -> Option<[Vec<Family>; CASE_TIERS]> {

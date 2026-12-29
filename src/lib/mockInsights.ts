@@ -2,13 +2,15 @@ import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { Comparison } from '@/bindings/Comparison'
 import type { Contract } from '@/bindings/Contract'
 import type { ContractPick } from '@/bindings/ContractPick'
+import type { PriceSource } from '@/bindings/PriceSource'
 import type { SaleSignal } from '@/bindings/SaleSignal'
 import type { SkinVariant } from '@/bindings/SkinVariant'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import type { Commands } from './api'
+import { mockCases } from './mockCases'
 import { wearNamed } from './skins'
 
-type InsightCommands = 'skin_insights' | 'specimen' | 'list_bargains' | 'swap_options' | 'check_contract' | 'build_plan' | 'case_values'
+type InsightCommands = 'skin_insights' | 'specimen' | 'list_bargains' | 'swap_options' | 'check_contract' | 'build_plan' | 'list_cases'
 
 const USD_PER_EUR = 1.08
 const HOUR = 3_600_000
@@ -54,16 +56,19 @@ interface Source {
   variantsOf: (name: string) => SkinVariant[]
   byName: (name: string) => CatalogItem
   entries: () => WatchEntry[]
+  empty: boolean
 }
 
-export function mockInsights({ compare, variantsOf, byName, entries }: Source): {
+export function mockInsights({ compare, variantsOf, byName, entries, empty }: Source): {
   [K in InsightCommands]: (args: Commands[K]['args']) => Commands[K]['result']
 } {
   const buyCents = (name: string) => compare(name).buy[0]?.totalCents ?? null
   const sellCents = (name: string) => compare(name).bestSell?.totalCents ?? null
 
-  const contractOf = (picks: ContractPick[]): Contract => {
+  const contractOf = (picks: ContractPick[], prices: PriceSource): Contract => {
+    const scale = prices === 'steam' ? 1 : 0.85
     const size = 10
+    const scaled = (cents: number | null) => cents && Math.round(cents * scale)
     const inputs = picks.map(({ name, floatValue, owned }) => {
       const { from, to } = wearNamed(name.match(/\(([^()]+)\)$/)?.[1] ?? null) ?? { from: 0, to: 1 }
       const floatKnown = floatValue !== null && floatValue >= from && floatValue < to
@@ -71,7 +76,7 @@ export function mockInsights({ compare, variantsOf, byName, entries }: Source): 
         item: byName(name),
         floatValue: floatKnown ? floatValue : (from + to) / 2,
         floatKnown,
-        costCents: owned ? sellCents(name) : buyCents(name),
+        costCents: scaled(owned ? sellCents(name) : buyCents(name)),
       }
     })
     const costs = inputs.map(({ costCents }) => costCents ?? 0)
@@ -80,7 +85,7 @@ export function mockInsights({ compare, variantsOf, byName, entries }: Source): 
       item: byName(name),
       chance,
       floatValue,
-      netCents,
+      netCents: Math.round(netCents * scale),
       nearBorder: floatValue === 0.149,
     }))
     const full = picks.length === size
@@ -91,6 +96,7 @@ export function mockInsights({ compare, variantsOf, byName, entries }: Source): 
       costCents,
       expectedCents: full ? Math.round(outcomes.reduce((sum, { chance, netCents }) => sum + chance * netCents, 0) - costCents) : null,
       winChance: full ? outcomes.reduce((sum, { chance, netCents }) => sum + (netCents > costCents ? chance : 0), 0) : null,
+      otherPrices: 0,
     }
   }
 
@@ -219,19 +225,19 @@ export function mockInsights({ compare, variantsOf, byName, entries }: Source): 
         },
       ]
     },
-    check_contract: ({ picks }) => {
+    check_contract: ({ picks, prices }) => {
       if (picks.some(({ name }) => name.startsWith('★') || !name.endsWith(')'))) {
         throw { code: 'invalid_input', message: 'Dieser Skin geht nicht in einen Vertrag.' }
       }
-      return contractOf(picks)
+      return contractOf(picks, prices)
     },
     build_plan: ({ name }) => {
       const cost = buyCents(name)
       if (name.startsWith('★') || cost === null) return null
       const input = 'USP-S | Kill Confirmed (Field-Tested)'
-      const contract = contractOf(Array.from({ length: 10 }, () => ({ name: input, floatValue: null, owned: false })))
+      const contract = contractOf(Array.from({ length: 10 }, () => ({ name: input, floatValue: null, owned: false })), 'markets')
       return { contract, chance: 0.25, costPerHitCents: Math.round(cost * 1.34), buyCents: cost }
     },
-    case_values: () => [{ item: byName('Kilowatt Case'), quantity: 14, sellCents: 28, keyCents: 231, contentsCents: 146 }],
+    list_cases: ({ prices }) => (empty ? [] : mockCases(prices)),
   }
 }

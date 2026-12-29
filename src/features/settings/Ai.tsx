@@ -23,7 +23,7 @@ const PROMPTS = [
 ]
 
 const RULES: { icon: LucideIcon; tone: string; title: string; lines: string[] }[] = [
-  { icon: Eye, tone: 'text-accent', title: 'Ansehen', lines: ['Inventar und Depotwert', 'Preise, Trends, Schnäppchen', 'Listen, Loadouts, Trade-Ups'] },
+  { icon: Eye, tone: 'text-accent', title: 'Ansehen', lines: ['Inventar und Depotwert', 'Preise, Trends, Schnäppchen', 'Listen, Loadouts, Trade-Ups, Kisten'] },
   { icon: Hammer, tone: 'text-accent', title: 'Anlegen und löschen', lines: ['Loadouts', 'Trade-Ups', 'Beobachtete Skins'] },
   { icon: Ban, tone: 'text-warn', title: 'Niemals', lines: ['Kaufen, verkaufen, tauschen', 'E-Mail oder Passwort sehen', 'Einstellungen ändern'] },
 ]

@@ -285,6 +285,7 @@ mod tests {
             "remove_trade_up",
             "find_trade_ups",
             "case_values",
+            "list_cases",
             "specimen",
             "get_depot",
             "set_purchase",

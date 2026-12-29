@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use skinwatch_core::names::split_name;
 
 use crate::Shared;
-use crate::routes::{Failure, finish};
+use crate::routes::Failure;
 
 const MOST_OFFERS: usize = 5;
 const SHOWN_DAYS: usize = 30;
@@ -36,8 +36,7 @@ const GRADES: [(&str, &str); 7] = [
 #[derive(Clone, Copy)]
 enum Kind {
     Reads,
-    Saves,
-    Deletes,
+    Writes,
 }
 
 type Tool = (
@@ -55,6 +54,15 @@ fn text(about: &str) -> Value {
 
 fn number(about: &str) -> Value {
     json!({ "type": "integer", "minimum": 1, "description": about })
+}
+
+fn prices() -> Value {
+    json!({
+        "type": "string",
+        "enum": ["steam", "markets"],
+        "default": "steam",
+        "description": "steam: Durchschnitt der letzten Steam-Verkäufe, Erlös als Steam-Guthaben. markets: billigster Kauf und bester Verkauf über alle Marktplätze, in echtem Geld",
+    })
 }
 
 fn trade_up_skins() -> Value {
@@ -135,12 +143,12 @@ fn all() -> Vec<Tool> {
         (
             "watch_skin",
             "Skin beobachten",
-            "Setzt einen Skin auf die Verkaufs- oder Kaufliste. Mit Wunschpreis meldet sich Skinwatch, wenn er erreicht ist.",
-            Kind::Saves,
+            "Setzt einen Skin auf die Verkaufs- oder Kaufliste. Steht er schon drauf, ändert das Stückzahl und Wunschpreis. Mit Wunschpreis meldet sich Skinwatch, wenn er erreicht ist.",
+            Kind::Writes,
             json!({
                 "side": { "type": "string", "enum": ["sell", "buy"] },
                 "name": text("Genauer Name"),
-                "quantity": number("Stückzahl, sonst 1"),
+                "quantity": number("Stückzahl, sonst 1 oder wie bisher"),
                 "targetCents": number("Wunschpreis in Cent"),
             }),
             &["side", "name"],
@@ -149,7 +157,7 @@ fn all() -> Vec<Tool> {
             "unwatch_skin",
             "Nicht mehr beobachten",
             "Entfernt einen Eintrag aus der Beobachtungsliste.",
-            Kind::Deletes,
+            Kind::Writes,
             json!({ "id": number("id aus watchlist") }),
             &["id"],
         ),
@@ -186,7 +194,7 @@ fn all() -> Vec<Tool> {
             "save_loadout",
             "Loadout speichern",
             "Baut ein Loadout und speichert es. skins ist die vollständige Liste: Mit id ersetzt sie die Skins des Loadouts. Je Seite gibt es Messer, Handschuhe, Agent, Zeus, Musik-Kit, 1 Startpistole, 4 Pistolen, 5 Mid-Tier und 5 Gewehre.",
-            Kind::Saves,
+            Kind::Writes,
             json!({
                 "id": number("Nur zum Ändern: id aus loadouts"),
                 "name": text("Name, höchstens 40 Zeichen"),
@@ -210,7 +218,7 @@ fn all() -> Vec<Tool> {
             "delete_loadout",
             "Loadout löschen",
             "Löscht ein Loadout für immer.",
-            Kind::Deletes,
+            Kind::Writes,
             json!({ "id": number("id aus loadouts") }),
             &["id"],
         ),
@@ -219,7 +227,7 @@ fn all() -> Vec<Tool> {
             "Lohnende Trade-Ups",
             "Trade-Ups aus lauter gleichen Skins, die nach allen Gebühren im Schnitt Gewinn machen, der höchste Gewinn je Einsatz zuerst.",
             Kind::Reads,
-            json!({ "maxCostCents": number("Höchster Einsatz in Cent") }),
+            json!({ "maxCostCents": number("Höchster Einsatz in Cent"), "prices": prices() }),
             &[],
         ),
         (
@@ -227,7 +235,7 @@ fn all() -> Vec<Tool> {
             "Trade-Up prüfen",
             "Rechnet einen Vertrag durch: Einsatz, mögliche Ergebnisse mit Chance und Float, Gewinn im Schnitt. Speichert nichts.",
             Kind::Reads,
-            json!({ "skins": trade_up_skins() }),
+            json!({ "skins": trade_up_skins(), "prices": prices() }),
             &["skins"],
         ),
         (
@@ -243,27 +251,40 @@ fn all() -> Vec<Tool> {
             "Gespeicherte Trade-Ups",
             "Alle gespeicherten Trade-Ups mit heutigen Preisen.",
             Kind::Reads,
-            json!({}),
+            json!({ "prices": prices() }),
             &[],
         ),
         (
             "save_trade_up",
             "Trade-Up speichern",
             "Speichert einen Trade-Up auf der Trade-Up-Seite des Nutzers. Mit id wird ein vorhandener geändert.",
-            Kind::Saves,
+            Kind::Writes,
             json!({
                 "id": number("Nur zum Ändern: id aus trade_ups"),
                 "name": text("Kurzer Name, höchstens 60 Zeichen"),
-                "note": text("Warum sich das lohnt und was schiefgehen kann, höchstens 600 Zeichen"),
+                "note": text("Warum sich das lohnt und was schiefgehen kann, höchstens 600 Zeichen. Ohne Angabe bleibt beim Ändern die alte Notiz"),
                 "skins": trade_up_skins(),
+                "prices": prices(),
             }),
             &["name", "skins"],
+        ),
+        (
+            "cases",
+            "Kisten",
+            "Was das Öffnen jeder Kiste im Schnitt bringt: Preis mit Schlüssel, Wert des Inhalts, Rendite, Gewinnchance und Preistrend der Kiste auf Steam über 90 Tage. Die beste Rendite zuerst.",
+            Kind::Reads,
+            json!({
+                "query": text("Nur Kisten, deren Name das enthält"),
+                "limit": number("Höchstens so viele, sonst alle"),
+                "prices": prices(),
+            }),
+            &[],
         ),
         (
             "delete_trade_up",
             "Trade-Up löschen",
             "Löscht einen gespeicherten Trade-Up für immer.",
-            Kind::Deletes,
+            Kind::Writes,
             json!({ "id": number("id aus trade_ups") }),
             &["id"],
         ),
@@ -287,7 +308,7 @@ pub fn list() -> Vec<Value> {
                 "annotations": {
                     "title": title,
                     "readOnlyHint": matches!(kind, Kind::Reads),
-                    "destructiveHint": matches!(kind, Kind::Deletes),
+                    "destructiveHint": matches!(kind, Kind::Writes),
                     "openWorldHint": false,
                 },
             })
@@ -339,20 +360,26 @@ fn contains(value: &Value, query: &str) -> bool {
     text.to_lowercase().contains(&query.to_lowercase())
 }
 
-fn contract(contract: &Value) -> Value {
+fn contract(contract: &Value, picks: &[Value]) -> Value {
     let mut skins: Vec<Value> = Vec::new();
-    for input in rows(&contract["inputs"]) {
-        let (name, float) = (&input["item"]["name"], &input["floatValue"]);
-        let known = skins
-            .iter_mut()
-            .find(|known| known["name"] == *name && known["floatValue"] == *float);
+    for (index, input) in rows(&contract["inputs"]).enumerate() {
+        let is_owned = picks.get(index).is_some_and(|pick| pick["owned"] == true);
+        let float = match input["floatKnown"] == true {
+            true => "floatValue",
+            false => "estimatedFloat",
+        };
+        let mut skin = json!({ "name": input["item"]["name"], float: input["floatValue"] });
+        if is_owned {
+            skin["owned"] = json!(true);
+        }
+        let known = skins.iter_mut().find(|known| {
+            ["name", "floatValue", "estimatedFloat", "owned"]
+                .iter()
+                .all(|field| known.get(field) == skin.get(field))
+        });
         let Some(known) = known else {
-            let mut skin = input.clone();
-            skin["name"] = name.clone();
             skin["quantity"] = json!(1);
-            if let Some(fields) = skin.as_object_mut() {
-                fields.remove("item");
-            }
+            skin["costCents"] = input["costCents"].clone();
             skins.push(skin);
             continue;
         };
@@ -370,13 +397,26 @@ fn contract(contract: &Value) -> Value {
 
 fn trade_up(trade_up: &Value) -> Value {
     let mut shown = trade_up.clone();
-    shown["contract"] = match &trade_up["contract"] {
-        Value::Null => json!("Lässt sich gerade nicht berechnen"),
-        known => contract(known),
-    };
+    if trade_up["contract"].is_null() {
+        shown["contract"] = json!("Lässt sich gerade nicht berechnen");
+        return slim(shown);
+    }
+    let picks: Vec<Value> = rows(&trade_up["picks"]).cloned().collect();
+    shown["contract"] = contract(&trade_up["contract"], &picks);
     if let Some(fields) = shown.as_object_mut() {
         fields.remove("picks");
     }
+    slim(shown)
+}
+
+fn case(case: &Value) -> Value {
+    let cents = |field: &str| case[field].as_i64().unwrap_or_default();
+    let cost = cents("caseCents") + cents("keyCents");
+    let mut shown = case.clone();
+    shown["costCents"] = json!(cost);
+    shown["expectedCents"] = json!(cents("contentsCents") - cost);
+    let share = cents("contentsCents") as f64 / cost.max(1) as f64;
+    shown["roiPercent"] = json!(((share - 1.0) * 1_000.0).round() / 10.0);
     slim(shown)
 }
 
@@ -471,6 +511,30 @@ struct Place {
 #[serde(rename_all = "camelCase")]
 struct Affordable {
     max_cost_cents: Option<i64>,
+    #[serde(default)]
+    prices: Prices,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Prices {
+    #[default]
+    Steam,
+    Markets,
+}
+
+#[derive(Deserialize)]
+struct Priced {
+    #[serde(default)]
+    prices: Prices,
+}
+
+#[derive(Deserialize)]
+struct Cases {
+    query: Option<String>,
+    limit: Option<usize>,
+    #[serde(default)]
+    prices: Prices,
 }
 
 #[derive(Deserialize)]
@@ -490,6 +554,8 @@ struct Planned {
     name: String,
     note: Option<String>,
     skins: Vec<Pick>,
+    #[serde(default)]
+    prices: Prices,
 }
 
 const MOST_PICKS: usize = 11;
@@ -511,7 +577,49 @@ struct Caller<'a> {
 impl Caller<'_> {
     async fn ask(&self, command: &str, args: Value) -> Result<Value, Failure> {
         let backend = &self.shared.backend;
-        finish(backend.dispatch(self.guest.clone(), command.into(), args)).await
+        let answer = backend.dispatch(self.guest.clone(), command.into(), args);
+        Ok(answer.await?)
+    }
+
+    async fn watch(&self, wanted: Watched) -> Result<Value, Failure> {
+        let known = self.ask("list_entries", json!({})).await?;
+        let entry = rows(&known)
+            .find(|entry| entry["side"] == wanted.side && entry["item"]["name"] == wanted.name);
+        let Some(entry) = entry else {
+            let entry = json!({
+                "side": wanted.side,
+                "name": wanted.name,
+                "quantity": wanted.quantity.unwrap_or(1),
+                "targetCents": wanted.target_cents,
+            });
+            return self.ask("add_entry", json!({ "entry": entry })).await;
+        };
+        let mut entry = entry.clone();
+        if let Some(quantity) = wanted.quantity {
+            entry["quantity"] = json!(quantity);
+        }
+        if let Some(cents) = wanted.target_cents {
+            entry["targetCents"] = json!(cents);
+        }
+        self.ask("update_entry", json!({ "entry": entry })).await
+    }
+
+    async fn save_trade_up(&self, wanted: Planned) -> Result<Value, Failure> {
+        let mut note = json!(wanted.note);
+        if let (Some(id), None) = (wanted.id, &wanted.note) {
+            let known = self.ask("list_trade_ups", json!({})).await?;
+            let known = rows(&known).find(|known| known["id"] == id);
+            note = known.map(|known| known["note"].clone()).unwrap_or_default();
+        }
+        let draft = json!({
+            "id": wanted.id,
+            "name": wanted.name,
+            "note": note,
+            "byAi": true,
+            "picks": picks(&wanted.skins),
+        });
+        let args = json!({ "tradeUp": draft, "prices": wanted.prices });
+        self.ask("save_trade_up", args).await
     }
 
     async fn overview(&self) -> Result<Value, Failure> {
@@ -620,17 +728,7 @@ impl Caller<'_> {
                 Ok(slim(first(&found, limit)))
             }
             "watchlist" => Ok(slim(self.ask("list_entries", json!({})).await?)),
-            "watch_skin" => {
-                let new: Watched = given(args)?;
-                let entry = json!({
-                    "side": new.side,
-                    "name": new.name,
-                    "quantity": new.quantity.unwrap_or(1),
-                    "targetCents": new.target_cents,
-                });
-                let saved = self.ask("add_entry", json!({ "entry": entry })).await?;
-                Ok(slim(saved))
-            }
+            "watch_skin" => Ok(slim(self.watch(given(args)?).await?)),
             "unwatch_skin" => self.delete("remove_entry", args).await,
             "trade_plan" => self.plan().await,
             "loadouts" => {
@@ -644,15 +742,28 @@ impl Caller<'_> {
             }
             "delete_loadout" => self.delete("remove_loadout", args).await,
             "find_trade_ups" => {
-                let most = given::<Affordable>(args)?.max_cost_cents;
-                let args = json!({ "maxCostCents": most });
+                let wanted: Affordable = given(args)?;
+                let args =
+                    json!({ "maxCostCents": wanted.max_cost_cents, "prices": wanted.prices });
                 let found = self.ask("find_trade_ups", args).await?;
-                Ok(rows(&found).map(contract).collect())
+                Ok(rows(&found).map(|found| contract(found, &[])).collect())
             }
             "check_trade_up" => {
-                let picks = picks(&given::<Planned>(args)?.skins);
-                let checked = self.ask("check_contract", json!({ "picks": picks }));
-                Ok(contract(&checked.await?))
+                let wanted: Planned = given(args)?;
+                let picks = picks(&wanted.skins);
+                let args = json!({ "picks": picks, "prices": wanted.prices });
+                Ok(contract(&self.ask("check_contract", args).await?, &picks))
+            }
+            "cases" => {
+                let wanted: Cases = given(args)?;
+                let args = json!({ "prices": wanted.prices });
+                let known = self.ask("list_cases", args).await?;
+                let query = wanted.query.unwrap_or_default();
+                let found = rows(&known).filter(|case| contains(&case["item"]["name"], &query));
+                Ok(found
+                    .take(wanted.limit.unwrap_or(usize::MAX))
+                    .map(case)
+                    .collect())
             }
             "craft_skin" => {
                 let name = given::<Named>(args)?.name;
@@ -662,25 +773,15 @@ impl Caller<'_> {
                         "Für diesen Skin ist kein Vertrag mit allen Preisen bekannt."
                     ));
                 }
-                plan["contract"] = contract(&plan["contract"]);
+                plan["contract"] = contract(&plan["contract"], &[]);
                 Ok(slim(plan))
             }
             "trade_ups" => {
-                let known = self.ask("list_trade_ups", json!({})).await?;
+                let args = json!({ "prices": given::<Priced>(args)?.prices });
+                let known = self.ask("list_trade_ups", args).await?;
                 Ok(rows(&known).map(trade_up).collect())
             }
-            "save_trade_up" => {
-                let new: Planned = given(args)?;
-                let draft = json!({
-                    "id": new.id,
-                    "name": new.name,
-                    "note": new.note,
-                    "byAi": true,
-                    "picks": picks(&new.skins),
-                });
-                let saved = self.ask("save_trade_up", json!({ "tradeUp": draft }));
-                Ok(trade_up(&saved.await?))
-            }
+            "save_trade_up" => Ok(trade_up(&self.save_trade_up(given(args)?).await?)),
             "delete_trade_up" => self.delete("remove_trade_up", args).await,
             _ => Err(Failure::not_found()),
         }

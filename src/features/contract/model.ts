@@ -30,8 +30,8 @@ export const isWin = ({ netCents }: ContractOutcome, costCents: number | null) =
 export function titleOf(picks: { name: string }[]): string {
   const [first, ...others] = [...groupBy(picks, ({ name }) => name)].sort(([, a], [, b]) => b.length - a.length)
   if (!first) return ''
-  const { title, subtitle } = splitName(first[0])
-  return `${first[1].length} × ${[subtitle, title].filter(Boolean).join(' ')}${others.length ? ` und ${others.length} mehr` : ''}`.slice(0, 60)
+  const { title, subtitle, wear } = splitName(first[0])
+  return `${first[1].length} × ${[subtitle, title, wear].filter(Boolean).join(' ')}${others.length ? ` und ${others.length} mehr` : ''}`.slice(0, 60)
 }
 
 export const isContractSkin = (name: string) => / \((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)\)$/.test(name) && !name.startsWith('★')

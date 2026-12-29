@@ -25,6 +25,11 @@ export const formatFloat = (value: number) => floatFormat.format(value)
 export const categoryOf = (owned: InventoryItem) => owned.item.category ?? 'Sonstiges'
 export const stackValue = (owned: InventoryItem) =>
   owned.bestSellCents === null ? null : owned.bestSellCents * owned.quantity
+export const tradedNames = (items: InventoryItem[]) =>
+  items
+    .filter(({ marketable }) => marketable)
+    .sort((a, b) => (stackValue(b) ?? -1) - (stackValue(a) ?? -1))
+    .map(({ item }) => item.name)
 export const countPieces = (items: InventoryItem[]) => items.reduce((total, owned) => total + owned.quantity, 0)
 
 export const hiddenText = (count: number) =>

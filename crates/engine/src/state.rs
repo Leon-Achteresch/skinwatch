@@ -10,12 +10,14 @@ use skinwatch_core::types::{
     MarketLink, MarketStatus, Offer, Plan, PlanOptions, PriceRange, Quote, SalesWindow, Settings,
     Side, Skin, SkinHit, SkinVariant, SteamAccount, UnixMs, WatchEntry,
 };
+use skinwatch_markets::priority::steam::Averages;
 use skinwatch_markets::{Coverage, Fetched, MarketQuote, SharedMarket, Trigger};
 use skinwatch_planner::{ItemPrices, MarketTerms, PlanEntry, PricedQuote};
 pub use skinwatch_planner::{best_offer, trustworthy_offers};
 use skinwatch_steam::catalog::Catalog;
 use skinwatch_steam::inventory::OwnedItems;
 
+use crate::pricing::StoredAverages;
 use crate::schedule::{DAY, Failure, HOUR, MINUTE, Schedule};
 
 const ITEM_PAUSE: i64 = 3_000;
@@ -437,6 +439,8 @@ pub struct State {
     pub sales: StoredSales,
     pub sales_schedule: Schedule,
     pub sales_saved_at: UnixMs,
+    pub averages: StoredAverages,
+    pub averages_schedule: Schedule,
     pub rates: Option<StoredRates>,
     pub rates_schedule: Schedule,
     pub inventory: Option<StoredInventory>,
@@ -490,6 +494,7 @@ impl State {
         for schedule in [
             &mut self.catalog_schedule,
             &mut self.sales_schedule,
+            &mut self.averages_schedule,
             &mut self.rates_schedule,
             &mut self.inventory_schedule,
         ] {
@@ -497,6 +502,7 @@ impl State {
         }
         for at in [
             &mut self.sales.fetched_at,
+            &mut self.averages.fetched_at,
             &mut self.sales_saved_at,
             &mut self.thinned_at,
             &mut self.helped_at,
@@ -893,6 +899,8 @@ impl State {
                 .collect(),
             catalog: self.catalog.clone(),
             sales: self.sales.sales.clone(),
+            steam_averages: self.averages.averages.clone(),
+            steam_fees: self.steam_fees(),
         }
     }
 }
@@ -912,6 +920,8 @@ pub struct View {
     links: Vec<(String, String, SharedMarket)>,
     pub catalog: Arc<Catalog>,
     pub(crate) sales: Arc<Sales>,
+    pub(crate) steam_averages: Arc<Averages>,
+    pub(crate) steam_fees: FeeProfile,
 }
 
 pub(crate) struct TradeOffer {

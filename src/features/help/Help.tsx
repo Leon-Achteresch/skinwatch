@@ -1,4 +1,4 @@
-import { Bot, Bug, ChevronDown, ExternalLink, EyeOff, FileText, HandCoins, Hourglass, KeyRound, type LucideIcon, Percent, RadioTower, Scale, SearchX, Sparkles } from 'lucide-react'
+import { Bot, Bug, ChevronDown, ExternalLink, EyeOff, FileText, HandCoins, Hourglass, KeyRound, type LucideIcon, PackageOpen, Percent, RadioTower, Scale, SearchX, Sparkles } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ReactNode, useId, useState } from 'react'
 import { Button } from '@/components/ui/Button'
@@ -71,6 +71,11 @@ export function Help({ show, goTo }: SectionProps) {
         </Question>
         <Question icon={HandCoins} text="Kauft oder verkauft Skinwatch für mich?">
           Nein. Skinwatch rechnet und vergleicht nur. Handeln tust du selbst auf der Seite, die du aussuchst. Dein Steam-Passwort sieht Skinwatch nie.
+        </Question>
+        <Question icon={PackageOpen} text="Wie rechnet Skinwatch Kisten und Trade-Ups?">
+          Zuerst mit Steam: Durchschnitt der letzten Verkäufe, beim Verkaufen minus Steams Gebühr. Kennt Steam keinen Preis oder liegt er weit über allen
+          anderen Marktplätzen, zählt der beste andere. Mit „Alle Märkte“ rechnest du ohne Steam-Durchschnitt.
+          <Answer onClick={() => goTo('cases')}>Kisten vergleichen</Answer>
         </Question>
         <Question icon={Bot} text="Was darf meine KI, wenn ich sie verbinde?">
           Sie sieht dein Inventar, deine Listen und alle Preise. Loadouts, Trade-Ups und beobachtete Skins kann sie anlegen und löschen. Kaufen, verkaufen

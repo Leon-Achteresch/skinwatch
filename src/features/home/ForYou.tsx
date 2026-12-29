@@ -12,6 +12,7 @@ import { ItemImage, Skeleton } from '@/components/ui/Display'
 import { Rise } from '@/components/ui/Motion'
 import { savedPercent, splitBargains } from '@/features/alerts/bargains'
 import { lockDays, openingText } from '@/features/alerts/locks'
+import { tradedNames } from '@/features/inventory/model'
 import { movers } from '@/features/inventory/trend'
 import { netResult } from '@/features/plan/model'
 import { cx } from '@/lib/cx'
@@ -129,7 +130,7 @@ function Tips({ options, openItem, goTo }: Pick<ViewProps, 'openItem' | 'goTo'> 
   const { data: bargains, isLoading: bargainsLoad } = useBargains()
   const { data: inventory, isLoading: inventoryLoads } = useStoredInventory()
   const items = inventory?.items
-  const names = useMemo(() => (items ?? []).filter(({ marketable }) => marketable).map(({ item }) => item.name), [items])
+  const names = useMemo(() => tradedNames(items ?? []), [items])
   const { data: insights, isLoading: insightsLoad } = useInsights(names)
   const tips = useMemo(
     () => tipsOf({ alerts: alerts ?? [], bargains: bargains ?? [], items: items ?? [], insights: insights ?? [], plan: entries?.length ? plan : undefined }),

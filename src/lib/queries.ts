@@ -6,6 +6,7 @@ import type { SlotGroup } from '@/bindings/SlotGroup'
 import { call, type Commands, errorCode, on } from './api'
 import { acceptAnyPhase } from './labels'
 import { getPlatform, host, setOnline } from './platform'
+import { usePriceSource } from './prices'
 
 const ANY_ITEM = 'ak-47'
 const SEARCH_LIMIT = 30
@@ -62,7 +63,10 @@ export const usePlan = (options: PlanOptions, enabled = true) =>
     enabled,
   })
 export const useLoadouts = () => useQuery({ queryKey: ['loadouts'], queryFn: () => call('list_loadouts') })
-export const useTradeUps = () => useQuery({ queryKey: ['trade-ups'], queryFn: () => call('list_trade_ups') })
+export const useTradeUps = () => {
+  const prices = usePriceSource()
+  return useQuery({ queryKey: ['trade-ups', prices], queryFn: () => call('list_trade_ups', { prices }), placeholderData: (previous) => previous })
+}
 export const useLoadoutOptions = (group: SlotGroup, weapon: string | null) =>
   useQuery({ queryKey: ['loadout-options', group, weapon], queryFn: () => call('loadout_options', { group, weapon }) })
 export const useComparison = (name: string | null, quantity = 1) =>
@@ -110,9 +114,9 @@ export const useService = () => useQuery({ queryKey: ['service'], queryFn: () =>
 
 export const useUpdate = () => useQuery({ queryKey: ['update'], queryFn: () => call('update_status'), enabled: getPlatform().desktop })
 
-const PRICED = ['depot', 'plan', 'comparison', 'skin', 'search', 'loadouts', 'loadout-options', 'trade-ups', 'trade-up-ideas', 'insights', 'specimen', 'bargains', 'swaps', 'contract', 'build-plan', 'case-values']
+const PRICED = ['depot', 'plan', 'comparison', 'skin', 'search', 'loadouts', 'loadout-options', 'trade-ups', 'trade-up-ideas', 'insights', 'specimen', 'bargains', 'swaps', 'contract', 'build-plan', 'cases']
 const LISTED = ['entries', 'plan', 'bargains', 'swaps']
-const OWNED = ['inventory', 'depot', 'insights', 'case-values']
+const OWNED = ['inventory', 'depot', 'insights', 'cases']
 const RELOADS_ONLY_ON_SUCCESS: (keyof Commands)[] = ['refresh_inventory', 'import_inventory', 'load_own_inventory']
 const AFFECTED: Partial<Record<keyof Commands, string[]>> = {
   add_entry: LISTED,

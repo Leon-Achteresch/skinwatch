@@ -92,7 +92,7 @@ impl Backend for Fake {
             match command.as_str() {
                 "fail" => return Err(EngineError::new("invalid_input", "Das passt nicht.")),
                 "crash" => panic!("kaputt"),
-                "held" => drop(released.acquire().await),
+                "held" | "list_bargains" => drop(released.acquire().await),
                 "slow" => tokio::time::sleep(Duration::from_millis(200)).await,
                 _ => {}
             }

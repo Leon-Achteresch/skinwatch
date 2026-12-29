@@ -11,6 +11,7 @@ mod guest;
 mod insight;
 mod loadouts;
 mod login;
+mod pricing;
 mod profile;
 mod refresh;
 mod schedule;
@@ -21,7 +22,7 @@ mod tests;
 mod trade_ups;
 mod urls;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -41,7 +42,8 @@ use schedule::Schedule;
 use serde::Serialize;
 use skinwatch_core::http::Http;
 use skinwatch_core::rates::RATES_URL;
-use skinwatch_core::types::{AlertEvent, AppState, Notice, UnixMs, WidgetSnapshot};
+use skinwatch_core::types::{AlertEvent, AppState, Notice, PriceSource, UnixMs, WidgetSnapshot};
+use skinwatch_markets::priority::steam::AVERAGES_URL;
 use skinwatch_markets::{SharedMarket, all_markets};
 use skinwatch_steam::catalog::Catalog;
 use skinwatch_steam::profile::COMMUNITY_URL;
@@ -59,6 +61,7 @@ pub struct EngineConfig {
     pub rates_url: String,
     pub steam_url: String,
     pub history_url: String,
+    pub averages_url: String,
     pub markets: Vec<SharedMarket>,
     pub archive: Option<Arc<dyn PriceArchive>>,
     pub accounts: Option<Arc<dyn AccountArchive>>,
@@ -72,6 +75,7 @@ impl EngineConfig {
             rates_url: RATES_URL.into(),
             steam_url: COMMUNITY_URL.into(),
             history_url: HISTORY_URL.into(),
+            averages_url: AVERAGES_URL.into(),
             markets: all_markets(),
             archive: None,
             accounts: None,
@@ -89,6 +93,7 @@ impl EngineConfig {
             rates_url: main.rates_url.clone(),
             steam_url: main.steam_url.clone(),
             history_url: main.history_url.clone(),
+            averages_url: main.averages_url.clone(),
             markets: Vec::new(),
             archive: None,
             accounts,
@@ -147,6 +152,7 @@ pub struct Engine {
     rates_url: String,
     steam_url: String,
     history_url: String,
+    averages_url: String,
     catalog_file: PathBuf,
     http: Http,
     secrets: Arc<dyn Secrets>,
@@ -159,7 +165,7 @@ pub struct Engine {
     write: tokio::sync::Mutex<()>,
     plans: tokio::sync::Mutex<PlanCache>,
     bargains: tokio::sync::Mutex<BargainCache>,
-    ideas: tokio::sync::Mutex<IdeaCache>,
+    ideas: tokio::sync::Mutex<HashMap<PriceSource, IdeaCache>>,
     sold: tokio::sync::Mutex<SalesMemory>,
     requests: Semaphore,
     inventory_slot: Semaphore,
@@ -230,6 +236,7 @@ impl Engine {
             rates_url: config.rates_url,
             steam_url: config.steam_url,
             history_url: config.history_url,
+            averages_url: config.averages_url,
             catalog_file,
             http: match &config.main {
                 Some(main) => main.http.clone(),

@@ -1,12 +1,14 @@
+use std::collections::HashMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use serde::Deserialize;
-use skinwatch_core::http::parse_json;
+use skinwatch_core::http::{Http, HttpError, parse_json};
 use skinwatch_core::names::market_hash_name;
+use skinwatch_core::now_ms;
 use skinwatch_core::rates::Rates;
 use skinwatch_core::types::{
-    Confidence, FeeProfile, MarketAccess, MarketInfo, MarketKind, SellTier,
+    Cents, Confidence, FeeProfile, MarketAccess, MarketInfo, MarketKind, SellTier,
 };
 
 use crate::{
@@ -17,6 +19,17 @@ use crate::{
 const SITE: &str = "https://steamcommunity.com";
 const MAX_ITEMS: usize = 25;
 const PAUSE: Duration = Duration::from_secs(3);
+const HOUR_MS: i64 = 60 * 60 * 1000;
+const OLDEST_HOURS: i64 = 72;
+pub const AVERAGES_URL: &str = "https://prices.csgotrader.app/latest/steam.json";
+
+pub type Averages = HashMap<String, Average>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Average {
+    pub cents: Cents,
+    pub trend_bps: Option<i32>,
+}
 
 pub struct Steam;
 
@@ -145,13 +158,59 @@ fn parse(name: &str, body: &[u8], rates: &Rates) -> Result<Vec<MarketQuote>, Mar
     Ok(quote.into_iter().collect())
 }
 
+#[derive(Deserialize)]
+struct Averaged {
+    last_24h: Option<f64>,
+    last_7d: Option<f64>,
+    last_30d: Option<f64>,
+    last_90d: Option<f64>,
+}
+
+pub async fn fetch_averages(
+    http: &Http,
+    rates: &Rates,
+    url: &str,
+) -> Result<Averages, MarketError> {
+    let response = http.get(url, &[]).await?;
+    let modified = response
+        .last_modified
+        .ok_or_else(|| HttpError::Decode("Datum der Preisdatei fehlt".into()))?;
+    if now_ms() - modified.timestamp_millis() > OLDEST_HOURS * HOUR_MS {
+        return Err(MarketError::Outdated(OLDEST_HOURS));
+    }
+    parse_averages(&response.body, rates)
+}
+
+fn parse_averages(body: &[u8], rates: &Rates) -> Result<Averages, MarketError> {
+    rates.rate("USD").ok_or(MarketError::MissingRate("USD"))?;
+    let rows: HashMap<String, Option<Averaged>> = parse_json(body)?;
+    let cents = |price: Option<f64>| rates.to_eur_cents(price?, "USD");
+    let known = rows.into_iter().filter_map(|(name, row)| {
+        let row = row?;
+        let (day, week, month) = (cents(row.last_24h), cents(row.last_7d), cents(row.last_30d));
+        let quarter = cents(row.last_90d);
+        let mut recent: Vec<Cents> = [day, week, month].into_iter().flatten().collect();
+        recent.sort_unstable();
+        let middle = recent.get(recent.len().saturating_sub(1) / 2).copied();
+        let trend = week
+            .zip(quarter)
+            .and_then(|(now, before)| i32::try_from((now - before) * 10_000 / before.max(1)).ok());
+        let average = Average {
+            cents: middle.or(quarter)?,
+            trend_bps: trend,
+        };
+        Some((name, average))
+    });
+    let known: Averages = known.collect();
+    if known.is_empty() {
+        return Err(MarketError::Empty);
+    }
+    Ok(known)
+}
+
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use serde_json::Value;
-    use skinwatch_core::http::HttpError;
-    use skinwatch_core::types::Cents;
 
     use super::super::testing::{REDLINE, live, rates};
     use super::*;
@@ -174,6 +233,36 @@ mod tests {
             bid_count: Some(bids),
             ..MarketQuote::ask(name, ask, Some(asks))
         }
+    }
+
+    #[test]
+    fn an_average_is_the_middle_of_the_last_weeks() {
+        let row = |prices: [Option<f64>; 4]| {
+            let [day, week, month, quarter] = prices;
+            serde_json::json!({ "last_24h": day, "last_7d": week, "last_30d": month, "last_90d": quarter })
+        };
+        let body = serde_json::json!({
+            "Kiste": row([Some(9.0), Some(1.2), Some(1.1), Some(1.0)]),
+            "Selten": row([None, Some(20.0), Some(10.0), None]),
+            "Alt": row([None, None, None, Some(1_780.0)]),
+            "Nie": row([None; 4]),
+            "Kaputt": null,
+        });
+        let found = parse_averages(body.to_string().as_bytes(), &rates()).unwrap();
+        let cents = |price| rates().to_eur_cents(price, "USD").unwrap();
+        let average = |price, trend_bps| Average {
+            cents: cents(price),
+            trend_bps,
+        };
+        assert_eq!(found.len(), 3);
+        let trend = (cents(1.2) - cents(1.0)) * 10_000 / cents(1.0);
+        assert_eq!(found["Kiste"], average(1.2, trend.try_into().ok()));
+        assert_eq!(found["Selten"], average(10.0, None));
+        assert_eq!(found["Alt"], average(1_780.0, None));
+        assert!(matches!(
+            parse_averages(b"{}", &rates()),
+            Err(MarketError::Empty)
+        ));
     }
 
     #[test]

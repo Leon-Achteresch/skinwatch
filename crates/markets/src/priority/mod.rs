@@ -1,6 +1,6 @@
 mod csmarketapi;
 mod csmoneytrade;
-mod steam;
+pub mod steam;
 mod tradeit;
 
 use std::sync::Arc;

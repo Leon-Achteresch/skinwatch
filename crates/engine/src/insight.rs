@@ -3,10 +3,11 @@ use std::iter::repeat_n;
 
 use skinwatch_core::names::{split_name, wear_name};
 use skinwatch_core::types::{
-    Bargain, BuildPlan, CaseValue, CatalogItem, Cents, Contract, ContractOutcome, ContractPick,
-    ContractSkin, Edition, Side, SkinInsight, Swap, SwapSkin, UnixMs,
+    Bargain, BuildPlan, CaseReturn, CaseTier, CaseValue, CatalogItem, Cents, Contract,
+    ContractOutcome, ContractPick, ContractSkin, Edition, PriceSource, Side, SkinInsight, Swap,
+    SwapSkin, UnixMs,
 };
-use skinwatch_planner::cases::{CaseSkin, contents_value, skin_value};
+use skinwatch_planner::cases::{CaseSkin, TIER_CHANCES, contents_value, skin_value, tier_value};
 use skinwatch_planner::contracts::{
     ContractChance, ContractInput, FloatRange, chances, cost_per_hit, is_near_border, result,
     wear_at,
@@ -15,8 +16,9 @@ use skinwatch_planner::{
     Tradable, alternatives, bargain, bid_tip, cheapest_swap, market_trend_bps, sale_signal,
     sells_often, trustworthy_offers,
 };
-use skinwatch_steam::catalog::Family;
+use skinwatch_steam::catalog::{CASE_COLORS, Family};
 
+use crate::pricing::Book;
 use crate::schedule::MINUTE;
 use crate::state::{Entry, View, best_offer};
 use crate::{Engine, EngineError};
@@ -29,7 +31,6 @@ const BARGAINS_AGE: i64 = 2 * MINUTE;
 const LOCK_FREE_SURCHARGE_BPS: Cents = 300;
 const LARGEST_TRADE_VALUE: Cents = 2;
 const KEY_PRICE_USD_CENTS: f64 = 249.0;
-const CASE_CATEGORY: &str = "Behälter";
 
 #[derive(Default)]
 pub struct BargainCache {
@@ -102,17 +103,17 @@ impl View {
         found
     }
 
-    fn cash_for(&self, name: &str, now: UnixMs) -> Option<Cents> {
+    pub(crate) fn cash_for(&self, name: &str, now: UnixMs) -> Option<Cents> {
         let comparison = self.compare(name, 1, now);
         Some(best_offer(Side::Sell, &comparison, 1)?.total_cents)
     }
 
-    fn cost_of(&self, name: &str, now: UnixMs) -> Option<Cents> {
+    pub(crate) fn cost_of(&self, name: &str, now: UnixMs) -> Option<Cents> {
         let comparison = self.compare(name, 1, now);
         Some(best_offer(Side::Buy, &comparison, 1)?.total_cents)
     }
 
-    fn costs_of(&self, name: &str, pieces: u32, now: UnixMs) -> Vec<Cents> {
+    pub(crate) fn costs_of(&self, name: &str, pieces: u32, now: UnixMs) -> Vec<Cents> {
         let comparison = self.compare(name, pieces, now);
         let offers = trustworthy_offers(Side::Buy, &comparison, pieces).into_iter();
         let each = offers.flat_map(|offer| {
@@ -253,21 +254,12 @@ impl View {
         })
     }
 
-    fn contract(&self, picks: &[ContractPick], now: UnixMs) -> Result<Contract, EngineError> {
-        self.contract_with(picks, now, &mut HashMap::new())
-    }
-
     pub(crate) fn contract_with(
         &self,
         picks: &[ContractPick],
-        now: UnixMs,
-        net: &mut HashMap<String, Option<Cents>>,
+        book: &mut Book<'_>,
     ) -> Result<Contract, EngineError> {
         let found = self.outcomes(picks)?;
-        let mut cash_for = |name: &str| {
-            *net.entry(name.to_owned())
-                .or_insert_with(|| self.cash_for(name, now))
-        };
         let ranges: Vec<_> = found.families.iter().map(range_of).collect();
         let mut outcomes: Vec<ContractOutcome> = chances(&found.inputs, &ranges)
             .into_iter()
@@ -275,7 +267,7 @@ impl View {
                 let family = &found.families[chance.outcome];
                 let name = family.variant(found.stattrak, Some(wear_at(chance.float_value)));
                 ContractOutcome {
-                    net_cents: cash_for(&name),
+                    net_cents: book.earned(&name),
                     item: self.item(&name),
                     float_value: chance.float_value,
                     near_border: !family.is_bare() && is_near_border(chance.float_value),
@@ -296,13 +288,13 @@ impl View {
                 float_value: input.float_value,
                 float_known: pick.float_value == Some(input.float_value),
                 cost_cents: if pick.owned {
-                    self.cash_for(&pick.name, now)
+                    book.earned(&pick.name)
                 } else {
                     let costs = bought.entry(&pick.name).or_insert_with(|| {
                         let same = |other: &&ContractPick| !other.owned && other.name == pick.name;
                         let pieces = picks.iter().filter(same).count();
                         let pieces = pieces.try_into().unwrap_or(u32::MAX);
-                        self.costs_of(&pick.name, pieces, now).into_iter()
+                        book.costs(&pick.name, pieces).into_iter()
                     });
                     costs.next()
                 },
@@ -319,7 +311,13 @@ impl View {
             .collect();
         let result = Option::<Cents>::filter(cost_cents, |_| picks.len() == size)
             .and_then(|cost| result(&weighed, cost));
+        let names: HashSet<&str> = inputs
+            .iter()
+            .map(|input| &*input.item.name)
+            .chain(outcomes.iter().map(|outcome| &*outcome.item.name))
+            .collect();
         Ok(Contract {
+            other_prices: book.others(names),
             size: size.try_into().unwrap_or(u32::MAX),
             inputs,
             outcomes,
@@ -331,6 +329,7 @@ impl View {
 
     fn build_plan(&self, name: &str, now: UnixMs) -> Option<BuildPlan> {
         let buy_cents = self.cost_of(name, now)?;
+        let mut book = Book::new(self, PriceSource::Markets, now);
         let wished = split_name(name);
         let is_stattrak = wished.edition == Edition::StatTrak;
         let mut best: Option<BuildPlan> = None;
@@ -348,7 +347,7 @@ impl View {
                     float_value: None,
                     owned: false,
                 };
-                let Ok(contract) = self.contract(&vec![pick; size], now) else {
+                let Ok(contract) = self.contract_with(&vec![pick; size], &mut book) else {
                     continue;
                 };
                 let outcomes = contract.outcomes.iter();
@@ -381,33 +380,53 @@ impl View {
         best
     }
 
-    fn case_value(
+    fn case_return(
         &self,
         case: CatalogItem,
         quantity: u32,
-        key: Cents,
-        now: UnixMs,
-    ) -> Option<CaseValue> {
+        key_cents: Cents,
+        book: &mut Book<'_>,
+    ) -> Option<CaseReturn> {
         let tiers = self.catalog.case_tiers(&case.name)?;
-        let sell_cents = self.cash_for(&case.name, now)?;
-        let values = tiers.map(|tier| {
-            let value = |family: &Family| {
+        let sell_cents = book.earned(&case.name)?;
+        let case_cents = book.costs(&case.name, 1).first().copied()?;
+        let mut names = HashSet::from([case.name.clone()]);
+        let mut values = Vec::with_capacity(tiers.len());
+        for tier in &tiers {
+            let skins = tier.iter().map(|family| {
                 let skin = CaseSkin {
                     range: family.floats.map(|(min, max)| FloatRange { min, max }),
                     has_stattrak: family.has_stattrak,
                 };
-                skin_value(&skin, |stattrak, wear| {
-                    self.cash_for(&family.variant(stattrak, wear), now)
-                })
-            };
-            tier.iter().map(value).collect()
-        });
-        Some(CaseValue {
-            contents_cents: contents_value(&values)?,
+                let price = |stattrak: bool, wear: Option<&'static str>| {
+                    let name = family.variant(stattrak, wear);
+                    let cents = book.earned(&name);
+                    names.extend(cents.map(|_| name));
+                    cents
+                };
+                skin_value(&skin, price, case_cents + key_cents)
+            });
+            values.push(tier_value(&skins.collect::<Vec<_>>())?);
+        }
+        let contents = contents_value(&values.clone().try_into().ok()?);
+        let tiers = CASE_COLORS.iter().zip(TIER_CHANCES).zip(&values);
+        Some(CaseReturn {
+            trend_bps: self.steam_average(&case.name).and_then(|it| it.trend_bps),
             item: case,
             quantity,
+            case_cents,
+            key_cents,
             sell_cents,
-            key_cents: key,
+            contents_cents: contents.cents.round() as Cents,
+            win_chance: contents.win_chance,
+            tiers: tiers
+                .map(|((color, chance), value)| CaseTier {
+                    color: (*color).to_owned(),
+                    chance,
+                    average_cents: value.cents.round() as Cents,
+                })
+                .collect(),
+            other_prices: book.others(names.iter().map(String::as_str)),
         })
     }
 }
@@ -505,13 +524,18 @@ impl Engine {
         self.compute(move || view.swaps(&given, &wishes, now)).await
     }
 
-    pub async fn check_contract(&self, picks: Vec<ContractPick>) -> Result<Contract, EngineError> {
+    pub async fn check_contract(
+        &self,
+        picks: Vec<ContractPick>,
+        source: PriceSource,
+    ) -> Result<Contract, EngineError> {
         if picks.is_empty() || picks.len() > MOST_CONTRACT_SKINS {
             return Err(wrong_contract("Ein Vertrag braucht 1 bis 10 Skins."));
         }
         let now = self.now();
         let view = self.state().view();
-        self.compute(move || view.contract(&picks, now)).await?
+        self.compute(move || view.contract_with(&picks, &mut Book::new(&view, source, now)))
+            .await?
     }
 
     pub async fn build_plan(&self, name: String) -> Result<Option<BuildPlan>, EngineError> {
@@ -520,25 +544,53 @@ impl Engine {
         self.compute(move || view.build_plan(&name, now)).await
     }
 
+    pub async fn list_cases(&self, source: PriceSource) -> Result<Vec<CaseReturn>, EngineError> {
+        self.cases(source, false).await
+    }
+
     pub async fn case_values(&self) -> Result<Vec<CaseValue>, EngineError> {
+        let owned = self.cases(PriceSource::Markets, true).await?.into_iter();
+        let mut found: Vec<_> = owned
+            .map(|case| CaseValue {
+                item: case.item,
+                quantity: case.quantity,
+                sell_cents: case.sell_cents,
+                key_cents: case.key_cents,
+                contents_cents: case.contents_cents,
+            })
+            .collect();
+        found.sort_by(|a, b| a.item.name.cmp(&b.item.name));
+        Ok(found)
+    }
+
+    async fn cases(
+        &self,
+        source: PriceSource,
+        only_owned: bool,
+    ) -> Result<Vec<CaseReturn>, EngineError> {
         let Some(usd) = self.usd_rate() else {
             return Ok(Vec::new());
         };
         let key = (KEY_PRICE_USD_CENTS / usd).round() as Cents;
         let now = self.now();
-        let mut cases: HashMap<String, u32> = HashMap::new();
+        let mut owned: HashMap<String, u32> = HashMap::new();
         for (name, quantity) in self.owned_items() {
-            *cases.entry(name).or_default() += quantity;
+            *owned.entry(name).or_default() += quantity;
         }
         let view = self.state().view();
         self.compute(move || {
-            let mut found: Vec<CaseValue> = cases
+            let mut book = Book::new(&view, source, now);
+            let names = view.catalog.cases();
+            let mut found: Vec<CaseReturn> = names
                 .into_iter()
-                .map(|(name, quantity)| (view.item(&name), quantity))
-                .filter(|(item, _)| item.category.as_deref() == Some(CASE_CATEGORY))
-                .filter_map(|(item, quantity)| view.case_value(item, quantity, key, now))
+                .map(|name| (view.item(name), owned.get(name).copied().unwrap_or(0)))
+                .filter(|(_, quantity)| !only_owned || *quantity > 0)
+                .filter_map(|(case, quantity)| view.case_return(case, quantity, key, &mut book))
                 .collect();
-            found.sort_by(|a, b| a.item.name.cmp(&b.item.name));
+            let share = |case: &CaseReturn| {
+                case.contents_cents as f64 / (case.case_cents + case.key_cents).max(1) as f64
+            };
+            found.sort_by(|a, b| share(b).total_cmp(&share(a)));
             found
         })
         .await

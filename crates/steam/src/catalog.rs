@@ -12,7 +12,7 @@ use url::Url;
 
 mod families;
 
-pub use families::Family;
+pub use families::{CASE_COLORS, Family};
 
 const BASE_URL: &str = "https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en";
 const MIN_ENTRIES: usize = 20_000;

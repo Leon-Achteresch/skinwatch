@@ -19,6 +19,12 @@ pub struct CaseSkin {
     pub has_stattrak: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SkinValue {
+    pub cents: f64,
+    pub win_chance: f64,
+}
+
 pub fn wear_chances(range: FloatRange) -> Vec<(&'static str, f64)> {
     let mut found: Vec<(&'static str, f64)> = Vec::new();
     for (low, high, chance) in FLOAT_CHANCES {
@@ -37,8 +43,9 @@ pub fn wear_chances(range: FloatRange) -> Vec<(&'static str, f64)> {
 
 pub fn skin_value(
     skin: &CaseSkin,
-    price: impl Fn(bool, Option<&'static str>) -> Option<Cents>,
-) -> Option<f64> {
+    mut price: impl FnMut(bool, Option<&'static str>) -> Option<Cents>,
+    enough: Cents,
+) -> Option<SkinValue> {
     let wears = match skin.range {
         Some(range) => wear_chances(range)
             .into_iter()
@@ -46,35 +53,58 @@ pub fn skin_value(
             .collect(),
         None => vec![(None, 1.0)],
     };
-    let average = |stattrak: bool| {
+    let mut average = |stattrak: bool| {
         let mut known = 0.0;
         let mut sum = 0.0;
+        let mut wins = 0.0;
         for (wear, chance) in &wears {
             if let Some(cents) = price(stattrak, *wear) {
                 known += chance;
                 sum += chance * cents as f64;
+                wins += if cents > enough { *chance } else { 0.0 };
             }
         }
-        (known >= 0.5).then(|| sum / known)
+        (known >= 0.5).then(|| SkinValue {
+            cents: sum / known,
+            win_chance: wins / known,
+        })
     };
     let normal = average(false)?;
     if !skin.has_stattrak {
         return Some(normal);
     }
     let stattrak = average(true).unwrap_or(normal);
-    Some(normal * (1.0 - STATTRAK_CHANCE) + stattrak * STATTRAK_CHANCE)
+    let mix =
+        |normal: f64, stattrak: f64| normal * (1.0 - STATTRAK_CHANCE) + stattrak * STATTRAK_CHANCE;
+    Some(SkinValue {
+        cents: mix(normal.cents, stattrak.cents),
+        win_chance: mix(normal.win_chance, stattrak.win_chance),
+    })
 }
 
-pub fn contents_value(tiers: &[Vec<Option<f64>>; 5]) -> Option<Cents> {
-    let mut value = 0.0;
-    for (chance, skins) in TIER_CHANCES.iter().zip(tiers) {
-        let known: Vec<f64> = skins.iter().copied().flatten().collect();
-        if known.is_empty() || known.len() * 5 < skins.len() * 4 {
-            return None;
-        }
-        value += chance * known.iter().sum::<f64>() / known.len() as f64;
+pub fn tier_value(skins: &[Option<SkinValue>]) -> Option<SkinValue> {
+    let known: Vec<_> = skins.iter().flatten().collect();
+    if known.is_empty() || known.len() * 5 < skins.len() * 4 {
+        return None;
     }
-    Some(value.round() as Cents)
+    let average = |part: fn(&SkinValue) -> f64| {
+        known.iter().map(|skin| part(skin)).sum::<f64>() / known.len() as f64
+    };
+    Some(SkinValue {
+        cents: average(|skin| skin.cents),
+        win_chance: average(|skin| skin.win_chance),
+    })
+}
+
+pub fn contents_value(tiers: &[SkinValue; 5]) -> SkinValue {
+    let average = |part: fn(&SkinValue) -> f64| {
+        let tiers = TIER_CHANCES.iter().zip(tiers);
+        tiers.map(|(chance, tier)| chance * part(tier)).sum()
+    };
+    SkinValue {
+        cents: average(|tier| tier.cents),
+        win_chance: average(|tier| tier.win_chance),
+    }
 }
 
 #[cfg(test)]
@@ -125,17 +155,25 @@ mod tests {
             range: Some(FULL),
             has_stattrak,
         };
-        assert!((skin_value(&skin(true), price).unwrap() - 1_200.0).abs() < 1e-6);
-        assert!((skin_value(&skin(false), price).unwrap() - 1_000.0).abs() < 1e-6);
+        let is = |value: Option<SkinValue>, cents: f64, win_chance: f64| {
+            let value = value.unwrap();
+            assert!((value.cents - cents).abs() < 1e-6);
+            assert!((value.win_chance - win_chance).abs() < 1e-6);
+        };
+        is(skin_value(&skin(true), price, 2_000), 1_200.0, 0.1);
+        is(skin_value(&skin(false), price, 999), 1_000.0, 1.0);
         let without_stattrak = |stattrak: bool, _| (!stattrak).then_some(1_000);
-        let value = skin_value(&skin(true), without_stattrak).unwrap();
-        assert!((value - 1_000.0).abs() < 1e-6);
+        is(
+            skin_value(&skin(true), without_stattrak, 1_000),
+            1_000.0,
+            0.0,
+        );
         let vanilla = CaseSkin {
             range: None,
             has_stattrak: false,
         };
         let by_wear = |_, wear: Option<&str>| wear.is_none().then_some(700);
-        assert_eq!(skin_value(&vanilla, by_wear), Some(700.0));
+        is(skin_value(&vanilla, by_wear, 0), 700.0, 1.0);
     }
 
     #[test]
@@ -145,21 +183,19 @@ mod tests {
             range: Some(FULL),
             has_stattrak: false,
         };
-        assert_eq!(skin_value(&skin, only_factory_new), None);
-        let tier = |cents: f64| vec![Some(cents); 5];
-        let mut tiers = [
-            tier(10.0),
-            tier(50.0),
-            tier(300.0),
-            tier(2_000.0),
-            tier(20_000.0),
-        ];
-        assert_eq!(contents_value(&tiers), Some(90));
-        tiers[0][0] = None;
-        assert_eq!(contents_value(&tiers), Some(90));
-        tiers[0][1] = None;
-        assert_eq!(contents_value(&tiers), None);
-        tiers[0] = Vec::new();
-        assert_eq!(contents_value(&tiers), None);
+        assert_eq!(skin_value(&skin, only_factory_new, 0), None);
+        let value = |cents: f64| SkinValue {
+            cents,
+            win_chance: if cents > 100.0 { 1.0 } else { 0.0 },
+        };
+        let mut skins = vec![Some(value(10.0)); 5];
+        skins[0] = None;
+        assert_eq!(tier_value(&skins), Some(value(10.0)));
+        skins[1] = None;
+        assert_eq!(tier_value(&skins), None);
+        assert_eq!(tier_value(&[]), None);
+        let whole = contents_value(&[10.0, 50.0, 300.0, 2_000.0, 20_000.0].map(value));
+        assert_eq!(whole.cents.round(), 90.0);
+        assert!((whole.win_chance - 0.041).abs() < 1e-9);
     }
 }

@@ -555,7 +555,7 @@ async fn contribute(
     Ok(Json(json!({ "taken": finish(work).await? })))
 }
 
-fn keep_until_sent(response: Response, turn: Arc<OwnedSemaphorePermit>) -> Response {
+pub fn keep_until_sent(response: Response, turn: Arc<OwnedSemaphorePermit>) -> Response {
     response.map(|body| {
         Body::from_stream(body.into_data_stream().inspect(move |_| {
             let _ = &turn;
