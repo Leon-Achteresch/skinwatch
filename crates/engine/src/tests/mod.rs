@@ -10,6 +10,7 @@ mod insight;
 mod loadouts;
 mod login;
 mod looks;
+mod matches;
 mod prices;
 mod profile;
 mod skins;

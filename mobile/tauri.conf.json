@@ -21,10 +21,11 @@
     "security": {
       "csp": {
         "default-src": "'none'",
-        "script-src": "'self'",
+        "script-src": "'self' 'wasm-unsafe-eval'",
         "style-src": "'self'",
         "font-src": "'self'",
-        "connect-src": "ipc: http://ipc.localhost",
+        "worker-src": "'self'",
+        "connect-src": "'self' ipc: http://ipc.localhost https: http://localhost:47800",
         "frame-src": "https: http://localhost:47800",
         "img-src": "'self' data: https://community.akamai.steamstatic.com https://community.cloudflare.steamstatic.com https://community.fastly.steamstatic.com https://avatars.akamai.steamstatic.com https://avatars.fastly.steamstatic.com https://avatars.cloudflare.steamstatic.com https://cdn.steamstatic.com https://raw.githubusercontent.com https://s.csfloat.com",
         "base-uri": "'none'",

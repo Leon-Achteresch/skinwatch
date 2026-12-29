@@ -71,6 +71,17 @@ export const useLoadouts = () => useQuery({ queryKey: ['loadouts'], queryFn: () 
 export const useLooks = () => useQuery({ queryKey: ['looks'], queryFn: () => call('list_looks') })
 export const useMatches = (wish: MatchWish, enabled: boolean) =>
   useQuery({ queryKey: ['matches', wish], queryFn: () => call('match_skins', { wish }), placeholderData: (previous) => previous, enabled })
+const GAMES = ['games', 'game', 'training', 'map-study']
+export const useGames = () => useQuery({ queryKey: ['games'], queryFn: () => call('list_matches') })
+export const useGame = (id: string) => useQuery({ queryKey: ['game', id], queryFn: () => call('get_match', { id }) })
+export const useReplay = (id: string) =>
+  useQuery({ queryKey: ['replay', id], queryFn: () => call('get_replay', { id }), staleTime: Infinity, gcTime: 60_000 })
+export const useTraining = (map: string | null) =>
+  useQuery({ queryKey: ['training', map], queryFn: () => call('get_training', { map }), placeholderData: (previous) => previous })
+export const useMapStudy = (map: string) =>
+  useQuery({ queryKey: ['map-study', map], queryFn: () => call('study_map', { map }), placeholderData: (previous) => previous })
+export const usePros = () => useQuery({ queryKey: ['pros'], queryFn: () => call('pro_values'), staleTime: Infinity })
+export const useKnowledge = () => useQuery({ queryKey: ['knowledge'], queryFn: () => call('match_knowledge'), staleTime: Infinity })
 export const useSiteDeals = (buy: SiteWish[], sell: SiteWish[], instantOnly: boolean, enabled: boolean) =>
   useQuery({
     queryKey: ['one-site', buy, sell, instantOnly],
@@ -141,6 +152,10 @@ const AFFECTED: Partial<Record<keyof Commands, string[]>> = {
   remove_loadout: ['loadouts'],
   answer_look: ['looks'],
   remove_look: ['looks'],
+  save_match: GAMES,
+  remove_match: GAMES,
+  set_match_player: GAMES,
+  load_steam_matches: GAMES,
   save_trade_up: ['trade-ups'],
   remove_trade_up: ['trade-ups'],
   refresh_inventory: OWNED,
@@ -221,6 +236,7 @@ export function useLiveUpdates() {
       on('entries-updated', () => invalidate(...LISTED)),
       on('loadouts-updated', () => invalidate('loadouts')),
       on('looks-updated', () => invalidate('looks')),
+      on('matches-updated', () => invalidate(...GAMES)),
       on('trade-ups-updated', () => invalidate('trade-ups')),
       on('profile-updated', () => invalidate('profile')),
       on('alert', () => invalidate('alerts', 'state')),

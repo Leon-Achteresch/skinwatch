@@ -29,6 +29,22 @@ SOFTWARE.
 
 ```
 
+## cs2-demoviewer und demoparser
+
+`demo/` liest Demos mit dem Parser aus https://github.com/dannycake/cs2-demoviewer (Copyright (c) 2026 dannycake), der auf https://github.com/LaihoE/demoparser aufbaut. Beide stehen unter der MIT-Lizenz mit dem Text oben.
+
+## three.js
+
+Die 3D-Ansicht der Matches nutzt https://github.com/mrdoob/three.js, Copyright © 2010-2026 three.js authors, MIT-Lizenz mit dem Text oben.
+
+## Profi-Spiele
+
+Die Durchschnittswerte in `crates/matches/src/pros.json` sind aus 35 Demos des Datensatzes „OpenCS2“ berechnet: https://huggingface.co/datasets/blanchon/opencs2_dataset_demo von blanchon, Lizenz CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Die Demos stammen von HLTV.org. Skinwatch hat sie ausgewertet und zusammengefasst, keine Demo und kein Spielername ist enthalten.
+
+## Karten
+
+`viewer3d/pipeline/maps.mjs` lädt Wände und Übersichtsbilder aus https://github.com/pnxenopoulos/awpy-data. Sie stammen aus Counter-Strike 2, © Valve Corporation, und liegen nicht im Repo.
+
 ## Skin-Bilder
 
 Die Skin-Bilder in `public/landing` und auf `public/og.png` stammen aus Counter-Strike 2, © Valve Corporation. Sie stehen nicht unter der MIT-Lizenz dieses Projekts. Skinwatch gehört nicht zu Valve.

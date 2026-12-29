@@ -1,4 +1,4 @@
-import { BellRing, Bot, CircleUserRound, Download, Fingerprint, Gem, Hammer, House, LayoutDashboard, ListChecks, LockKeyholeOpen, type LucideIcon, MousePointerClick, PackageOpen, Palette, PanelLeft, Repeat2, ShieldCheck, SlidersHorizontal, Sparkles, Sticker, Store, SunMoon, ThumbsUp, UserCheck } from 'lucide-react'
+import { BellRing, Bot, CircleUserRound, Download, Fingerprint, Gem, Hammer, House, LayoutDashboard, ListChecks, LockKeyholeOpen, type LucideIcon, MousePointerClick, PackageOpen, Palette, PanelLeft, Repeat2, ShieldCheck, SlidersHorizontal, Sparkles, Sticker, Store, SunMoon, Swords, Target, ThumbsUp, Trophy, UserCheck } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useSyncExternalStore } from 'react'
 import { Dots } from '@/components/ui/Effects'
@@ -7,6 +7,15 @@ import { Dialog, DialogHeader } from '@/components/ui/Overlay'
 import { cx } from '@/lib/cx'
 
 const RELEASES: { version: string; news: { icon: LucideIcon; title: string; text: string }[] }[] = [
+  {
+    version: '0.8.0',
+    news: [
+      { icon: Swords, title: 'Deine Matches in 3D', text: 'Zieh eine Demo hinein. Du siehst jeden Fehler als Szene, von oben oder aus den Augen jedes Spielers.' },
+      { icon: Target, title: 'Dein Trainingsplan', text: 'Noten für Zielen, Stellung und Granaten, mit Übungen. Im Übungsmodus fragt dich Skinwatch vor jedem Fehler.' },
+      { icon: Trophy, title: 'Du gegen die Profis', text: 'Wo sie stehen und welche Granaten sie werfen, mit Befehl zum Nachmachen.' },
+      { icon: Bot, title: 'Deine KI als Trainer', text: 'Sie liest deine Matches und hängt Notizen an die genaue Stelle.' },
+    ],
+  },
   {
     version: '0.7.1',
     news: [

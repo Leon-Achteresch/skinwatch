@@ -14,6 +14,7 @@ mod insight;
 mod loadouts;
 mod login;
 mod looks;
+mod matches;
 mod one_site;
 mod pricing;
 mod profile;
@@ -45,6 +46,7 @@ use insight::BargainCache;
 pub use loadouts::has_weapon;
 use login::Login;
 pub use looks::{StoredLook, StoredPick};
+pub use matches::MatchDraft;
 pub use profile::StoredProfile;
 use schedule::Schedule;
 use serde::Serialize;
@@ -125,6 +127,7 @@ pub enum EngineEvent {
     ProfileUpdated,
     TradeUpsUpdated,
     LooksUpdated,
+    MatchesUpdated,
     Alert(AlertEvent),
     Notice(Notice),
     Widget(WidgetSnapshot),
@@ -161,6 +164,8 @@ pub struct Engine {
     steam_url: String,
     csfloat_url: String,
     averages_url: String,
+    data_dir: PathBuf,
+    matches: tokio::sync::Mutex<()>,
     catalog_file: PathBuf,
     http: Http,
     secrets: Arc<dyn Secrets>,
@@ -247,6 +252,8 @@ impl Engine {
             steam_url: config.steam_url,
             csfloat_url: config.csfloat_url,
             averages_url: config.averages_url,
+            data_dir: config.data_dir.clone(),
+            matches: tokio::sync::Mutex::default(),
             catalog_file,
             http: match &config.main {
                 Some(main) => main.http.clone(),

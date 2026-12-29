@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowLeftRight, Bell, BellRing, Bot, Boxes, Contrast, Crosshair, Download, Eye, EyeOff, Hammer, KeyRound, LayoutDashboard, LifeBuoy, type LucideIcon, PackageOpen, RefreshCw, Scale, Search, Settings2, Shirt, Sparkles, Store, UserRound } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowLeftRight, Bell, BellRing, Bot, Boxes, Contrast, Crosshair, Download, Eye, EyeOff, Hammer, KeyRound, LayoutDashboard, LifeBuoy, type LucideIcon, PackageOpen, RefreshCw, Scale, Search, Settings2, Shirt, Sparkles, Store, Swords, UserRound } from 'lucide-react'
 import { AnimatePresence, motion, useTransform } from 'motion/react'
 import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IconButton } from './components/ui/Button'
@@ -13,6 +13,7 @@ import { InventoryView } from './features/inventory/InventoryView'
 import { LoadoutView } from './features/loadout/LoadoutView'
 import { useCopiedLists } from './features/login/useCopiedLists'
 import { MarketsView } from './features/markets/MarketsView'
+import { MatchesView } from './features/matches/MatchesView'
 import { OfflineBar, OfflineState } from './features/offline/Offline'
 import { Onboarding } from './features/onboarding/Onboarding'
 import { PlanView } from './features/plan/PlanView'
@@ -43,7 +44,7 @@ import { useAppState, useFreshInventory, useLiveUpdates } from './lib/queries'
 import { useRefreshPrices } from './lib/refresh'
 import { setTheme, useTheme } from './lib/theme'
 
-export type View = 'home' | 'inventory' | 'plan' | 'tradeups' | 'cases' | 'alerts' | 'markets' | 'loadout' | 'tryon' | 'suggestions' | 'profile' | 'settings'
+export type View = 'home' | 'inventory' | 'plan' | 'tradeups' | 'cases' | 'alerts' | 'markets' | 'loadout' | 'tryon' | 'suggestions' | 'matches' | 'profile' | 'settings'
 export type SettingsSection = 'account' | 'security' | 'steam' | 'ai' | 'notifications' | 'look' | 'app' | 'data' | 'help' | 'operator'
 export type AlertTab = 'goals' | 'bargains' | 'locks'
 
@@ -69,6 +70,7 @@ const VIEWS: { id: View; label: string; words?: string; icon: LucideIcon; compon
   { id: 'loadout', label: 'Loadout', words: 'Ausrüstung bauen', icon: Crosshair, component: LoadoutView },
   { id: 'tryon', label: 'Anprobe', words: '3D ansehen', icon: Shirt, component: TryOnView },
   { id: 'suggestions', label: 'Vorschläge', words: 'KI Look Idee bewerten Handschuhe passend', icon: Sparkles, component: SuggestionsView },
+  { id: 'matches', label: 'Matches', words: 'Demo Training Statistik Leetify 3D Trainer Profis besser werden', icon: Swords, component: MatchesView },
   { id: 'profile', label: 'Profil', words: 'Abzeichen Vitrine Name Bild', icon: UserRound, component: ProfileView },
   { id: 'settings', label: 'Einstellungen', icon: Settings2, component: SettingsView },
 ]
@@ -79,12 +81,13 @@ const KEYS = VIEW_IDS.slice(0, 9)
 const keyOf = (id: View) => (id === 'settings' ? ',' : KEYS.includes(id) ? String(KEYS.indexOf(id) + 1) : null)
 const TRADING: View[] = ['plan', 'tradeups', 'cases', 'alerts', 'markets']
 const GEAR: View[] = ['loadout', 'tryon', 'suggestions']
-const SIDEBAR: { title?: string; views: View[] }[] = [{ views: ['home', 'inventory'] }, { title: 'Handeln', views: TRADING }, { title: 'Ausrüstung', views: GEAR }]
+const SIDEBAR: { title?: string; views: View[] }[] = [{ views: ['home', 'inventory'] }, { title: 'Handeln', views: TRADING }, { title: 'Ausrüstung', views: GEAR }, { title: 'Spielen', views: ['matches'] }]
 const TABS: { label: string; icon: LucideIcon; views: View[] }[] = [
   { label: 'Start', icon: LayoutDashboard, views: ['home'] },
   { label: 'Inventar', icon: Boxes, views: ['inventory'] },
   { label: 'Handeln', icon: ArrowLeftRight, views: TRADING },
   { label: 'Ausrüstung', icon: Crosshair, views: GEAR },
+  { label: 'Matches', icon: Swords, views: ['matches'] },
   { label: 'Profil', icon: UserRound, views: ['profile', 'settings'] },
 ]
 const viewOf = (id: View) => VIEWS.find((view) => view.id === id)!
@@ -396,7 +399,7 @@ export function App() {
         aria-label="Hauptnavigation"
         className="touch:typing:hidden shrink-0 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] max-[359px]:px-1.5 md:hidden"
       >
-        <div className="border-line bg-surface grid grid-cols-5 rounded-full border p-1 max-[359px]:px-0.5">
+        <div className="border-line bg-surface grid grid-cols-6 rounded-full border p-1 max-[359px]:px-0.5">
           {TABS.map(({ label: text, icon: Icon, views }) => {
             const isActive = views === tab.views
             return (

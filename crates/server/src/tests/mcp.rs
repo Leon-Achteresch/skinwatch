@@ -364,6 +364,7 @@ async fn every_reading_tool_answers_an_empty_account() {
     ] {
         assert_eq!(assistant.using(tool, args).await, json!([]), "{tool}");
     }
+    assert_eq!(assistant.using("matches", json!({})).await["all"], 0);
     assert_eq!(
         assistant.using("skin", json!({ "name": BLUE })).await["name"],
         BLUE
@@ -520,5 +521,52 @@ async fn both_eras_of_the_protocol_are_spoken() {
         (status, &answer["error"]["code"]),
         (StatusCode::BAD_REQUEST, &json!(-32700))
     );
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn an_assistant_studies_a_match_and_leaves_a_review() {
+    let dir = TempDir::new().unwrap();
+    write_catalog(dir.path());
+    let app = Real::start_with(dir.path(), None).await;
+    let guest = app.enter("gast@example.org").await;
+    let assistant = Assistant::on(&app, &guest).await;
+    let report: Value =
+        serde_json::from_str(include_str!("../../../matches/tests/sample.json")).unwrap();
+    let draft = json!({ "report": report, "replay": null, "playedAt": null, "reference": false, "title": null });
+    app.answer(&guest, "save_match", json!({ "match": draft }))
+        .await;
+    let id = "5a3b1e00";
+    let choice = json!({ "id": id, "player": 0 });
+    app.answer(&guest, "set_match_player", choice).await;
+    for (tool, args) in [
+        ("match_report", json!({ "id": id })),
+        ("match_round", json!({ "id": id, "round": 2 })),
+        ("match_moments", json!({ "id": id })),
+        ("match_players", json!({ "id": id })),
+        ("match_kills", json!({ "id": id, "player": "all" })),
+        ("match_kills", json!({ "only": "deaths" })),
+        ("training", json!({})),
+        ("compare_with_pros", json!({ "map": "de_mirage" })),
+        ("grenades", json!({ "map": "de_mirage" })),
+        ("cs_knowledge", json!({})),
+    ] {
+        let answer = assistant.using(tool, args).await;
+        assert!(!answer.is_null(), "{tool}");
+    }
+    let (_, is_error) = assistant
+        .try_use("match_round", json!({ "id": id, "round": 9 }))
+        .await;
+    assert!(is_error);
+    let note =
+        json!({ "round": 2, "second": 20, "title": "Allein", "text": "Warte auf dein Team." });
+    let review =
+        json!({ "id": id, "summary": "Gut gezielt.", "notes": [note], "drills": ["Prefire"] });
+    assistant.using("save_match_review", review).await;
+    let saved = app.answer(&guest, "get_match", json!({ "id": id })).await;
+    assert_eq!(saved["review"]["notes"][0]["title"], "Allein");
+    let other = app.enter("ich@example.org").await;
+    let theirs = app.answer(&other, "list_matches", json!({})).await;
+    assert_eq!(theirs, json!([]));
     app.stop().await;
 }

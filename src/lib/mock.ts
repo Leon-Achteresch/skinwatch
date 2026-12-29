@@ -19,6 +19,7 @@ import { mockImage } from './mockImages'
 import { mockInsights } from './mockInsights'
 import { LOADOUT_ITEMS, mockLoadouts } from './mockLoadouts'
 import { mockLooks } from './mockLooks'
+import { mockMatches } from './mockMatches'
 import { mockTradeUps } from './mockTradeUps'
 import type { ConnectionStatus } from './platform'
 import { hasPhases, WEARS } from './skins'
@@ -465,6 +466,7 @@ export function createMockBackend(): Backend {
   const insights = mockInsights({ compare, variantsOf, byName, entries: () => entries, empty })
   const implementation: { [K in keyof Commands]: (args: Commands[K]['args']) => Commands[K]['result'] } = {
     get_state: () => structuredClone(state),
+    ...mockMatches({ now: NOW, empty, changed: () => emit('matches-updated', null) }),
     ...mockFloats({ priceOf: (name) => compare(name).buy[0]?.totalCents ?? 5_000, imageOf: (name) => byName(name).imageUrl }),
     refresh_prices: () => {
       state.refreshing = true

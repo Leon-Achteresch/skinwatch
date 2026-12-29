@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "src-tauri", "mobile"]
+members = ["crates/*", "demo", "src-tauri", "mobile"]
 
 [workspace.package]
 version = "0.7.1"
@@ -22,9 +22,17 @@ skinwatch-core = { path = "crates/core" }
 skinwatch-markets = { path = "crates/markets" }
 skinwatch-steam = { path = "crates/steam" }
 skinwatch-planner = { path = "crates/planner" }
+skinwatch-demo = { path = "demo" }
+skinwatch-matches = { path = "crates/matches" }
 skinwatch-engine = { path = "crates/engine" }
 skinwatch-server = { path = "crates/server", default-features = false }
 skinwatch-client = { path = "crates/client" }
+
+[profile.wasm]
+inherits = "release"
+lto = true
+codegen-units = 1
+strip = true
 
 [profile.dev]
 debug = "line-tables-only"
@@ -32,6 +40,12 @@ split-debuginfo = "unpacked"
 
 [profile.dev.package.skinwatch-planner]
 opt-level = 3
+
+[profile.dev.package.skinwatch-demo]
+opt-level = 3
+
+[profile.dev.package.parser]
+overflow-checks = false
 
 [profile.dev.package."*"]
 opt-level = 1

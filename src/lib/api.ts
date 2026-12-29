@@ -21,6 +21,11 @@ import type { LoadoutOption } from '@/bindings/LoadoutOption'
 import type { Look } from '@/bindings/Look'
 import type { LookAnswer } from '@/bindings/LookAnswer'
 import type { LookDraft } from '@/bindings/LookDraft'
+import type { MapStudy } from '@/bindings/MapStudy'
+import type { MatchCard } from '@/bindings/MatchCard'
+import type { MatchDetails } from '@/bindings/MatchDetails'
+import type { MatchReport } from '@/bindings/MatchReport'
+import type { MatchReview } from '@/bindings/MatchReview'
 import type { NewPurchase } from '@/bindings/NewPurchase'
 import type { NewWatchEntry } from '@/bindings/NewWatchEntry'
 import type { Notice } from '@/bindings/Notice'
@@ -29,6 +34,7 @@ import type { PlanOptions } from '@/bindings/PlanOptions'
 import type { PriceSource } from '@/bindings/PriceSource'
 import type { Profile } from '@/bindings/Profile'
 import type { ProfileDraft } from '@/bindings/ProfileDraft'
+import type { Pros } from '@/bindings/Pros'
 import type { Settings } from '@/bindings/Settings'
 import type { SiteDeal } from '@/bindings/SiteDeal'
 import type { SiteWish } from '@/bindings/SiteWish'
@@ -41,8 +47,10 @@ import type { Specimen } from '@/bindings/Specimen'
 import type { SpecimenQuery } from '@/bindings/SpecimenQuery'
 import type { SteamAccount } from '@/bindings/SteamAccount'
 import type { Swap } from '@/bindings/Swap'
+import type { Topic } from '@/bindings/Topic'
 import type { TradeUp } from '@/bindings/TradeUp'
 import type { TradeUpDraft } from '@/bindings/TradeUpDraft'
+import type { Training } from '@/bindings/Training'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { createHttpBackend } from './http'
 import { type ConnectionStatus, getPlatform, host, setConnection } from './platform'
@@ -116,6 +124,20 @@ export interface MatchWish {
   limit: number
 }
 
+export interface MatchDraft {
+  report: MatchReport
+  replay: string | null
+  playedAt: number | null
+  reference: boolean
+  title: string | null
+}
+
+export interface SteamMatches {
+  found: number
+  loaded: number
+  failed: number
+}
+
 export interface Commands {
   get_state: { args: undefined; result: AppState }
   refresh_prices: { args: undefined; result: null }
@@ -144,6 +166,18 @@ export interface Commands {
   remove_loadout: { args: { id: number }; result: null }
   match_skins: { args: { wish: MatchWish }; result: SkinMatch[] }
   one_site_deals: { args: { buy: SiteWish[]; sell: SiteWish[]; instantOnly: boolean }; result: SiteDeal[] }
+  list_matches: { args: undefined; result: MatchCard[] }
+  save_match: { args: { match: MatchDraft }; result: MatchCard }
+  get_match: { args: { id: string }; result: MatchDetails }
+  get_replay: { args: { id: string }; result: string }
+  remove_match: { args: { id: string }; result: null }
+  set_match_player: { args: { id: string; player: number | null }; result: MatchCard }
+  get_training: { args: { map: string | null }; result: Training }
+  save_match_review: { args: { id: string; review: MatchReview }; result: MatchCard }
+  study_map: { args: { map: string }; result: MapStudy }
+  pro_values: { args: undefined; result: Pros }
+  match_knowledge: { args: undefined; result: Topic[] }
+  load_steam_matches: { args: undefined; result: SteamMatches }
   list_looks: { args: undefined; result: Look[] }
   save_look: { args: { look: LookDraft }; result: Look }
   answer_look: { args: { answer: LookAnswer }; result: Look }
@@ -218,6 +252,7 @@ export interface Events {
   'entries-updated': null
   'loadouts-updated': null
   'looks-updated': null
+  'matches-updated': null
   'trade-ups-updated': null
   'profile-updated': null
   alert: AlertEvent

@@ -6,8 +6,8 @@ use axum::Extension;
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
 use axum::http::header::{
-    ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_SECURITY_POLICY,
-    CONTENT_TYPE, VARY,
+    ACCEPT_ENCODING, ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_ENCODING, CONTENT_LENGTH,
+    CONTENT_SECURITY_POLICY, CONTENT_TYPE, VARY,
 };
 use axum::http::{HeaderMap, HeaderValue};
 use axum::response::{IntoResponse, Response};
@@ -22,6 +22,7 @@ use crate::devices::{Device, Devices};
 use crate::routes::Failure;
 use crate::{Peer, Shared};
 
+const MAPS: &str = "maps/";
 const PAGE: &str = "index.html";
 const BLOCK_MS: UnixMs = 30 * 24 * 60 * 60 * 1000;
 const CHUNK: usize = 64 * 1024;
@@ -160,6 +161,9 @@ pub async fn file(
     headers.insert(CACHE_CONTROL, HeaderValue::from_static(cache));
     headers.insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static(POLICY));
     headers.insert(VARY, HeaderValue::from_static("Accept-Encoding"));
+    if path.starts_with(MAPS) {
+        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    }
     if is_small {
         headers.insert(CONTENT_ENCODING, HeaderValue::from_static("br"));
     }

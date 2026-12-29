@@ -1,4 +1,4 @@
-import { Bell, Bot, Boxes, Globe, KeyRound, List, type LucideIcon, Mail, MonitorSmartphone } from 'lucide-react'
+import { Bell, Bot, Boxes, Globe, KeyRound, List, type LucideIcon, Mail, MonitorSmartphone, Swords } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Card } from '@/components/ui/Display'
 import { Block, OperatorText } from './parts'
@@ -39,6 +39,14 @@ const KEPT: { icon: LucideIcon; title: string; what: string; why: string; basis:
     why: 'Damit du siehst, was dein Inventar wert ist',
     basis: CONTRACT,
     until: 'Bis du Steam trennst oder dein Konto gelöscht wird',
+  },
+  {
+    icon: Swords,
+    title: 'Deine Matches',
+    what: 'Nur wenn du eine Demo lädst: Werte, Positionen und Szenen des Matches, dazu Namen und Steam-IDs aller Spieler darin. Die Demo selbst bleibt auf deinem Gerät.',
+    why: 'Damit du siehst, was du besser machen kannst',
+    basis: CONTRACT,
+    until: 'Bis du das Match löschst oder dein Konto gelöscht wird',
   },
   {
     icon: Bell,
@@ -93,7 +101,7 @@ const RECEIVERS: { name: string; text: string }[] = [
   },
   {
     name: 'Der Anbieter deiner KI',
-    text: 'Verbindest du eine KI, bekommt sie auf Nachfrage dein Inventar, deine Listen und deinen Steam-Namen. Was sie davon an ihren Anbieter schickt, regelt dessen Datenschutzerklärung. Skinwatch schickt von sich aus nichts dorthin.',
+    text: 'Verbindest du eine KI, bekommt sie auf Nachfrage dein Inventar, deine Listen, deine Matches und deinen Steam-Namen. Was sie davon an ihren Anbieter schickt, regelt dessen Datenschutzerklärung. Skinwatch schickt von sich aus nichts dorthin.',
   },
 ]
 

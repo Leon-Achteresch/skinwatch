@@ -12,10 +12,12 @@ tokio.workspace = true
 thiserror.workspace = true
 futures.workspace = true
 url.workspace = true
+base64 = "0.22"
 flate2 = "1"
 rusqlite = { version = "0.44", features = ["bundled"] }
 skinwatch-core.workspace = true
 skinwatch-markets.workspace = true
+skinwatch-matches.workspace = true
 skinwatch-steam.workspace = true
 skinwatch-planner.workspace = true
 
