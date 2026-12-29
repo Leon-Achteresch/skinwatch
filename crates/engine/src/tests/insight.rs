@@ -10,7 +10,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::*;
 use crate::state::{StoredInventory, StoredSales};
 
-pub(super) const CASE: &str = "Prisma Case";
+pub(super) const CASE: &str = "CS:GO Weapon Case 2";
 const REDLINE_MW: &str = "AK-47 | Redline (Minimal Wear)";
 pub(super) const STEAM_ID: &str = "76561197960287930";
 

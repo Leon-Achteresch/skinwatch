@@ -33,16 +33,20 @@ export function CasesView({ openItem }: ViewProps) {
   const owned = data?.filter(({ quantity }) => quantity > 0) ?? []
   const shown = useMemo(() => ordered((data ?? []).filter(({ quantity }) => !mine || quantity > 0), order), [data, mine, order])
   const best = useMemo(() => ordered(data ?? [], 'roi')[0], [data])
-  if (isError) {
+  if (data?.length === 0 || (isError && !data)) {
     return (
-      <ErrorText className="text-warn flex items-center gap-2 p-5 max-md:p-4">
-        <CircleAlert className="size-4 shrink-0" aria-hidden /> {errorMessage(error)}
-        <Button onClick={() => void refetch()}>Nochmal versuchen</Button>
-      </ErrorText>
+      <div className="mx-auto flex max-w-7xl flex-col gap-5 p-5 max-md:p-4">
+        <PriceBar />
+        {data ? (
+          <EmptyState icon={<PackageOpen />} title="Noch keine Preise" text="Sobald Preise da sind, siehst du hier, was jede Kiste im Schnitt zurückgibt." />
+        ) : (
+          <ErrorText className="text-warn flex items-center gap-2">
+            <CircleAlert className="size-4 shrink-0" aria-hidden /> {errorMessage(error)}
+            <Button onClick={() => void refetch()}>Nochmal versuchen</Button>
+          </ErrorText>
+        )}
+      </div>
     )
-  }
-  if (data?.length === 0) {
-    return <EmptyState icon={<PackageOpen />} title="Noch keine Preise" text="Sobald Preise da sind, siehst du hier, was jede Kiste im Schnitt zurückgibt." />
   }
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-5 p-5 max-md:p-4">

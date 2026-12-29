@@ -32,4 +32,4 @@ export function PriceBar({ className }: { className?: string }) {
 }
 
 export const missingOnSteam = (count: number) =>
-  count === 1 ? 'Für einen Skin hat Steam keinen Preis. Da zählt der beste andere Marktplatz.' : `Für ${formatCount(count)} Skins hat Steam keinen Preis. Da zählt der beste andere Marktplatz.`
+  count === 1 ? 'Für einen Skin hat Steam keinen verlässlichen Preis. Da zählt der beste andere Marktplatz.' : `Für ${formatCount(count)} Skins hat Steam keinen verlässlichen Preis. Da zählt der beste andere Marktplatz.`

@@ -5,9 +5,11 @@ import type { CaseReturn } from '@/bindings/CaseReturn'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import { Card, ItemImage } from '@/components/ui/Display'
 import { Rise } from '@/components/ui/Motion'
+import { isCase } from '@/features/cases/model'
 import { cx } from '@/lib/cx'
 import { formatMoney, formatSignedMoney, formatTrend, splitName } from '@/lib/format'
 import { useCases, useInsights } from '@/lib/insights'
+import { usePriceSource } from '@/lib/prices'
 import { tradedNames } from './model'
 import { type Mover, movers } from './trend'
 
@@ -17,7 +19,8 @@ const BOB = { up: [0, -4, 0], down: [0, 4, 0] }
 export function Movers({ items, openItem }: { items: InventoryItem[]; openItem: (name: string) => void }) {
   const names = useMemo(() => tradedNames(items), [items])
   const insights = useInsights(names).data
-  const cases = useCases().data?.filter(({ quantity }) => quantity > 0) ?? []
+  const prices = usePriceSource()
+  const cases = useCases(names.some(isCase)).data?.filter(({ quantity }) => quantity > 0) ?? []
   const { up, down } = useMemo(() => movers(items, insights ?? []), [items, insights])
   const market = insights?.find(({ signal }) => signal.marketTrendBps !== null)?.signal.marketTrendBps ?? null
   if (!up.length && !down.length && !cases.length) return null
@@ -39,7 +42,7 @@ export function Movers({ items, openItem }: { items: InventoryItem[]; openItem: 
           </Panel>
         )}
         {cases.length > 0 && (
-          <Panel index={2} icon={<PackageOpen className="text-soft size-4" />} title="Kisten" direction="up" note="Verkaufen oder öffnen?">
+          <Panel index={2} icon={<PackageOpen className="text-soft size-4" />} title="Kisten" direction="up" note={prices === 'steam' ? 'Erlös in Steam-Guthaben' : 'Verkaufen oder öffnen?'}>
             {cases.slice(0, SHOWN_CASES).map((value) => (
               <CaseRow key={value.item.name} value={value} openItem={openItem} />
             ))}

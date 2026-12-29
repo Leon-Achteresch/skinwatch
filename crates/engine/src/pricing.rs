@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::iter::repeat_n;
 use std::sync::Arc;
 
-use skinwatch_core::names::market_hash_name;
 use skinwatch_core::types::{Cents, FeeProfile, PriceSource, UnixMs};
 use skinwatch_markets::Market;
 use skinwatch_markets::priority::steam::{Average, Averages, Steam, fetch_averages};
@@ -93,9 +92,7 @@ impl<'a> Book<'a> {
 
 impl View {
     pub(crate) fn steam_average(&self, name: &str) -> Option<Average> {
-        let exact = self.steam_averages.get(name);
-        let found = exact.or_else(|| self.steam_averages.get(&market_hash_name(name)));
-        found.copied()
+        self.steam_averages.get(name).copied()
     }
 }
 

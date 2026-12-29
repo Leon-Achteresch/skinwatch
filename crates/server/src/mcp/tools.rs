@@ -582,13 +582,14 @@ impl Caller<'_> {
     }
 
     async fn watch(&self, wanted: Watched) -> Result<Value, Failure> {
+        let name = wanted.name.trim();
         let known = self.ask("list_entries", json!({})).await?;
         let entry = rows(&known)
-            .find(|entry| entry["side"] == wanted.side && entry["item"]["name"] == wanted.name);
+            .find(|entry| entry["side"] == wanted.side && entry["item"]["name"] == name);
         let Some(entry) = entry else {
             let entry = json!({
                 "side": wanted.side,
-                "name": wanted.name,
+                "name": name,
                 "quantity": wanted.quantity.unwrap_or(1),
                 "targetCents": wanted.target_cents,
             });
