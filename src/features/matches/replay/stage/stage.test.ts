@@ -1,4 +1,4 @@
-import { Vector3 } from 'three'
+import { PerspectiveCamera, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import type { MatchKill } from '@/bindings/MatchKill'
 import type { MatchReport } from '@/bindings/MatchReport'
@@ -11,6 +11,7 @@ import { fallen, simulate } from './fall'
 import { factsOf, GUN_NAMES } from './guns'
 import { Pace } from './pace'
 import { standing } from './posture'
+import { overview } from './stage'
 import { lastBefore, Story } from './story'
 import { variantsOf, waveOf } from './synth'
 
@@ -160,4 +161,20 @@ describe('the picture', () => {
     run(60, 200)
     expect(seen).toHaveLength(3)
   })
+})
+
+it.each([1.9, 1, 0.46])('the view from above shows everyone at a width of %s', (aspect) => {
+  const seen = [[1_300, -160], [1_240, -300], [-1_800, -2_000], [-1_650, -1_800], [900, 900]].map(([x, y]) => ({ x, y, z: -160 }) as NonNullable<ReturnType<typeof poseAt>>)
+  const { middle, eye } = overview(seen, 42, aspect)
+  const camera = new PerspectiveCamera(42, aspect, 1, 50_000)
+  camera.up.set(0, 0, 1)
+  camera.position.copy(eye)
+  camera.lookAt(middle)
+  camera.updateMatrixWorld()
+  const places = seen.map(({ x, y, z }) => new Vector3(x, y, z).project(camera))
+  for (const { x, y } of places) {
+    expect(Math.abs(x)).toBeLessThanOrEqual(0.801)
+    expect(y).toBeLessThanOrEqual(0.661)
+    expect(y).toBeGreaterThanOrEqual(-0.721)
+  }
 })

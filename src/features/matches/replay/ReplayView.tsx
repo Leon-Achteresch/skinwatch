@@ -124,8 +124,8 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const [hud, setHud] = useState<Shown>({ tick: clockRef.current, poses: [] })
   const [playing, setPlaying] = useState(true)
   const [speed, setSpeed] = useState<Speed>('1')
-  const [focus, setFocus] = useState<number | null>(start.player ?? card.me)
-  const [mode, setMode] = useState<CameraMode>(focus === null ? 'above' : 'eyes')
+  const [focus, setFocus] = useState(start.player ?? card.me ?? squadOf(report, 0)[0] ?? 0)
+  const [mode, setMode] = useState<CameraMode>('eyes')
   const [seesThrough, setSeesThrough] = useState(false)
   const [quiet, setQuiet] = useState(isQuiet)
   const [awake, setAwake] = useState(true)
@@ -250,7 +250,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   }
   const everyone = [...squadOf(report, 0), ...squadOf(report, 1)]
   const stepPlayer = (way: 1 | -1) => {
-    const at = focus === null ? -1 : everyone.indexOf(focus)
+    const at = everyone.indexOf(focus)
     const around = everyone.map((_, index) => everyone[(at + way * (index + 1) + everyone.length * 2) % everyone.length]!)
     const next = around.find((player) => hud.poses[player]?.alive)
     if (next !== undefined) choose(next)
@@ -259,7 +259,6 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     setMode(next)
     wake()
     stage.current?.recenter()
-    if (focus === null && next !== 'above' && next !== 'fly') setFocus(card.me ?? everyone.find((player) => hud.poses[player]?.alive) ?? 0)
   }
   const turnSound = () => {
     const next = !quiet
@@ -354,8 +353,8 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const isBuying = tick < shown.live
   const isPlanted = shown.planted !== null && tick >= shown.planted && !isOver
   const defusing = isPlanted ? story.defusingIn(round - 1, tick) : null
-  const pose = focus === null ? null : (poses[focus] ?? null)
-  const isPlayerSeen = focus !== null && (mode === 'eyes' || mode === 'follow')
+  const pose = poses[focus] ?? null
+  const isPlayerSeen = mode === 'eyes' || mode === 'follow'
   const isOpen = awake || !playing || !!asked || !isReady
   useEffect(() => {
     if (!isOpen && bar.current?.contains(document.activeElement)) frame.current?.focus()

@@ -50,10 +50,25 @@ const HURT = 44
 const FLY = 620
 const FLASH_LIGHT = 5
 const NEVER = Infinity
+const OVERVIEW = 3_800
+const BACK = new Vector3(0, -1_900, 3_300).normalize()
+const UPWARD = new Vector3(0, 3_300, 1_900).normalize()
+const ROOM = { side: 0.8, top: 0.66, bottom: 0.72 }
 const SHARP = { small: 1.5, large: 2 }
 const MOST_PIXELS = 3_300_000
 
 const nearest = (from: number, to: number, share: number) => from + (to - from) * share
+
+export function overview(seen: readonly Pose[], fov: number, aspect: number) {
+  const middle = seen.reduce((sum, { x, y, z }) => sum.add(new Vector3(x, y, z)), new Vector3()).divideScalar(seen.length)
+  const tall = Math.tan((fov / 2) * RADIANS)
+  const needs = seen.map(({ x, y, z }) => {
+    const from = new Vector3(x, y, z).sub(middle)
+    const up = from.dot(UPWARD)
+    return from.dot(BACK) + Math.max(Math.abs(from.x) / (ROOM.side * tall * aspect), up / (ROOM.top * tall), -up / (ROOM.bottom * tall))
+  })
+  return { middle, eye: middle.clone().addScaledVector(BACK, Math.max(OVERVIEW, ...needs)) }
+}
 
 export class Stage {
   readonly ears = { at: new Vector3(), ahead: new Vector3(1, 0, 0), up: new Vector3(0, 0, 1) }
@@ -430,12 +445,12 @@ export class Stage {
     const alive = this.poses.filter((pose) => pose !== null && pose.alive).map((pose) => pose!)
     const seen = alive.length ? alive : this.poses.filter((pose) => pose !== null)
     if (seen.length) {
-      const middle = seen.reduce((sum, { x, y, z }) => sum.add(new Vector3(x, y, z)), new Vector3()).divideScalar(seen.length)
       const height = Math.max(...seen.map(({ z }) => z)) + CUT_ABOVE
       this.cut = isNew || Number.isNaN(this.cut) ? height : nearest(this.cut, height, pace * 0.5)
       if (isNew) {
+        const { middle, eye } = overview(seen, this.widened(FOV_ABOVE), this.camera.aspect)
         this.above.target.copy(middle)
-        this.camera.position.copy(middle).add(new Vector3(0, -1_900, 3_300).multiplyScalar(Math.max(1, NARROW / this.camera.aspect)))
+        this.camera.position.copy(eye)
       }
     }
     this.lens(FOV_ABOVE)

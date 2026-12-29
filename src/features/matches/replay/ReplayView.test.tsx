@@ -121,10 +121,9 @@ test('practice mode stops before a mistake and asks', async () => {
   expect(screen.getByRole('button', { name: 'Anhalten' })).toBeInTheDocument()
 })
 
-test('a match without an own player starts from above', async () => {
+test('a match without an own player starts with the eyes of the first one', async () => {
   renderWithBackend(<ReplayView details={{ ...details, card: { ...details.card, me: null } }} start={{ round: 1 }} onClose={() => {}} />)
-  expect(await screen.findByRole('radio', { name: 'Oben' })).toBeChecked()
-  await userEvent.click(screen.getByRole('radio', { name: 'Augen' }))
+  expect(await screen.findByRole('radio', { name: 'Augen' })).toBeChecked()
   expect(await screen.findByLabelText('100 Leben')).toBeInTheDocument()
   expect(screen.getAllByText(me).length).toBeGreaterThan(0)
 })
