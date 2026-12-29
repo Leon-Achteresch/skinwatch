@@ -1,11 +1,11 @@
 import { LoaderCircle } from 'lucide-react'
-import { animate, AnimatePresence, type HTMLMotionProps, motion, MotionConfig, PresenceContext, useMotionValue, useReducedMotion, useTransform } from 'motion/react'
-import { type ReactNode, useEffect } from 'react'
+import { AnimatePresence, type HTMLMotionProps, motion, MotionConfig, PresenceContext } from 'motion/react'
+import type { ReactNode } from 'react'
 import { cx } from '@/lib/cx'
 import { formatMoney } from '@/lib/format'
 
 export const SPRING = { type: 'spring', visualDuration: 0.28, bounce: 0.12 } as const
-const STAGGER = 0.025
+const STAGGER = 0.035
 const STAGGERED_ROWS = 10
 
 export const MotionRoot = ({ children }: { children: ReactNode }) => (
@@ -16,11 +16,19 @@ export const MotionRoot = ({ children }: { children: ReactNode }) => (
 
 const delayOf = (index: number) => Math.min(index, STAGGERED_ROWS) * STAGGER
 
+const PAGE_EXIT = { duration: 0.1 }
+
+export const PAGE = {
+  from: ({ x = 0, y = 0 }: { x?: number; y?: number }) => ({ opacity: 0, x: x * 36, y: y * 28 }),
+  here: { opacity: 1, x: 0, y: 0, transition: { ...SPRING, visualDuration: 0.34, bounce: 0.1 } },
+  gone: ({ x = 0, y = 0 }: { x?: number; y?: number }) => ({ opacity: 0, x: x * -14, y: y * -10, transition: PAGE_EXIT }),
+}
+
 export function Rise({ index = 0, ...props }: HTMLMotionProps<'div'> & { index?: number }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0, transition: { ...SPRING, delay: delayOf(index) } }}
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0, transition: { ...SPRING, visualDuration: 0.38, delay: delayOf(index) } }}
       {...props}
     />
   )
@@ -104,13 +112,45 @@ export const ActivePill = ({ id, value, radius = 999, className }: {
   />
 )
 
-export function AnimatedMoney({ cents, format = formatMoney }: { cents: number; format?: (cents: number) => string }) {
-  const reduced = useReducedMotion()
-  const value = useMotionValue(cents)
-  const text = useTransform(value, (current) => format(Math.round(current)))
-  useEffect(() => {
-    const count = animate(value, cents, { duration: reduced ? 0 : 0.6, ease: [0.2, 0.8, 0.2, 1] })
-    return () => count.stop()
-  }, [value, cents, reduced])
-  return <motion.span>{text}</motion.span>
+const ROLL = { type: 'spring', visualDuration: 0.55, bounce: 0.14 } as const
+const ROLL_STAGGER = 0.018
+const DIGIT = /\d/
+
+function Digit({ value, place, rolls }: { value: number; place: number; rolls: boolean }) {
+  return (
+    <span className="relative inline-block overflow-clip before:invisible before:content-['0']">
+      <motion.span
+        className="absolute inset-x-0 top-0 text-center whitespace-pre before:content-['0\a_1\a_2\a_3\a_4\a_5\a_6\a_7\a_8\a_9']"
+        initial={rolls ? { y: '0%' } : false}
+        animate={{ y: `${value * -10}%` }}
+        transition={{ ...ROLL, delay: place * ROLL_STAGGER }}
+      />
+    </span>
+  )
 }
+
+export function AnimatedMoney({ cents, format = formatMoney, rolls = false }: { cents: number; format?: (cents: number) => string; rolls?: boolean }) {
+  const text = format(cents)
+  const characters = [...text]
+  return (
+    <span className="money relative inline-flex">
+      <span className="sr-only">{text}</span>
+      <span aria-hidden className="inline-flex">
+        {characters.map((character, index) => {
+          const place = characters.length - index
+          return DIGIT.test(character) ? (
+            <Digit key={place} value={Number(character)} place={index} rolls={rolls} />
+          ) : (
+            <span key={place} data-character={character} className="whitespace-pre before:content-[attr(data-character)]" />
+          )
+        })}
+      </span>
+    </span>
+  )
+}
+
+export const Tick = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className={cx('size-4 shrink-0', className)}>
+    <motion.path d="M3.5 8.5 6.7 11.6 12.5 4.8" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.32, ease: 'easeOut', delay: 0.08 }} />
+  </svg>
+)

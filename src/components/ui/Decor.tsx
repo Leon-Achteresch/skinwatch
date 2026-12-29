@@ -1,6 +1,8 @@
 import { Tag } from 'lucide-react'
+import { motion } from 'motion/react'
 import type { ShownSticker } from '@/bindings/ShownSticker'
 import { cx } from '@/lib/cx'
+import { Independent } from './Motion'
 
 export interface Decorated {
   stickers?: ShownSticker[]
@@ -24,21 +26,26 @@ export const NameTag = ({ text, className }: { text: string; className?: string 
   </span>
 )
 
-const Picture = ({ src, faded }: { src: string | null; faded?: boolean }) =>
+const Picture = ({ src, faded, place }: { src: string | null; faded?: boolean; place: number }) =>
   src && (
-    <img
+    <motion.img
       src={src}
       alt=""
       loading="lazy"
       draggable={false}
-      className={cx('aspect-[4/3] w-[clamp(14px,9cqw+6px,60px)] min-w-0 shrink object-contain drop-shadow-[0_1px_1px_rgb(0_0_0/0.7)]', faded && 'opacity-60')}
+      initial={{ scale: 1.7, rotate: 14, opacity: 0 }}
+      animate={{ scale: 1, rotate: 0, opacity: faded ? 0.55 : 1 }}
+      transition={{ type: 'spring', visualDuration: 0.3, bounce: 0.35, delay: 0.12 + place * 0.05 }}
+      className="aspect-square w-[clamp(15px,7cqw+11px,64px)] min-w-0 shrink object-cover drop-shadow-[0_1px_1.5px_rgb(0_0_0/0.85)] [&:not(:first-child)]:-ml-[1.5cqw]"
     />
   )
 
 export function Decor({ on: { stickers = [], charm, charmImageUrl = null, nameTag } }: { on: Decorated }) {
+  const hasPictures = stickers.some(({ imageUrl }) => imageUrl) || (charm && charmImageUrl)
   return (
     <span aria-hidden className="[container-type:size] pointer-events-none absolute inset-x-0 top-0 bottom-(--decor-bottom,0px)">
-      <span className="flex size-full flex-col items-start justify-end gap-[2cqw] overflow-hidden p-[clamp(1px,3cqw,14px)]">
+      {hasPictures && <span className="absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t from-black/45 to-transparent light:from-black/25" />}
+      <span className="relative flex size-full flex-col items-start justify-end gap-[2cqw] overflow-hidden p-[clamp(1px,2.5cqw,14px)]">
         {nameTag && (
           <>
             <NameTag text={nameTag} className="[@container_(max-width:119px)_or_(max-height:79px)]:hidden" />
@@ -47,12 +54,14 @@ export function Decor({ on: { stickers = [], charm, charmImageUrl = null, nameTa
             </span>
           </>
         )}
-        <span className="flex max-w-full items-end">
-          {stickers.slice(0, MOST).map(({ imageUrl, scraped }, index) => (
-            <Picture key={index} src={imageUrl} faded={scraped} />
-          ))}
-          {charm && <Picture src={charmImageUrl} />}
-        </span>
+        <Independent>
+          <span className="flex max-w-full items-end">
+            {stickers.slice(0, MOST).map(({ imageUrl, scraped }, index) => (
+              <Picture key={index} src={imageUrl} faded={scraped} place={index} />
+            ))}
+            {charm && <Picture src={charmImageUrl} place={stickers.length} />}
+          </span>
+        </Independent>
       </span>
     </span>
   )

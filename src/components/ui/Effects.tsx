@@ -15,8 +15,12 @@ export function useTilt(degrees: number) {
     onPointerMove: ({ currentTarget, clientX, clientY, pointerType }: PointerEvent<HTMLElement>) => {
       if (reduced || pointerType !== 'mouse') return
       const { left, top, width, height } = currentTarget.getBoundingClientRect()
-      x.set((clientX - left) / width - 0.5)
-      y.set((clientY - top) / height - 0.5)
+      const across = (clientX - left) / width
+      const down = (clientY - top) / height
+      x.set(across - 0.5)
+      y.set(down - 0.5)
+      currentTarget.style.setProperty('--shine-x', `${across * 100}%`)
+      currentTarget.style.setProperty('--shine-y', `${down * 100}%`)
     },
     onPointerLeave: () => {
       x.set(0)
@@ -24,6 +28,16 @@ export function useTilt(degrees: number) {
     },
   }
 }
+
+export const Shine = ({ className }: { className?: string }) => (
+  <span
+    aria-hidden
+    className={cx(
+      'pointer-events-none absolute inset-0 opacity-0 mix-blend-plus-lighter transition-opacity duration-300 group-hover/shine:opacity-100 motion-reduce:hidden [background:radial-gradient(55%_70%_at_var(--shine-x,50%)_var(--shine-y,0%),rgb(255_255_255/0.16),transparent)]',
+      className,
+    )}
+  />
+)
 
 export const Dots = ({ className }: { className: string }) => (
   <span aria-hidden className={cx('pointer-events-none absolute inset-0 [background-image:radial-gradient(currentColor_1px,transparent_1.5px)] [background-size:10px_10px]', className)} />

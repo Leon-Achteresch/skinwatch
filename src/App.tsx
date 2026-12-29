@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useTransform } from 'motion/react'
 import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IconButton } from './components/ui/Button'
 import { Kbd, StatusDot } from './components/ui/Display'
-import { ActivePill, Rise, Spin } from './components/ui/Motion'
+import { ActivePill, PAGE, Rise, Spin, Swap } from './components/ui/Motion'
 import { AlertsView } from './features/alerts/AlertsView'
 import { NotificationsPanel } from './features/alerts/NotificationsPanel'
 import { CasesView } from './features/cases/CasesView'
@@ -34,6 +34,7 @@ import { errorCode, on } from './lib/api'
 import { cx } from './lib/cx'
 import { formatAgo, splitName } from './lib/format'
 import { workOffline } from './lib/install'
+import { useMedia } from './lib/media'
 import { useViewInHistory } from './lib/navigation'
 import { shortcut, usePlatform } from './lib/platform'
 import { setPrivate, usePrivate } from './lib/privacy'
@@ -104,7 +105,13 @@ export function App() {
   const [searching, setSearching] = useState(false)
   const [notified, setNotified] = useState(false)
   const main = useRef<HTMLElement>(null)
+  const keepMain = useCallback((node: HTMLElement | null) => {
+    if (node) main.current = node
+  }, [])
   const state = useAppState()
+  const [walk, setWalk] = useState({ at: viewId, by: 0 })
+  if (walk.at !== viewId) setWalk({ at: viewId, by: Math.sign(VIEW_IDS.indexOf(viewId) - VIEW_IDS.indexOf(walk.at)) })
+  const isCompact = useMedia('(max-width: 767.98px)')
   const me = useMe()
   const { refresh: refreshPrices } = useRefreshPrices()
   const { online } = usePlatform()
@@ -217,6 +224,7 @@ export function App() {
   const tab = TABS.find(({ views }) => views.includes(viewId))!
   const siblings = tab.views === TRADING || tab.views === GEAR ? tab.views : []
   const greets = viewId === 'home' && !skin
+  const direction = isCompact ? { x: walk.by } : { y: walk.by }
   const choose = (id: View) => {
     if (id === viewId && !skin && !spot) main.current?.scrollTo({ top: 0, behavior: 'smooth' })
     else goTo(id)
@@ -304,7 +312,9 @@ export function App() {
                 <h1 className="truncate font-semibold">{splitName(skin.name).title}</h1>
               </Rise>
             ) : (
-              <h1 className="text-sm font-semibold tracking-tight max-md:text-lg">{label}</h1>
+              <h1 className="text-sm font-semibold tracking-tight max-md:text-lg">
+                <Swap value={label}>{label}</Swap>
+              </h1>
             )}
             <p className={cx('text-dim flex items-center gap-1.5 text-[11px] leading-4 md:hidden', skin && 'hidden')}>
               <StatusDot tone={!online || unreachable ? 'bad' : refreshing ? 'busy' : 'good'} />
@@ -347,31 +357,36 @@ export function App() {
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
           <PullArea busy={refreshing} onPull={refreshPrices}>
             {(handlers) => (
-              <motion.main
-                ref={main}
-                key={typeof spot === 'string' ? `${viewId}-${place.visit}` : viewId}
-                layoutScroll
-                inert={skin !== null}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="isolate min-h-0 flex-1 overflow-y-auto overscroll-none"
-                {...handlers}
-              >
-                {unreachable && viewId !== 'settings' ? (
-                  <OfflineState />
-                ) : (
-                  <Current
-                    openItem={openItem}
-                    openSearch={() => setSearching(true)}
-                    goTo={goTo}
-                    section={viewId === 'settings' ? (spot as SettingsSection) : undefined}
-                    tab={viewId === 'alerts' ? (spot as AlertTab) : undefined}
-                    look={typeof spot === 'number' ? spot : undefined}
-                    visit={place.visit}
-                    covered={skin !== null}
-                  />
-                )}
-              </motion.main>
+              <AnimatePresence mode="popLayout" initial={false} custom={direction}>
+                <motion.main
+                  ref={keepMain}
+                  key={typeof spot === 'string' ? `${viewId}-${place.visit}` : viewId}
+                  layoutScroll
+                  inert={skin !== null}
+                  custom={direction}
+                  variants={PAGE}
+                  initial="from"
+                  animate="here"
+                  exit="gone"
+                  className="isolate min-h-0 flex-1 overflow-y-auto overscroll-none"
+                  {...handlers}
+                >
+                  {unreachable && viewId !== 'settings' ? (
+                    <OfflineState />
+                  ) : (
+                    <Current
+                      openItem={openItem}
+                      openSearch={() => setSearching(true)}
+                      goTo={goTo}
+                      section={viewId === 'settings' ? (spot as SettingsSection) : undefined}
+                      tab={viewId === 'alerts' ? (spot as AlertTab) : undefined}
+                      look={typeof spot === 'number' ? spot : undefined}
+                      visit={place.visit}
+                      covered={skin !== null}
+                    />
+                  )}
+                </motion.main>
+              </AnimatePresence>
             )}
           </PullArea>
           <AnimatePresence>{skin && <SkinPage key={skin.id} name={skin.name} onClose={closeItem} />}</AnimatePresence>

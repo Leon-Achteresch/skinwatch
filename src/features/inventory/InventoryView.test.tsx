@@ -29,8 +29,8 @@ const shownItems = () => within(screen.getByRole('list', { name: 'Inventar' })).
 
 test('names what a knife without a finish is', async () => {
   renderWithBackend(<InventoryView {...props} />)
-  expect(await screen.findByRole('button', { name: '★ Butterfly Knife vergleichen' })).toHaveTextContent('Messer, ohne Lackierung')
-  expect(screen.getByRole('button', { name: 'Kilowatt Case vergleichen' })).toHaveTextContent('Behälter')
+  expect(await screen.findByRole('button', { name: '★ Butterfly Knife ansehen' })).toHaveTextContent('Messer, ohne Lackierung')
+  expect(screen.getByRole('button', { name: 'Kilowatt Case ansehen' })).toHaveTextContent('Behälter')
 })
 
 test('shows the cautious and the patient price with both markets', async () => {
@@ -48,10 +48,12 @@ test('shows the cautious and the patient price with both markets', async () => {
   for (const layout of ['Raster', 'Tabelle']) {
     await userEvent.click(await screen.findByRole('radio', { name: layout }))
     const list = await screen.findByRole(layout === 'Raster' ? 'list' : 'table', { name: 'Inventar' })
-    expect(list).toHaveTextContent(/2,00\s€.*bis 3,00\s€/)
+    expect(list).toHaveTextContent(/2,00\s€/)
     expect(list).toHaveTextContent('Skinport')
-    expect(list).toHaveTextContent('CSFloat')
   }
+  expect(screen.getByRole('table', { name: 'Inventar' })).toHaveTextContent(/bis 3,00\s€ · CSFloat/)
+  await userEvent.click(screen.getByRole('button', { name: 'Kilowatt Case ansehen' }))
+  expect(await screen.findByRole('group', { name: 'Bester Verkauf' })).toHaveTextContent(/1,00\s€.*Skinport.*1,50\s€ · CSFloat/)
 })
 
 test('a skin that brings nothing after fees says so instead of 0,00 €', async () => {
@@ -109,15 +111,50 @@ test('shows trade hold, opens an item and cannot select unsellable items', async
   renderWithBackend(<InventoryView {...props} />)
   expect(await screen.findByText(/^Handelbar ab \d\d\.\d\d\.$/)).toBeInTheDocument()
   expect(screen.queryByRole('checkbox', { name: /Glock-18/ })).not.toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Glock-18 | Fade (Factory New) vergleichen' }))
-  expect(props.openItem).toHaveBeenCalledWith('Glock-18 | Fade (Factory New)')
+  await userEvent.click(screen.getByRole('button', { name: 'Glock-18 | Fade (Factory New) ansehen' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Dein Glock-18 | Fade (Factory New)' }))
+  expect(dialog.getByText('Nicht verkaufbar')).toBeInTheDocument()
+  expect(dialog.getByText('Muster zählt für den Preis')).toBeInTheDocument()
+  expect(props.openItem).not.toHaveBeenCalled()
+})
+
+test('a click shows everything about exactly this piece', async () => {
+  renderWithBackend(<InventoryView {...props} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'AK-47 | Redline (Field-Tested) ansehen' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Dein AK-47 | Redline (Field-Tested)' }))
+  expect(dialog.getByRole('group', { name: 'Float' })).toHaveTextContent(/0,\d{4,}.*Muster \d+/)
+  expect(dialog.getByRole('group', { name: 'Darauf' })).toHaveTextContent(/Bis der Arzt kommt.*verkratzt.*Anhänger/)
+  expect(dialog.getByRole('group', { name: 'Bester Verkauf' })).toHaveTextContent(/Mit Geduld/)
+  const price = dialog.getByRole('textbox', { name: /^Kaufpreis AK-47/ })
+  await userEvent.clear(price)
+  await userEvent.type(price, '1{Enter}')
+  await waitFor(() => expect(dialog.getByRole('group', { name: 'Bezahlt' })).toHaveTextContent(/\+22,19/))
+  await userEvent.click(dialog.getByRole('button', { name: 'Alle Preise' }))
+  expect(props.openItem).toHaveBeenLastCalledWith('AK-47 | Redline (Field-Tested)')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+})
+
+test('the arrows lead from piece to piece and a piece can be put up for sale', async () => {
+  const { call } = renderWithBackend(<InventoryView {...props} />)
+  await userEvent.click(await screen.findByRole('button', { name: '★ Butterfly Knife ansehen' }))
+  await screen.findByRole('dialog', { name: 'Dein ★ Butterfly Knife' })
+  await userEvent.keyboard('{ArrowRight}')
+  const next = within(await screen.findByRole('dialog', { name: 'Dein ★ Sport Gloves | Vice (Field-Tested)' }))
+  await userEvent.click(next.getByRole('button', { name: 'Vorheriger Skin' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Dein ★ Butterfly Knife' }))
+  await userEvent.click(dialog.getByRole('button', { name: 'Verkaufen' }))
+  expect(await dialog.findByRole('button', { name: 'Im Verkauf' })).toBeInTheDocument()
+  expect(call).toHaveBeenCalledWith('add_entry', { entry: { side: 'sell', name: '★ Butterfly Knife', quantity: 1, targetCents: null } })
 })
 
 test('filters in the table and resets the filter', async () => {
   renderWithBackend(<InventoryView {...props} />)
   await userEvent.click(await screen.findByRole('radio', { name: 'Tabelle' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Filter' }))
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Kategorie' }), 'Pistole')
   await userEvent.click(screen.getByRole('switch', { name: 'Nur verkaufbar' }))
+  await userEvent.keyboard('{Escape}')
+  expect(screen.getByRole('button', { name: 'Filter, 2 aktiv' })).toHaveFocus()
   expect(screen.getAllByRole('row')).toHaveLength(4)
   await userEvent.type(screen.getByRole('searchbox'), 'gibt es nicht')
   await userEvent.click(screen.getByRole('button', { name: 'Filter zurücksetzen' }))
@@ -211,6 +248,7 @@ test('closing before the second page says what is missing and leads back to it',
   const nothingHidden = async () => ({ ...(await mock.call('get_inventory')), hiddenCount: 0 })
   setConnection({ device: 'browser', mode: 'remote', online: true })
   renderWithBackend(<InventoryView {...props} />, { get_inventory: nothingHidden, import_inventory: nothingHidden })
+  await userEvent.click(await screen.findByRole('button', { name: 'Mehr zum Inventar' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Gesperrte Skins holen' }))
   await userEvent.click(screen.getByRole('textbox', { name: 'Kopierten Text einfügen' }))
   await userEvent.paste('{"assets":[]}')
@@ -383,6 +421,7 @@ test('an empty inventory still asks what the last skins sold for', async () => {
 
 test('shows what went up and what a case is worth', async () => {
   renderWithBackend(<InventoryView {...props} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Alle Bewegungen' }))
   expect(await screen.findByRole('heading', { name: /^Gestiegen/ })).toBeInTheDocument()
   const cases = (await screen.findByRole('heading', { name: /^Kisten/ })).closest('li')!
   await userEvent.click(within(cases).getByRole('button', { name: /Kilowatt Case/ }))

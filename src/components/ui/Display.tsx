@@ -134,13 +134,14 @@ export function ItemImage({ src, size = 'small', glow, decor, className }: {
         <span
           aria-hidden
           style={{ color: glow }}
-          className="absolute inset-0 -z-10 border-b-2 border-current opacity-40 [background:radial-gradient(90%_70%_at_50%_100%,currentColor,transparent)]"
+          className="absolute inset-0 -z-10 opacity-22 [background:radial-gradient(85%_65%_at_50%_100%,currentColor,transparent)]"
         />
       )}
       <Independent>
         <motion.img
           src={source}
           alt=""
+          data-item
           loading="lazy"
           draggable={false}
           onLoad={() => setLoaded(source)}

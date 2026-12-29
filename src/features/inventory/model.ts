@@ -17,6 +17,8 @@ export interface Filter {
 
 export const NO_FILTER: Filter = { query: '', category: '', sellableOnly: false, sort: 'value' }
 
+export const countFilters = ({ category, sellableOnly, sort }: Filter) => Number(category !== '') + Number(sellableOnly) + Number(sort !== NO_FILTER.sort)
+
 const collator = new Intl.Collator('de', { numeric: true })
 const dayFormat = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit' })
 const floatFormat = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
@@ -34,6 +36,8 @@ export const countPieces = (items: InventoryItem[]) => items.reduce((total, owne
 
 export const hiddenText = (count: number) =>
   `${formatCount(count)} ${count === 1 ? 'Gegenstand' : 'Gegenstände'} blendet Steam aus (meist Handelssperre)`
+
+export const holdDay = ({ tradableAfter }: InventoryItem) => (tradableAfter === null ? null : dayFormat.format(tradableAfter))
 
 export function holdText(owned: InventoryItem, now = Date.now()): string | null {
   if (owned.tradable) return null

@@ -6,7 +6,7 @@ import { cx } from '@/lib/cx'
 import { useMedia } from '@/lib/media'
 import { openLayer } from '@/lib/navigation'
 import { IconButton } from './Button'
-import { SPRING } from './Motion'
+import { SPRING, Tick } from './Motion'
 
 const SETTLED = { x: 0, y: 0, scale: 1, opacity: 1 }
 const SLIDE = { ...SPRING, bounce: 0 }
@@ -202,7 +202,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 role={toast.tone === 'error' ? 'alert' : 'status'}
                 className="border-line bg-raised pointer-events-auto flex items-center gap-3 rounded-xl border px-3 py-2 shadow-2xl shadow-black/40"
               >
-                <span className={cx('size-1.5 shrink-0 rounded-full', toast.tone === 'error' ? 'bg-bad' : 'bg-good')} />
+                {toast.tone === 'error' ? <span className="bg-bad mx-1 size-1.5 shrink-0 rounded-full" /> : <Tick className="text-accent" />}
                 <span className="min-w-0 flex-1">{toast.text}</span>
                 {toast.action && (
                   <button

@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowUpRight, ClipboardPaste, Coins, LockOpen, Minus, PackageCheck, RefreshCw, Zap } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, ClipboardPaste, Coins, Ellipsis, LockOpen, Minus, PackageCheck, RefreshCw } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ReactNode, useMemo, useState } from 'react'
 import type { Inventory } from '@/bindings/Inventory'
@@ -6,7 +6,7 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Controls'
 import { Card } from '@/components/ui/Display'
 import { AnimatedMoney, Reveal, Rise, Spin } from '@/components/ui/Motion'
-import { OwnImage } from './OwnImage'
+import { ICON_FACE, Popup, PopupAction } from '@/components/ui/Popup'
 import { cx } from '@/lib/cx'
 import { formatAgo, formatCount, formatMoney, formatRoundMoney, formatShare, formatSignedMoney, formatTrend, splitName } from '@/lib/format'
 import { usePlatform } from '@/lib/platform'
@@ -48,9 +48,9 @@ export function DepotHeader({ inventory, reloading, onReload, onImport, openItem
   const isPriced = !items.length || items.some((owned) => owned.bestSellCents !== null)
   const pieces = countPieces(items)
   const facts = [
+    fetchedAt !== null && `Stand ${formatAgo(fetchedAt)}`,
     `${formatCount(pieces)} ${pieces === 1 ? 'Item' : 'Items'}`,
     unpriced > 0 && `${formatCount(unpriced)} ohne Preis`,
-    fetchedAt !== null && `Stand ${formatAgo(fetchedAt)}`,
   ].filter(Boolean)
   const gone = depot?.gone ?? []
   const guessed = shown.some(({ estimated }) => estimated)
@@ -60,57 +60,80 @@ export function DepotHeader({ inventory, reloading, onReload, onImport, openItem
       <Card className="overflow-hidden">
         <div className="relative flex max-desk:flex-col">
           <div className="relative z-10 flex w-[19rem] shrink-0 flex-col justify-center py-4 pl-5 max-desk:w-full max-desk:pr-5 max-desk:pb-0">
-            <p className="label-mono">
+            <p className="label-mono flex h-4 items-center gap-0.5">
               {picked ? dayName(picked) : 'Dein Depot'}
               {picked?.estimated && ' · geschätzt'}
+              <PrivacyButton />
             </p>
-            <p className="money own-money mt-1 text-3xl leading-9 font-semibold tracking-tight">
-              {!isPriced ? 'unbekannt' : picked ? formatMoney(picked.cents) : <AnimatedMoney cents={totalBestCents} />}
+            <p className="money own-money mt-1.5 text-4xl leading-11 font-semibold tracking-tight max-md:text-3xl max-md:leading-9">
+              {!isPriced ? 'unbekannt' : <AnimatedMoney cents={picked ? picked.cents : totalBestCents} rolls />}
             </p>
             <p className="mt-2 flex h-6 items-center gap-1.5">
               <Movements point={point} isToday={!picked} started={recordedDays > 1} />
             </p>
-            <p className="text-dim money mt-2 text-[11px] leading-4">Nach Gebühren · {facts.join(' · ')}</p>
-            {hiddenCount > 0 && <p className="text-warn money text-[11px] leading-4">{hiddenText(hiddenCount)}</p>}
-            {desktop ? (
-              <OwnInventoryButton variant={hiddenCount ? 'primary' : 'secondary'} className="mt-2 self-start" />
-            ) : (
-              <Button variant={hiddenCount ? 'primary' : 'secondary'} className="mt-2 self-start" onClick={onImport}>
-                <LockOpen className="size-3.5" aria-hidden />
-                Gesperrte Skins holen
-              </Button>
-            )}
+            <p className="text-dim money mt-2.5 text-[11px] leading-4" title="Alle Beträge nach Gebühren">
+              {facts.join(' · ')}
+            </p>
           </div>
           <div className="relative min-w-0 flex-1">
             {shown.length > 1 && isPriced ? <DepotChart points={shown} picker={picker} /> : <div className="desk:h-36" />}
-            <div className="desk:right-27 absolute top-3 right-3 flex items-center gap-2 max-desk:top-1">
+            <div className="desk:right-22 absolute top-3 right-3 flex items-center gap-2 max-desk:top-1">
               {guessed && <span className="text-dim text-[11px]">gestrichelt = geschätzt</span>}
               {ranges.length > 1 && <Segmented label="Zeitraum" value={range} onChange={setRange} options={ranges.map((option) => ({ ...option }))} />}
             </div>
           </div>
-          <div className="absolute top-3.5 right-3 z-10 flex items-center gap-0.5 max-desk:top-2 max-desk:right-1.5">
-            <PrivacyButton />
-            <IconButton label="Inventar selbst importieren" onClick={onImport}>
-              <ClipboardPaste />
-            </IconButton>
+          <div className="absolute top-3.5 right-3 z-20 flex items-center gap-0.5 max-desk:top-2 max-desk:right-1.5">
             <IconButton label="Inventar neu laden" onClick={onReload} disabled={reloading} aria-busy={reloading}>
               <Spin active={reloading}>
                 <RefreshCw />
               </Spin>
             </IconButton>
+            <Popup label="Mehr zum Inventar" title="Mehr" face={<Ellipsis aria-hidden />} faceClass={ICON_FACE} className="w-64 p-1.5!">
+              {(close) => (
+                <>
+                  {!hiddenCount && (desktop ? (
+                    <OwnInventoryButton look="action" onDone={close} />
+                  ) : (
+                    <PopupAction icon={<LockOpen aria-hidden />} onClick={() => { close(); onImport() }}>
+                      Gesperrte Skins holen
+                    </PopupAction>
+                  ))}
+                  <PopupAction icon={<ClipboardPaste aria-hidden />} onClick={() => { close(); onImport() }}>
+                    Inventar selbst importieren
+                  </PopupAction>
+                  <PopupAction icon={<Coins aria-hidden />} onClick={() => { close(); setEditing(true) }}>
+                    Kaufpreise eintragen
+                  </PopupAction>
+                </>
+              )}
+            </Popup>
           </div>
         </div>
+        <Reveal show={hiddenCount > 0}>
+          <Strip icon={<LockOpen className="text-soft size-4 shrink-0" aria-hidden />} text={hiddenText(hiddenCount)}>
+            {desktop ? (
+              <OwnInventoryButton variant="secondary" className="px-3!" />
+            ) : (
+              <Button className="px-3!" aria-label="Gesperrte Skins holen" onClick={onImport}>
+                <span className="max-md:hidden">Gesperrte Skins</span> holen
+              </Button>
+            )}
+          </Strip>
+        </Reveal>
         <Reveal show={gone.length > 0}>
-          <div className="border-line bg-warn/5 flex items-center gap-2.5 border-t py-1.5 pr-3 pl-5 max-md:pl-4">
-            <PackageCheck className="text-warn size-4 shrink-0" aria-hidden />
-            <p className="min-w-0 flex-1">
-              {gone.length === 1 ? `${splitName(gone[0]!.item.name).title} ist nicht mehr da.` : `${gone.length} Skins sind nicht mehr da.`}
-              <span className="text-soft"> Verkauft?</span>
-            </p>
+          <Strip
+            icon={<PackageCheck className="text-warn size-4 shrink-0" aria-hidden />}
+            text={
+              <>
+                {gone.length === 1 ? `${splitName(gone[0]!.item.name).title} ist nicht mehr da.` : `${gone.length} Skins sind nicht mehr da.`}
+                <span className="text-soft"> Verkauft?</span>
+              </>
+            }
+          >
             <Button className="px-3!" onClick={() => setEditing(true)}>
               Eintragen
             </Button>
-          </div>
+          </Strip>
         </Reveal>
         {items.length > 0 && (
           <ul className="border-line divide-line grid border-t max-[359px]:divide-y min-[360px]:grid-cols-3 min-[360px]:divide-x">
@@ -124,6 +147,14 @@ export function DepotHeader({ inventory, reloading, onReload, onImport, openItem
     </Rise>
   )
 }
+
+const Strip = ({ icon, text, children }: { icon: ReactNode; text: ReactNode; children: ReactNode }) => (
+  <div className="border-line flex items-center gap-2.5 border-t py-1.5 pr-3 pl-5 max-md:pl-4">
+    {icon}
+    <p className="money min-w-0 flex-1">{text}</p>
+    {children}
+  </div>
+)
 
 function Movements({ point, isToday, started }: { point: DepotPoint | undefined; isToday: boolean; started: boolean }) {
   if (!point || point.movedCents === null) {
@@ -158,12 +189,10 @@ export function Movement({ cents, label }: { cents: number; label: string }) {
   )
 }
 
-const WIGGLE = { rest: { rotate: 0, scale: 1 }, hover: { rotate: [0, -14, 11, -6, 0], scale: 1.12, transition: { duration: 0.5 } } }
-
-function Tile({ icon, label, value, tone, own, note, onClick, hint }: {
-  icon: ReactNode
+function Tile({ label, value, extra, tone, own, note, onClick, hint }: {
   label: string
   value: string
+  extra?: ReactNode
   tone?: string
   own?: boolean
   note: string
@@ -172,29 +201,27 @@ function Tile({ icon, label, value, tone, own, note, onClick, hint }: {
 }) {
   const content = (
     <>
-      <motion.span aria-hidden variants={WIGGLE} className="bg-raised flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl max-md:hidden">
-        {icon}
-      </motion.span>
-      <span className="min-w-0 flex-1">
-        <span className="text-dim block truncate text-[11px] leading-4">{label}</span>
-        <span className={cx('money block truncate text-[15px] leading-5 font-semibold max-md:text-sm', own && 'own-money', tone)}>{value}</span>
-        <span className={cx('text-dim money line-clamp-4 text-[11px] leading-4', own && 'own-money')} title={own ? undefined : note}>
-          {note}
-        </span>
+      <span className="text-dim block truncate text-[11px] leading-4">{label}</span>
+      <span className="money flex min-w-0 items-center gap-1.5">
+        <span className={cx('truncate text-[15px] leading-6 font-semibold max-md:text-sm', own && 'own-money', tone)}>{value}</span>
+        <span className="contents max-md:hidden">{extra}</span>
       </span>
+      <span className="sr-only">{note}</span>
     </>
   )
-  const layout = 'flex h-full w-full items-center gap-3 px-5 py-3 text-left max-md:items-start max-md:px-3'
+  const layout = 'block h-full w-full px-5 py-2.5 text-left max-md:px-3'
   return (
-    <motion.li initial="rest" whileHover="hover" className="min-w-0">
+    <li className="min-w-0">
       {onClick ? (
-        <motion.button type="button" title={hint} onClick={onClick} whileTap={{ scale: 0.98 }} className={cx(layout, 'hover:bg-raised/60')}>
+        <motion.button type="button" title={[note, hint].filter(Boolean).join('. ')} onClick={onClick} whileTap={{ scale: 0.98 }} className={cx(layout, 'hover:bg-raised/60 transition-colors')}>
           {content}
         </motion.button>
       ) : (
-        <div className={layout}>{content}</div>
+        <div className={layout} title={own ? undefined : note}>
+          {content}
+        </div>
       )}
-    </motion.li>
+    </li>
   )
 }
 
@@ -202,7 +229,6 @@ function InstantTile({ balance: { instantCents, patientCents, withoutBuyer } }: 
   const less = `${formatMoney(patientCents - instantCents)} weniger als mit Geduld`
   return (
     <Tile
-      icon={<Zap className="size-4.5 fill-current text-warn" />}
       label="Sofort verkaufen"
       value={instantCents ? `≈ ${formatRoundMoney(instantCents)}` : 'unbekannt'}
       own={!!instantCents}
@@ -213,18 +239,15 @@ function InstantTile({ balance: { instantCents, patientCents, withoutBuyer } }: 
 
 function GainTile({ balance, onEdit }: { balance: Balance; onEdit: () => void }) {
   const { gainCents, paidCents, withPrice, sellable } = balance
-  const notes = [
-    gainCents === null ? 'Was hast du bezahlt?' : paidCents > 0 && formatTrend(Math.round((gainCents / paidCents) * 10_000)),
-    gainCents !== null && `${formatCount(withPrice)} von ${formatCount(sellable)} eingetragen`,
-  ]
+  const trend = gainCents !== null && paidCents > 0 ? formatTrend(Math.round((gainCents / paidCents) * 10_000)) : null
   return (
     <Tile
-      icon={<Coins className="text-accent size-4.5" />}
       label="Dein Gewinn"
       value={gainCents === null ? 'Eintragen' : formatSignedMoney(gainCents)}
       tone={gainCents === null ? undefined : gainCents < 0 ? 'text-warn' : 'text-accent'}
       own={gainCents !== null}
-      note={notes.filter(Boolean).join(' · ')}
+      extra={trend && <span className={cx('own-money text-[11px]', gainCents! < 0 ? 'text-warn' : 'text-accent')}>{trend}</span>}
+      note={gainCents === null ? 'Was hast du bezahlt?' : `${formatCount(withPrice)} von ${formatCount(sellable)} eingetragen`}
       onClick={onEdit}
       hint="Kaufpreise ansehen und eintragen"
     />
@@ -232,13 +255,13 @@ function GainTile({ balance, onEdit }: { balance: Balance; onEdit: () => void })
 }
 
 function LargestTile({ balance: { largest }, openItem }: { balance: Balance; openItem: (name: string) => void }) {
-  if (!largest) return <Tile icon={<Minus className="text-dim size-4" />} label="Größter Posten" value="unbekannt" note="Preise fehlen noch" />
+  if (!largest) return <Tile label="Größter Posten" value="unbekannt" note="Preise fehlen noch" />
   const { title, subtitle } = splitName(largest.item.name)
   return (
     <Tile
-      icon={<OwnImage name={largest.item.name} src={largest.item.imageUrl} className="size-9 bg-transparent! [&>img]:p-0.5!" />}
       label="Größter Posten"
-      value={formatShare(largest.share)}
+      value={title}
+      extra={<span className="text-dim shrink-0 text-[11px]">{formatShare(largest.share)}</span>}
       note={[title, subtitle].filter(Boolean).join(' · ')}
       onClick={() => openItem(largest.item.name)}
     />

@@ -1,11 +1,10 @@
-import { Boxes, CloudOff, LayoutGrid, PackageOpen, Rows3, SearchX } from 'lucide-react'
+import { Boxes, CloudOff, PackageOpen, SearchX } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
-import { type ReactNode, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { ViewProps } from '@/App'
 import type { Inventory } from '@/bindings/Inventory'
 import type { MarketStatus } from '@/bindings/MarketStatus'
 import { Button } from '@/components/ui/Button'
-import { Segmented, TextInput, Toggle } from '@/components/ui/Controls'
 import { EmptyState, Skeleton } from '@/components/ui/Display'
 import { Dialog, DialogHeader, useToast } from '@/components/ui/Overlay'
 import { ContractDialog } from '@/features/contract/ContractDialog'
@@ -15,11 +14,13 @@ import { errorCode, errorMessage } from '@/lib/api'
 import { formatCount } from '@/lib/format'
 import { useAppState, useCommand, useDepot, useEntries, useInventory } from '@/lib/queries'
 import { DepotHeader } from './DepotHeader'
+import { FilterBar } from './FilterBar'
 import { type FirstPage, InventoryImport } from './InventoryImport'
 import { InventoryItems, type Layout } from './InventoryItems'
 import { InventoryProblem, ProblemBanner } from './InventoryProblem'
-import { categoriesOf, type Filter, filterItems, hiddenText, marketWarnings, NO_FILTER, type Selection, type Sort, summarize } from './model'
+import { type Filter, filterItems, hiddenText, marketWarnings, NO_FILTER, type Selection, summarize } from './model'
 import { Movers } from './Movers'
+import { OwnPieceDialog } from './OwnPieceDialog'
 import { SelectionBar } from './SelectionBar'
 import { useAddToSell } from './useAddToSell'
 
@@ -160,6 +161,7 @@ function LoadedInventory({ inventory, markets, problem, reloading, onReload, onI
   const [filter, setFilter] = useState(NO_FILTER)
   const [selection, setSelection] = useState<Selection>(new Map())
   const [contracting, setContracting] = useState(false)
+  const [shown, setShown] = useState<string | null>(null)
   const entries = useEntries()
   const addToSell = useAddToSell(items)
   const toast = useToast()
@@ -214,7 +216,7 @@ function LoadedInventory({ inventory, markets, problem, reloading, onReload, onI
           <FilterBar items={items} filter={filter} onChange={patchFilter} layout={layout} onLayout={setLayout} />
           {visible.length ? (
             <InventoryItems
-              key={`${layout}${JSON.stringify(filter)}`}
+              key={layout}
               page={page}
               items={visible}
               layout={layout}
@@ -222,7 +224,7 @@ function LoadedInventory({ inventory, markets, problem, reloading, onReload, onI
               listedNames={listedNames}
               warnings={warnings}
               onAmount={setAmount}
-              openItem={openItem}
+              onOpen={setShown}
             />
           ) : (
             <EmptyState icon={<SearchX />} title="Nichts gefunden" text="Kein Item passt zu deinen Filtern.">
@@ -244,90 +246,9 @@ function LoadedInventory({ inventory, markets, problem, reloading, onReload, onI
           />
         )}
       </AnimatePresence>
+      <OwnPieceDialog items={visible} stock={items} assetId={shown} onChange={setShown} openItem={openItem} onShowPlan={() => goTo('plan')} />
       <ContractDialog open={contracting} start={picks} onClose={() => setContracting(false)} />
     </div>
-  )
-}
-
-const LayoutLabel = ({ icon, text }: { icon: ReactNode; text: string }) => (
-  <span className="flex items-center gap-1.5 [&_svg]:size-3.5">
-    {icon}
-    <span className="max-[379px]:sr-only desk:max-[1180px]:sr-only">{text}</span>
-  </span>
-)
-
-const SORTS: { value: Sort; label: string }[] = [
-  { value: 'value', label: 'Höchster Wert' },
-  { value: 'name', label: 'Name' },
-  { value: 'float', label: 'Niedrigster Float' },
-]
-
-function FilterBar({ items, filter, onChange, layout, onLayout }: {
-  items: Inventory['items']
-  filter: Filter
-  onChange: (patch: Partial<Filter>) => void
-  layout: Layout
-  onLayout: (layout: Layout) => void
-}) {
-  const categories = useMemo(() => categoriesOf(items), [items])
-  return (
-    <div className="bg-canvas desk:sticky desk:top-0 desk:z-20 flex items-center gap-2 px-5 py-3 max-desk:flex-wrap max-md:px-4">
-      <TextInput
-        type="search"
-        aria-label="Inventar durchsuchen"
-        placeholder="Inventar durchsuchen"
-        value={filter.query}
-        onChange={(event) => onChange({ query: event.target.value })}
-        className="min-w-0 flex-1 max-desk:basis-full"
-      />
-      <Select
-        label="Kategorie"
-        value={filter.category}
-        onChange={(category) => onChange({ category })}
-        options={[{ value: '', label: 'Alle Kategorien' }, ...categories.map((value) => ({ value, label: value }))]}
-      />
-      <Select
-        label="Sortierung"
-        value={filter.sort}
-        onChange={(sort) => onChange({ sort })}
-        options={SORTS}
-      />
-      <label className="text-soft flex shrink-0 items-center gap-2 px-2 touch:min-h-11 max-md:flex-1 max-md:pl-0">
-        <Toggle label="Nur verkaufbar" checked={filter.sellableOnly} onChange={(sellableOnly) => onChange({ sellableOnly })} />
-        Nur verkaufbar
-      </label>
-      <Segmented
-        label="Ansicht"
-        value={layout}
-        onChange={onLayout}
-        options={[
-          { value: 'grid', label: <LayoutLabel icon={<LayoutGrid />} text="Raster" /> },
-          { value: 'table', label: <LayoutLabel icon={<Rows3 />} text="Tabelle" /> },
-        ]}
-      />
-    </div>
-  )
-}
-
-function Select<T extends string>({ label, value, options, onChange }: {
-  label: string
-  value: T
-  options: { value: T; label: string }[]
-  onChange: (value: T) => void
-}) {
-  return (
-    <select
-      aria-label={label}
-      value={value}
-      onChange={(event) => onChange(event.target.value as T)}
-      className="border-line bg-surface text-soft hover:text-ink h-8 max-w-40 shrink-0 rounded-lg border px-2 text-[13px] touch:h-11 max-md:max-w-none max-md:min-w-0 max-md:flex-1 max-md:basis-2/5"
-    >
-      {options.map((option) => (
-        <option key={option.value} value={option.value}>
-          {option.label}
-        </option>
-      ))}
-    </select>
   )
 }
 
