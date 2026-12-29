@@ -326,7 +326,7 @@ it('ticks off steps, remembers them and leads to the next one', async () => {
 
 it('keeps a tick to its own entry and way of selling', async () => {
   const { steps } = await createMockBackend().call('compute_plan', {
-    options: { maxMarkets: null, instantOnly: false, confirmedFeesOnly: false },
+    options: { maxMarkets: null, instantOnly: false, confirmedFeesOnly: false, onlyRegistered: false },
   })
   const step = steps[0]!
   const instant = { ...step, offer: { ...step.offer, instant: !step.offer.instant } }

@@ -22,13 +22,13 @@ export function useAccountToggle({ info, registered }: MarketStatus) {
   }
 }
 
-export function AccountsButton({ primary = false }: { primary?: boolean }) {
+export function AccountsButton({ primary = false, short = false }: { primary?: boolean; short?: boolean }) {
   const [open, setOpen] = useState(false)
   const count = useRegistered().size
   return (
     <>
-      <Button variant={primary && !count ? 'accent' : 'secondary'} onClick={() => setOpen(true)}>
-        <UserCheck className="size-3.5" aria-hidden /> Meine Konten
+      <Button variant={primary && !count ? 'accent' : 'secondary'} aria-label={count ? `Meine Konten, ${count}` : 'Meine Konten'} onClick={() => setOpen(true)}>
+        <UserCheck className="size-3.5" aria-hidden /> <span className={cx(short && 'max-md:hidden')}>Meine Konten</span>
         {count > 0 && <span className="money text-dim">{count}</span>}
       </Button>
       <AccountsDialog open={open} onClose={() => setOpen(false)} />

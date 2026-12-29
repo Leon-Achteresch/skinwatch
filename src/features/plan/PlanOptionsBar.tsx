@@ -19,8 +19,8 @@ export function PlanOptionsBar({ options, onChange }: {
         label="Verkaufsart"
         value={options.instantOnly ? 'instant' : 'list'}
         options={[
-          { value: 'list', label: 'Mehr Geld', title: 'Du stellst deine Skins ein und wartest auf einen Käufer' },
-          { value: 'instant', label: 'Sofort verkaufen', title: 'Du verkaufst sofort und bekommst meist weniger' },
+          { value: 'list', label: <span title="Selbst einstellen und warten, bis jemand kauft">Mehr Geld</span> },
+          { value: 'instant', label: <span title="Direkt an ein bestehendes Kaufangebot">Sofort verkaufen</span> },
         ]}
         onChange={(value) => onChange({ ...options, instantOnly: value === 'instant' })}
       />
@@ -36,7 +36,7 @@ export function PlanOptionsBar({ options, onChange }: {
       >
         {(close) => (
           <>
-            <PopupRow label="Höchstens" hint="So viele Seiten benutzen">
+            <PopupRow label="Seiten" hint="Höchstens">
               <Segmented
                 label="Höchstens so viele Seiten"
                 value={options.maxMarkets === null ? 'any' : String(options.maxMarkets)}

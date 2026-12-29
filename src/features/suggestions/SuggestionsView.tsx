@@ -232,7 +232,7 @@ function Stage({ look, places, held, choose, covered, onHold }: {
   const picture = (
     <div className="absolute inset-0 flex items-center justify-center gap-4 p-8 max-md:p-4">
       {[main, ...beside].map(({ item, stickers }, index) => (
-        <ItemImage key={item.name} src={item.imageUrl} size="full" decor={{ stickers }} className={cx('min-w-0 bg-transparent!', index ? 'h-2/5 flex-1' : 'h-4/5 flex-[2]')} />
+        <ItemImage key={item.name} src={item.imageUrl} size="full" decor={{ stickers }} className={cx('min-w-0 bg-transparent! max-md:[--decor-bottom:2.5rem]', index ? 'h-2/5 flex-1' : 'h-4/5 flex-[2]')} />
       ))}
     </div>
   )

@@ -54,7 +54,7 @@ function OneSite({ title, buy, keep, onClose }: OneSiteProps) {
   return (
     <>
       <DialogHeader title={title} onClose={onClose}>
-        <AccountsButton />
+        <AccountsButton short />
       </DialogHeader>
       <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[300px_minmax(0,1fr)] md:overflow-hidden">
         <div className="border-line space-y-5 p-4 md:overflow-y-auto md:border-r">

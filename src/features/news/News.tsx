@@ -1,4 +1,4 @@
-import { BellRing, Bot, CircleUserRound, Download, Gem, Hammer, House, LayoutDashboard, LockKeyholeOpen, type LucideIcon, PackageOpen, PanelLeft, ShieldCheck, SlidersHorizontal, Sticker, SunMoon } from 'lucide-react'
+import { BellRing, Bot, CircleUserRound, Download, Gem, Hammer, House, LayoutDashboard, ListChecks, LockKeyholeOpen, type LucideIcon, MousePointerClick, PackageOpen, PanelLeft, ShieldCheck, SlidersHorizontal, Sparkles, Sticker, Store, SunMoon, ThumbsUp } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useSyncExternalStore } from 'react'
 import { Dots } from '@/components/ui/Effects'
@@ -7,6 +7,16 @@ import { Dialog, DialogHeader } from '@/components/ui/Overlay'
 import { cx } from '@/lib/cx'
 
 const RELEASES: { version: string; news: { icon: LucideIcon; title: string; text: string }[] }[] = [
+  {
+    version: '0.6.0',
+    news: [
+      { icon: ThumbsUp, title: 'Vorschläge deiner KI', text: 'Sie zeigt dir ganze Looks als Bild. Du sagst Daumen hoch oder runter, und sie macht den nächsten besser.' },
+      { icon: Store, title: 'Alles auf einer Seite', text: 'Kreuz an, wo du schon ein Konto hast. Skinwatch sucht dir dann die Seite, auf der alles zusammen klappt.' },
+      { icon: MousePointerClick, title: 'Ein Klick zeigt dein Stück', text: 'Im Inventar siehst du sofort Float, Sticker, Kaufpreis und den besten Verkauf für genau diesen Skin.' },
+      { icon: ListChecks, title: 'Schritte abhaken', text: 'Im Tauschplan hakst du ab, was erledigt ist, und siehst, was als Nächstes kommt.' },
+      { icon: Sparkles, title: 'Ruhiger und lebendiger', text: 'Weniger auf jeder Seite, Nebensachen einen Klick entfernt. Bilder fliegen mit, Zahlen rollen.' },
+    ],
+  },
   {
     version: '0.5.0',
     news: [
