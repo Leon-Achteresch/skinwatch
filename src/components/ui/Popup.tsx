@@ -37,6 +37,7 @@ export function Popup({ label, face, faceClass, title, className, children }: {
     const start = Math.max(EDGE, Math.min(right - offsetWidth, innerWidth - offsetWidth - EDGE)) - left
     panel.current.style.left = `${start}px`
     panel.current.style.transformOrigin = `${(right - left) / 2 - start}px 0`
+    panel.current.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
   }, [open])
   const onKeyDown = (event: KeyboardEvent) => {
     if (!open || event.key !== 'Escape' || event.defaultPrevented) return
@@ -71,7 +72,7 @@ export function Popup({ label, face, faceClass, title, className, children }: {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ ...HIDDEN, transition: { duration: 0.12 } }}
             className={cx(
-              'border-line bg-surface absolute top-full z-40 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border p-3 shadow-2xl shadow-black/40',
+              'border-line bg-surface absolute top-full z-40 mt-2 w-72 scroll-mb-4 max-w-[calc(100vw-1.5rem)] rounded-2xl border p-3 shadow-2xl shadow-black/40',
               className,
             )}
           >

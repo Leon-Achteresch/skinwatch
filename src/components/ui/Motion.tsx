@@ -57,6 +57,7 @@ export function OrderedRow({ index, ...props }: HTMLMotionProps<'li'> & { index:
   return (
     <motion.li
       layout="position"
+      layoutDependency={index}
       initial={{ opacity: 0, x: 12 }}
       animate={{ opacity: 1, x: 0, transition: { ...SPRING, delay: delayOf(index) } }}
       {...props}

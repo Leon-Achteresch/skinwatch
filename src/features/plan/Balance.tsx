@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { Plan } from '@/bindings/Plan'
 import type { Side } from '@/bindings/Side'
+import { ItemImage } from '@/components/ui/Display'
 import { AnimatedMoney } from '@/components/ui/Motion'
 import { OwnImage } from '@/features/inventory/OwnImage'
 import { cx } from '@/lib/cx'
@@ -28,15 +29,16 @@ export function Balance({ plan, earnedCents, spentCents }: { plan: Plan; earnedC
   const buy = piecesOf(plan, 'buy')
   return (
     <div className="grid grid-cols-2 items-center gap-x-5 gap-y-2 @[32.5rem]:grid-cols-[minmax(0,1fr)_256px_minmax(0,1fr)]">
-      <Scales degrees={degrees} left={sell.items} right={buy.items} className="col-span-2 @[32.5rem]:col-span-1 @[32.5rem]:col-start-2 @[32.5rem]:row-start-1" />
+      <Scales owned degrees={degrees} left={sell.items} right={buy.items} className="col-span-2 @[32.5rem]:col-span-1 @[32.5rem]:col-start-2 @[32.5rem]:row-start-1" />
       <Amount label="Erlös nach Gebühren" cents={earnedCents} pieces={sell.pieces} accent className="@[32.5rem]:text-right" />
       <Amount label="Kosten der Käufe" cents={spentCents} pieces={buy.pieces} className="text-right @[32.5rem]:col-start-3 @[32.5rem]:text-left" />
     </div>
   )
 }
 
-export function Scales({ degrees = 0, left = [], right = [], className }: {
+export function Scales({ degrees = 0, left = [], right = [], owned = false, className }: {
   degrees?: number
+  owned?: boolean
   left?: CatalogItem[]
   right?: CatalogItem[]
   className?: string
@@ -62,13 +64,14 @@ export function Scales({ degrees = 0, left = [], right = [], className }: {
       <span className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-idle" />
       <motion.span style={{ rotate: lean }} className="absolute top-[7px] left-1/2 -ml-[84px] h-0.5 w-[168px] rounded-full bg-dim" />
       <span className="bg-accent absolute top-1 left-1/2 size-2 -translate-x-1/2 rounded-full" />
-      <Pan lean={lean} direction={-1} items={left} className="left-1" />
+      <Pan lean={lean} direction={-1} owned={owned} items={left} className="left-1" />
       <Pan lean={lean} direction={1} items={right} className="right-1" />
     </div>
   )
 }
 
-function Pan({ lean, direction, items, className }: { lean: MotionValue<number>; direction: 1 | -1; items: CatalogItem[]; className: string }) {
+function Pan({ lean, direction, items, owned = false, className }: { lean: MotionValue<number>; direction: 1 | -1; items: CatalogItem[]; owned?: boolean; className: string }) {
+  const Picture = owned ? OwnImage : ItemImage
   const y = useTransform(lean, (degrees) => Math.sin((degrees * Math.PI) / 180) * HALF_BEAM * direction)
   return (
     <motion.span style={{ y }} className={cx('absolute top-2 flex h-20 w-20 flex-col justify-end', className)}>
@@ -86,7 +89,7 @@ function Pan({ lean, direction, items, className }: { lean: MotionValue<number>;
               transition={{ type: 'spring', visualDuration: 0.4, bounce: 0.45 }}
               className="flex drop-shadow-[0_3px_3px_rgb(0_0_0/0.6)]"
             >
-              <OwnImage name={direction === -1 ? item.name : null} src={item.imageUrl} className="h-10 w-13 bg-transparent! [&_img]:p-0!" />
+              <Picture name={item.name} src={item.imageUrl} className="h-10 w-13 bg-transparent! [&_img]:p-0!" />
             </motion.span>
           ))}
         </AnimatePresence>

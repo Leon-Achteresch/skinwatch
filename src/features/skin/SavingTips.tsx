@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button'
 import { CompareBar } from '@/components/ui/CompareBar'
 import { Toggle } from '@/components/ui/Controls'
 import { Badge, Card, ItemImage, MarketMark } from '@/components/ui/Display'
-import { Reveal, Rise } from '@/components/ui/Motion'
+import { Reveal } from '@/components/ui/Motion'
 import { formatAgo, formatMoney } from '@/lib/format'
 import { useHistory } from '@/lib/queries'
 import { alternativeText, bidPrice, daysReached, reachText, typedPrice } from './tips'
@@ -28,9 +28,8 @@ interface SavingTipsProps {
 export function SavingTips({ insight, name, buildable, onSelect, onTake, onOpen, onBuild }: SavingTipsProps) {
   const alternatives = insight?.alternatives ?? []
   const canBid = Boolean(insight && (insight.bid ?? insight.bidWithBalance))
-  if (!alternatives.length && !canBid && !buildable) return null
   return (
-    <Rise>
+    <Reveal show={alternatives.length > 0 || canBid || buildable}>
       <Card className="p-2">
         <section aria-label="So zahlst du weniger">
           <h3 className="px-2 pt-2 pb-1.5 font-semibold">So zahlst du weniger</h3>
@@ -68,7 +67,7 @@ export function SavingTips({ insight, name, buildable, onSelect, onTake, onOpen,
           </ul>
         </section>
       </Card>
-    </Rise>
+    </Reveal>
   )
 }
 

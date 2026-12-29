@@ -115,7 +115,8 @@ export function DepotHeader({ inventory, reloading, onReload, onImport, openItem
               <OwnInventoryButton look="short" variant="secondary" className="px-3!" />
             ) : (
               <Button className="px-3!" aria-label="Gesperrte Skins holen" onClick={onImport}>
-                <span className="max-md:hidden">Gesperrte Skins</span> holen
+                <span className="max-md:hidden">Gesperrte Skins holen</span>
+                <span className="md:hidden">Holen</span>
               </Button>
             )}
           </Strip>
