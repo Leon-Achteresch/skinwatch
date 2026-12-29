@@ -4520,7 +4520,7 @@ dependencies = [
 
 [[package]]
 name = "skinwatch"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4555,7 +4555,7 @@ dependencies = [
 
 [[package]]
 name = "skinwatch-client"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "futures",
  "reqwest",
@@ -4572,7 +4572,7 @@ dependencies = [
 
 [[package]]
 name = "skinwatch-core"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "futures",
@@ -4588,7 +4588,7 @@ dependencies = [
 
 [[package]]
 name = "skinwatch-demo"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "bzip2-rs",
  "flate2",
@@ -4601,7 +4601,7 @@ dependencies = [
 
 [[package]]
 name = "skinwatch-engine"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4625,7 +4625,7 @@ dependencies = [
 
 [[package]]
 name = "skinwatch-markets"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4640,7 +4640,7 @@ dependencies = [
 
 [[package]]
 name = "skinwatch-matches"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4649,7 +4649,7 @@ dependencies = [
 
 [[package]]
 name = "skinwatch-mobile"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "block2",
  "chrono",
@@ -4670,7 +4670,7 @@ dependencies = [
 
 [[package]]
 name = "skinwatch-planner"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "proptest",
  "serde",
@@ -4680,7 +4680,7 @@ dependencies = [
 
 [[package]]
 name = "skinwatch-server"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -4710,7 +4710,7 @@ dependencies = [
 
 [[package]]
 name = "skinwatch-steam"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "getrandom 0.4.4",
