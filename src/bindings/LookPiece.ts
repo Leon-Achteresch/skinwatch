@@ -3,4 +3,4 @@ import type { CatalogItem } from "./CatalogItem";
 import type { PriceRange } from "./PriceRange";
 import type { ShownSticker } from "./ShownSticker";
 
-export type LookPiece = { item: CatalogItem, floatValue: number | null, paintSeed: number | null, stickers: Array<ShownSticker>, buy: PriceRange | null, owned: boolean, liked: boolean | null, comment: string | null, };
+export type LookPiece = { item: CatalogItem, place: string, floatValue: number | null, paintSeed: number | null, stickers: Array<ShownSticker>, buy: PriceRange | null, owned: boolean, liked: boolean | null, comment: string | null, };

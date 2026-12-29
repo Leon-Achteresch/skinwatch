@@ -4,7 +4,8 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use skinwatch_core::names::{split_name, wear_name, wear_rank};
 use skinwatch_core::types::{
-    AppliedSticker, CatalogItem, Look, LookAnswer, LookDraft, LookPick, LookPiece, UnixMs,
+    AppliedSticker, CatalogItem, Look, LookAnswer, LookDraft, LookPick, LookPiece, PieceAnswer,
+    Team, UnixMs,
 };
 
 use crate::contribute::is_name;
@@ -19,6 +20,7 @@ const PICTURE: &str = "look:";
 const MOST_LOOKS: usize = 40;
 const MOST_SKINS: usize = 30;
 const MOST_CHOICES: usize = 4;
+const MOST_PAST: usize = 30;
 const MOST_STICKERS: usize = 5;
 const MOST_SEED: u32 = 1_000;
 const MOST_PICTURES: usize = 8;
@@ -47,6 +49,7 @@ pub struct StoredLook {
     pub liked: Option<bool>,
     pub comment: Option<String>,
     pub picks: Vec<StoredPick>,
+    pub past: Vec<PieceAnswer>,
 }
 
 fn unknown_look() -> EngineError {
@@ -125,14 +128,25 @@ fn place_of(item: &CatalogItem) -> Option<String> {
     let place = match item.category.as_deref()? {
         place @ ("Messer" | "Handschuhe") => place.to_owned(),
         "Agent" => {
-            let team = TEAMS
-                .into_iter()
-                .find(|team| !is_agent_of_other_team(item, *team));
-            format!("Agent {team:?}")
+            let team = match is_agent_of_other_team(item, Team::T) {
+                true => "CT",
+                false => "T",
+            };
+            format!("Agent {team}")
         }
         _ => weapon_of(item)?,
     };
     Some(place)
+}
+
+fn judged(mut past: Vec<PieceAnswer>, picks: Vec<StoredPick>) -> Vec<PieceAnswer> {
+    let answers = picks.into_iter().map(|stored| PieceAnswer {
+        name: stored.pick.name,
+        liked: stored.liked,
+        comment: stored.comment,
+    });
+    past.extend(answers.filter(|answer| answer.liked.is_some() || answer.comment.is_some()));
+    past
 }
 
 impl View {
@@ -245,8 +259,10 @@ impl View {
                 name,
                 scraped: false,
             });
+            let item = self.item(&pick.name);
             LookPiece {
-                item: self.item(&pick.name),
+                place: place_of(&item).unwrap_or_default(),
+                item,
                 float_value: pick.float_value,
                 paint_seed: pick.paint_seed,
                 stickers: self.shown_stickers(&stickers.collect::<Vec<_>>(), &[]),
@@ -267,6 +283,7 @@ impl View {
             comment: look.comment,
             pictures,
             pieces: pieces.collect(),
+            past: look.past,
         }
     }
 }
@@ -324,19 +341,30 @@ impl Engine {
                 None if all.len() < MOST_LOOKS => None,
                 None => return Ok(None),
             };
-            let (id, answers, note) = match known {
-                Some(known) => (known.id, known.picks, note.or(known.note)),
+            let (id, mut past, note) = match known {
+                Some(known) => (
+                    known.id,
+                    judged(known.past, known.picks),
+                    note.or(known.note),
+                ),
                 None => (next_id(&all), Vec::new(), note),
             };
             let picks = skins.into_iter().map(|pick| {
-                let mut answers = answers.iter();
-                let answer = answers.find(|answer| answer.pick.name == pick.name);
+                let place = past.iter().rposition(|answer| answer.name == pick.name);
+                let answer = place.map(|place| past.remove(place));
+                let (liked, comment) =
+                    answer.map_or((None, None), |answer| (answer.liked, answer.comment));
                 StoredPick {
-                    liked: answer.and_then(|answer| answer.liked),
-                    comment: answer.and_then(|answer| answer.comment.clone()),
                     pick,
+                    liked,
+                    comment,
                 }
             });
+            let picks = picks.collect();
+            past.drain(..past.len().saturating_sub(MOST_PAST));
+            for (_, key) in pictures(connection)?.iter().filter(|(own, _)| *own == id) {
+                db::remove(connection, key)?;
+            }
             let look = StoredLook {
                 id,
                 name,
@@ -346,9 +374,9 @@ impl Engine {
                 answered_at: None,
                 liked: None,
                 comment: None,
-                picks: picks.collect(),
+                picks,
+                past,
             };
-            store(connection, &all)?;
             all.push(look.clone());
             store(connection, &all)?;
             Ok(Some(look))
@@ -373,8 +401,14 @@ impl Engine {
         let saved = self.db.call(move |connection| {
             let mut all = stored(connection)?;
             let Some(look) = all.iter_mut().find(|look| look.id == answer.id) else {
-                return Ok(None);
+                return Ok(Err(unknown_look()));
             };
+            if look.updated_at != answer.updated_at {
+                return Ok(Err(EngineError::new(
+                    "changed",
+                    "Der Vorschlag hat sich gerade geändert. Sieh ihn dir an und schick dann deine Bewertung.",
+                )));
+            }
             let mut has_changed = false;
             for stored in &mut look.picks {
                 if let Some((liked, comment)) = pieces.remove(&stored.pick.name) {
@@ -393,9 +427,9 @@ impl Engine {
             look.answered_at = Some(now);
             let look = look.clone();
             store(connection, &all)?;
-            Ok(Some(look))
+            Ok(Ok(look))
         });
-        let saved = saved.await?.ok_or_else(unknown_look)?;
+        let saved = saved.await??;
         self.emit(EngineEvent::LooksUpdated);
         self.shown_look(saved).await
     }

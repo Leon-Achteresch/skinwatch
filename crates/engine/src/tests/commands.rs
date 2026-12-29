@@ -760,7 +760,7 @@ async fn dispatch_knows_every_command_of_the_interface() {
         ),
         (
             "answer_look",
-            json!({ "answer": { "id": 99, "liked": true, "comment": null, "pieces": [] } }),
+            json!({ "answer": { "id": 99, "updatedAt": 1, "liked": true, "comment": null, "pieces": [] } }),
             Some("not_found"),
         ),
         ("remove_look", json!({ "id": 99 }), Some("not_found")),

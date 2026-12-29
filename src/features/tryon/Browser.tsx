@@ -10,7 +10,7 @@ import type { Decorated } from '@/components/ui/Decor'
 import { Badge, EmptyState, ItemImage, Skeleton } from '@/components/ui/Display'
 import { rarityName } from '@/features/compare/rarity'
 import { filterOptions, type OptionFilter, type Sort, typeOf } from '@/features/loadout/model'
-import { skinParts } from '@/features/loadout/slots'
+import { familyOf, skinParts } from '@/features/loadout/slots'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { formatCount, formatPayout, formatRoundMoney } from '@/lib/format'
@@ -25,8 +25,6 @@ const NO_FILTER: OptionFilter = { query: '', type: '', rarity: '', maxCents: nul
 const GRID = 'grid grid-cols-2 gap-2 md:max-desk:grid-cols-4'
 const SORTS: Record<Sort, string> = { priciest: 'Teuerste zuerst', cheapest: 'Günstigste zuerst', name: 'Name' }
 
-const baseOf = (name: string) => name.replace(/ \([^()]+\)$/, '').replace(/StatTrak™ |^Souvenir /, '')
-
 export function Browser({ spot, piece, beside, onPick }: { spot: Spot; piece: Piece; beside: string[]; onPick: (piece: Piece) => void }) {
   const [filter, setFilter] = useState(NO_FILTER)
   const [shown, setShown] = useState(PAGE_SIZE)
@@ -35,12 +33,12 @@ export function Browser({ spot, piece, beside, onPick }: { spot: Spot; piece: Pi
   const inventory = useStoredInventory()
   const [matching, setMatching] = useState(false)
   const matches = useMatches({ group, weapon: null, to: beside, colors: [], maxCents: null, limit: MOST_MATCHES }, matching)
-  const scores = useMemo(() => new Map(matching ? matches.data?.map(({ item, score }) => [baseOf(item.name), score]) : []), [matching, matches.data])
+  const scores = useMemo(() => new Map(matching ? matches.data?.toSorted((a, b) => a.score - b.score).map(({ item, score }) => [familyOf(item.name), score]) : []), [matching, matches.data])
   const found = useMemo(() => {
-    const scoreOf = ({ item }: LoadoutOption) => scores.get(baseOf(item.name)) ?? -1
+    const scoreOf = ({ item }: LoadoutOption) => scores.get(familyOf(item.name)) ?? -1
     return filterOptions(options.data ?? [], filter).sort((a, b) => scoreOf(b) - scoreOf(a))
   }, [options.data, filter, scores])
-  const known = useMemo(() => new Set(options.data?.map(({ item }) => baseOf(item.name))), [options.data])
+  const known = useMemo(() => new Set(options.data?.map(({ item }) => familyOf(item.name))), [options.data])
   const own = useMemo(() => {
     const words = filter.query.toLowerCase().split(/\s+/)
     const items = inventory.data?.items ?? []
@@ -48,7 +46,7 @@ export function Browser({ spot, piece, beside, onPick }: { spot: Spot; piece: Pi
       ({ item }) =>
         item.category !== null &&
         spotOf(item.category) === spot &&
-        known.has(baseOf(item.name)) &&
+        known.has(familyOf(item.name)) &&
         (!filter.type || typeOf(item).replace('StatTrak™ ', '') === filter.type) &&
         words.every((word) => item.name.toLowerCase().includes(word)),
     )
@@ -59,7 +57,7 @@ export function Browser({ spot, piece, beside, onPick }: { spot: Spot; piece: Pi
     setShown(PAGE_SIZE)
     setFilter({ ...filter, ...change })
   }
-  const chosen = baseOf(piece.name)
+  const chosen = familyOf(piece.name)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-line bg-canvas grid grid-cols-2 gap-2 border-b p-4">
@@ -123,7 +121,7 @@ export function Browser({ spot, piece, beside, onPick }: { spot: Spot; piece: Pi
         ) : found.length ? (
           <Section title={`${formatCount(found.length)} ${found.length === 1 ? 'Skin' : 'Skins'}`}>
             {found.slice(0, shown).map(({ item, lowCents }) => (
-              <SkinCard key={item.name} item={item} score={scores.get(baseOf(item.name))} active={baseOf(item.name) === chosen} onClick={() => onPick(pieceOf(item.name))}>
+              <SkinCard key={item.name} item={item} score={scores.get(familyOf(item.name))} active={familyOf(item.name) === chosen} onClick={() => onPick(pieceOf(item.name))}>
                 {lowCents === null ? <span className="text-dim">Preis unbekannt</span> : <span className="money">ab {formatRoundMoney(lowCents)}</span>}
               </SkinCard>
             ))}

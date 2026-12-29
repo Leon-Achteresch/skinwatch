@@ -11,6 +11,14 @@ const HOUR = 3_600_000
 
 const pick = (name: string, more: Partial<LookPick> = {}): LookPick => ({ name, floatValue: null, paintSeed: null, stickers: [], ...more })
 
+const CT_FACTIONS = /FBI|SWAT|SAS|KSK|SEAL|TACP|Gendarmerie|Brazilian/
+
+function placeOf({ name, category }: CatalogItem): string {
+  if (category === 'Messer' || category === 'Handschuhe') return category
+  if (category === 'Agent') return CT_FACTIONS.test(name) ? 'Agent CT' : 'Agent T'
+  return name.replace(/^(StatTrak™|Souvenir) /, '').split(' | ')[0]!
+}
+
 const STARTS = [
   {
     name: 'Pink und Schwarz',
@@ -56,8 +64,10 @@ export function mockLooks({ byName, rangeOf, isOwned, changed, empty }: {
     pictures: [],
     pieces: skins.map(({ stickers, ...skin }) => {
       const old = known?.pieces.find(({ item }) => item.name === skin.name)
+      const item = byName(skin.name)
       return {
-        item: byName(skin.name),
+        item,
+        place: placeOf(item),
         floatValue: skin.floatValue,
         paintSeed: skin.paintSeed,
         stickers: mockStickers(stickers.length),
@@ -67,6 +77,7 @@ export function mockLooks({ byName, rangeOf, isOwned, changed, empty }: {
         comment: old?.comment ?? null,
       }
     }),
+    past: [],
   })
   let looks = empty ? [] : STARTS.map((start, index) => lookOf(index + 1, start, Date.now() - (1 + index * 30) * HOUR))
   if (looks[1]) looks[1] = { ...looks[1], answeredAt: looks[1].updatedAt + HOUR, liked: true, comment: 'Genau so' }
@@ -83,8 +94,9 @@ export function mockLooks({ byName, rangeOf, isOwned, changed, empty }: {
   return {
     list_looks: () => structuredClone(looks),
     save_look: ({ look: { id, ...draft } }) => put(lookOf(id ?? Math.max(0, ...looks.map((look) => look.id)) + 1, draft, Date.now(), id === null ? undefined : find(id))),
-    answer_look: ({ answer: { id, liked, comment, pieces } }) => {
+    answer_look: ({ answer: { id, updatedAt, liked, comment, pieces } }) => {
       const look = find(id)
+      if (look.updatedAt !== updatedAt) throw { code: 'changed', message: 'Der Vorschlag hat sich gerade geändert. Sieh ihn dir an und schick dann deine Bewertung.' }
       const answers = new Map(pieces.map((piece) => [piece.name, piece]))
       return put({ ...look, liked, comment, answeredAt: Date.now(), pieces: look.pieces.map((piece) => ({ ...piece, ...answers.get(piece.item.name), item: piece.item })) })
     },

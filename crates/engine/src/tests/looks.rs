@@ -12,6 +12,8 @@ const FAMAS: &str = "FAMAS | Roll Cage (Field-Tested)";
 const VICE: &str = "★ Sport Gloves | Vice (Field-Tested)";
 const GREEN: &str = "★ Driver Gloves | Racing Green (Field-Tested)";
 const T_AGENT: &str = "Sir Bloody Miami Darryl | The Professionals";
+const CT_AGENT: &str = "Special Agent Ava | FBI";
+const COUNTED: &str = "StatTrak™ AK-47 | Redline (Field-Tested)";
 const CROWN: &str = "Sticker | Crown (Foil)";
 const PICTURE: &str = "data:image/jpeg;base64,/9j/4AAQ";
 
@@ -25,6 +27,8 @@ fn write_catalog(dir: &Path) {
         (VICE, "Handschuhe"),
         (GREEN, "Handschuhe"),
         (T_AGENT, "Agent"),
+        (CT_AGENT, "Agent"),
+        (COUNTED, "Gewehr"),
         (CROWN, "Sticker"),
     ];
     items.sort_unstable();
@@ -121,6 +125,7 @@ async fn a_look_keeps_the_verdicts_until_a_skin_is_replaced() {
     app.advance(5).await;
     let answer = LookAnswer {
         id: saved.id,
+        updated_at: saved.updated_at,
         liked: Some(true),
         comment: Some(" Fast perfekt ".into()),
         pieces: vec![
@@ -136,6 +141,12 @@ async fn a_look_keeps_the_verdicts_until_a_skin_is_replaced() {
             },
         ],
     };
+    let late = LookAnswer {
+        updated_at: saved.updated_at - 1,
+        ..answer.clone()
+    };
+    let refused = app.engine.answer_look(late).await.unwrap_err();
+    assert_eq!(refused.code, "changed");
     let answered = app.engine.answer_look(answer).await.unwrap();
     assert_eq!(answered.comment.as_deref(), Some("Fast perfekt"));
     assert!(answered.answered_at > Some(saved.updated_at));
@@ -157,6 +168,19 @@ async fn a_look_keeps_the_verdicts_until_a_skin_is_replaced() {
         verdicts(&changed),
         [(FEVER, None, None), (VICE, Some(true), None)]
     );
+    let disliked = PieceAnswer {
+        name: GREEN.into(),
+        liked: Some(false),
+        comment: Some("Zu grün".into()),
+    };
+    assert_eq!(changed.past, [disliked]);
+    let back = draft(Some(saved.id), vec![pick(FEVER), pick(GREEN)]);
+    let back = app.engine.save_look(back).await.unwrap();
+    assert_eq!(
+        verdicts(&back),
+        [(FEVER, None, None), (GREEN, Some(false), Some("Zu grün"))]
+    );
+    assert_eq!(back.past.len(), 1);
     app.engine.remove_look(saved.id).await.unwrap();
     assert!(app.engine.list_looks().await.unwrap().is_empty());
     assert_eq!(
@@ -199,6 +223,13 @@ async fn a_look_refuses_what_does_not_exist_or_fit() {
     }
     let fits = vec![float(REDLINE, 0.16), pick(T_AGENT), pick(DOPPLER)];
     app.engine.save_look(draft(None, fits)).await.unwrap();
+    let both = [REDLINE, COUNTED, FAMAS, T_AGENT, CT_AGENT].map(pick);
+    let both = app.engine.save_look(draft(None, both.into())).await;
+    let places = both.unwrap().pieces.into_iter().map(|piece| piece.place);
+    assert_eq!(
+        places.collect::<Vec<_>>(),
+        ["AK-47", "AK-47", "FAMAS", "Agent T", "Agent CT"]
+    );
 }
 
 #[tokio::test(start_paused = true)]

@@ -18,7 +18,7 @@ import { cx } from '@/lib/cx'
 import { formatAgo } from '@/lib/format'
 import { useCommand, useLooks } from '@/lib/queries'
 import { AskAi, AskAiDialog } from './AskAi'
-import { answerOf, chosenIn, type Place, placesOf, sceneFor, shortName, slotsOf, type Verdict, verdictsOf, type Worn } from './model'
+import { answerOf, chosenIn, type Draft, draftVerdicts, NO_DRAFT, type Place, placesOf, sceneFor, shortName, slotsOf, type Verdict, wornWith } from './model'
 import { MAX_COMMENT, PlaceChoices, Thumbs } from './PlaceChoices'
 
 const VIEWS: { value: View; label: string }[] = [
@@ -29,8 +29,14 @@ const VIEWS: { value: View; label: string }[] = [
 
 export function SuggestionsView(props: ViewProps) {
   const looks = useLooks()
-  const [chosenId, setChosenId] = useState<number | null>(null)
+  const [chosenId, setChosenId] = useState(props.look ?? null)
+  const [opened, setOpened] = useState(props.look)
+  const [drafts, setDrafts] = useState<Record<number, Draft>>({})
   const [asking, setAsking] = useState(false)
+  if (opened !== props.look) {
+    setOpened(props.look)
+    setChosenId(props.look ?? chosenId)
+  }
   if (!looks.data) {
     if (!looks.isError) return <Loading />
     return (
@@ -44,28 +50,43 @@ export function SuggestionsView(props: ViewProps) {
   const list = looks.data
   const look = list.find(({ id }) => id === chosenId) ?? list.find(({ answeredAt }) => answeredAt === null) ?? list[0]
   if (!look) return <Welcome goTo={props.goTo} />
+  if (look.id !== chosenId) setChosenId(look.id)
+  const draft = drafts[look.id] ?? NO_DRAFT
   return (
     <>
       <Fitting
-        key={`${look.id}-${look.updatedAt}`}
-        look={look}
+        key={look.id}
+        draft={draft}
+        onDraft={(change) => setDrafts((all) => ({ ...all, [look.id]: { ...(all[look.id] ?? NO_DRAFT), ...change } }))}
+        onSent={() => setDrafts((all) => (all[look.id] === draft ? { ...all, [look.id]: { ...NO_DRAFT, worn: draft.worn } } : all))}
         looks={list}
         onChoose={setChosenId}
         onAsk={() => setAsking(true)}
         {...props}
+        look={look}
       />
       <AskAiDialog open={asking} onClose={() => setAsking(false)} goTo={props.goTo} />
     </>
   )
 }
 
-function Fitting({ look, looks, onChoose, onAsk, goTo, covered }: { look: Look; looks: Look[]; onChoose: (id: number) => void; onAsk: () => void } & ViewProps) {
+interface FittingProps extends Omit<ViewProps, 'look'> {
+  look: Look
+  looks: Look[]
+  draft: Draft
+  onDraft: (change: Partial<Draft>) => void
+  onSent: () => void
+  onChoose: (id: number) => void
+  onAsk: () => void
+}
+
+function Fitting({ look, looks, draft, onDraft, onSent, onChoose, onAsk, goTo, covered }: FittingProps) {
   const places = useMemo(() => placesOf(look), [look])
-  const [verdicts, setVerdicts] = useState(() => verdictsOf(look))
-  const [whole, setWhole] = useState<Verdict>({ liked: look.liked, comment: look.comment ?? '' })
-  const [worn, setWorn] = useState<Worn>({})
-  const [heldId, setHeldId] = useState(places[0]!.id)
-  const [changed, setChanged] = useState(false)
+  const verdicts = draftVerdicts(look, draft)
+  const whole = draft.whole ?? { liked: look.liked, comment: look.comment ?? '' }
+  const { worn } = draft
+  const [heldId, setHeldId] = useState<string | null>(null)
+  const held = places.find(({ id }) => id === heldId) ?? places[0]!
   const [buying, setBuying] = useState(false)
   const toast = useToast()
   const answer = useCommand('answer_look')
@@ -73,27 +94,24 @@ function Fitting({ look, looks, onChoose, onAsk, goTo, covered }: { look: Look; 
   const save = useCommand('save_loadout')
   const failed = (error: unknown) => toast({ tone: 'error', text: errorMessage(error) })
 
-  const choose = (place: Place) => chosenIn(place, verdicts, worn[place.id] ? { [place.id]: worn[place.id]! } : {})
+  const choose = (place: Place) => chosenIn(place, verdicts, worn)
   const chosen = places.map(choose)
   const missing = chosen.filter(({ owned }) => !owned)
   const keep = useMemo(() => new Set(look.pieces.map(({ item }) => item.name)), [look])
   const prices = missing.flatMap(({ buy }) => buy?.lowCents ?? [])
   const author = look.author ?? 'deine KI'
   const show = (place: Place, piece: LookPiece) => {
-    setWorn({ ...worn, [place.id]: piece.item.name })
+    onDraft({ worn: { ...worn, [place.id]: piece.item.name } })
     if (place.held) setHeldId(place.id)
   }
   const judge = (place: Place, name: string, verdict: Verdict) => {
-    setVerdicts({ ...verdicts, [name]: verdict })
-    setChanged(true)
-    if (verdict.liked) setWorn({ ...worn, [place.id]: name })
+    const { [place.id]: current, ...others } = worn
+    const next = verdict.liked ? name : verdict.liked === false && current === name ? undefined : current
+    onDraft({ verdicts: { ...draft.verdicts, [name]: verdict }, worn: next ? { ...others, [place.id]: next } : others })
   }
-  const judgeWhole = (verdict: Verdict) => {
-    setWhole(verdict)
-    setChanged(true)
-  }
-  const send = () => answer.mutate({ answer: answerOf(look, verdicts, whole) }, { onSuccess: () => setChanged(false), onError: failed })
-  const isSent = look.answeredAt !== null && !changed
+  const judgeWhole = (verdict: Verdict) => onDraft({ whole: verdict })
+  const send = () => void answer.mutateAsync({ answer: answerOf(look, verdicts, whole) }).then(onSent, failed)
+  const isSent = look.answeredAt !== null && !draft.whole && !Object.keys(draft.verdicts).some((name) => name in verdicts)
   const adopt = () =>
     save.mutate(
       { loadout: { id: null, name: look.name.slice(0, 40), budgetCents: null, slots: slotsOf(chosen) } },
@@ -102,7 +120,7 @@ function Fitting({ look, looks, onChoose, onAsk, goTo, covered }: { look: Look; 
   return (
     <div className="desk:h-full desk:flex-row flex flex-col">
       <section aria-label="Vorschau" className="max-desk:contents desk:min-h-0 flex min-w-0 flex-1 flex-col">
-        <Stage look={look} places={places} held={places.find(({ id }) => id === heldId)!} choose={choose} covered={covered} onHold={setHeldId} />
+        <Stage look={look} places={places} held={held} choose={choose} covered={covered} onHold={setHeldId} />
         <div className="border-line flex flex-wrap items-center gap-x-6 gap-y-3 border-t p-4 max-desk:order-last">
           <div>
             <p className="text-soft text-xs">{missing.length ? `Dir fehlen noch ${missing.length} ${missing.length === 1 ? 'Skin' : 'Skins'}` : 'Du hast schon alles davon'}</p>
@@ -209,7 +227,7 @@ function Stage({ look, places, held, choose, covered, onHold }: {
   const [live, setLive] = useState(false)
   const main = choose(held)
   const { name, options } = sceneFor(held.held ? view : 'alone', places, main, choose)
-  const beside = places.filter((place) => !place.held).map(choose)
+  const beside = (held.held ? wornWith(places, main) : places.filter((place) => place !== held)).map(choose)
   const picture = (
     <div className="absolute inset-0 flex items-center justify-center gap-4 p-8 max-md:p-4">
       {[main, ...beside].map(({ item, stickers }, index) => (

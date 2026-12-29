@@ -49,9 +49,10 @@ export type AlertTab = 'goals' | 'bargains' | 'locks'
 export interface ViewProps {
   openItem: (name: string) => void
   openSearch: () => void
-  goTo: (view: View, place?: SettingsSection | AlertTab) => void
+  goTo: (view: View, place?: SettingsSection | AlertTab | number) => void
   section?: SettingsSection
   tab?: AlertTab
+  look?: number
   covered?: boolean
 }
 
@@ -97,7 +98,7 @@ function takeLinkedItem(): string | null {
 
 export function App() {
   const [viewId, setViewInHistory] = useViewInHistory(VIEW_IDS, 'home')
-  const [place, setPlace] = useState<{ view?: View; name?: SettingsSection | AlertTab; visit: number }>({ visit: 0 })
+  const [place, setPlace] = useState<{ view?: View; name?: SettingsSection | AlertTab | number; visit: number }>({ visit: 0 })
   const [skin, setSkin] = useState<{ name: string; id: number } | null>(null)
   const [searching, setSearching] = useState(false)
   const [notified, setNotified] = useState(false)
@@ -132,8 +133,7 @@ export function App() {
     },
     [closeOverlays, setViewInHistory],
   )
-  const showLooks = useCallback(() => goTo('suggestions'), [goTo])
-  const waiting = useNewLooks(showLooks)
+  const waiting = useNewLooks((id) => goTo('suggestions', id))
   useEarnBadges(goTo, !!state.data?.settings.onboardingDone)
   const theme = useTheme()
   const hides = usePrivate()
@@ -348,7 +348,7 @@ export function App() {
             {(handlers) => (
               <motion.main
                 ref={main}
-                key={spot ? `${viewId}-${place.visit}` : viewId}
+                key={typeof spot === 'string' ? `${viewId}-${place.visit}` : viewId}
                 layoutScroll
                 inert={skin !== null}
                 initial={{ opacity: 0, y: 8 }}
@@ -365,6 +365,7 @@ export function App() {
                     goTo={goTo}
                     section={viewId === 'settings' ? (spot as SettingsSection) : undefined}
                     tab={viewId === 'alerts' ? (spot as AlertTab) : undefined}
+                    look={typeof spot === 'number' ? spot : undefined}
                     covered={skin !== null}
                   />
                 )}

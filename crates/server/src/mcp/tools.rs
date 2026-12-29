@@ -878,7 +878,7 @@ impl Caller<'_> {
             json!({
                 "id": info["id"],
                 "name": info["name"],
-                "url": info["url"],
+                "url": info["homepage"],
                 "registered": market["registered"],
                 "enabled": market["enabled"],
                 "prices": market["health"],

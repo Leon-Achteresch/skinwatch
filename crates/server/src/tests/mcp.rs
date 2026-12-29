@@ -224,6 +224,7 @@ async fn an_assistant_proposes_a_look_and_gets_the_answer() {
     let asked = json!({ "id": id, "seconds": 30 });
     let answer = json!({
         "id": id,
+        "updatedAt": seen[0]["updatedAt"],
         "liked": null,
         "comment": "Bitte ruhiger",
         "pieces": [
@@ -263,6 +264,11 @@ async fn an_assistant_proposes_a_look_and_gets_the_answer() {
         json!({ "id": id, "name": "Grün 2", "skins": [{ "name": BLUE }, { "name": GLOVES }] });
     let again = assistant.using("try_on", again).await;
     assert_eq!(again["skins"][0]["liked"], true);
+    let known = assistant.using("suggestions", json!({})).await;
+    assert_eq!(
+        known["taste"]["disliked"],
+        json!([{ "name": PURPLE, "comment": "Zu lila" }])
+    );
     let pending = json!({ "id": id, "seconds": 1 });
     assert_eq!(
         assistant.using("wait_for_answer", pending).await["answered"],
@@ -273,6 +279,42 @@ async fn an_assistant_proposes_a_look_and_gets_the_answer() {
         .await;
     let (_, is_error) = assistant.try_use("look_at", json!({ "id": id })).await;
     assert!(is_error);
+    app.stop().await;
+}
+
+#[tokio::test]
+async fn waiting_is_limited_and_ends_when_the_client_leaves() {
+    let dir = TempDir::new().unwrap();
+    write_catalog(dir.path());
+    let app = Real::start_with(dir.path(), None).await;
+    let guest = app.enter("gast@example.org").await;
+    let assistant = Assistant::on(&app, &guest).await;
+    let look = json!({ "name": "Blau", "skins": [{ "name": BLUE }] });
+    let id = assistant.using("try_on", look).await["id"].clone();
+    let params = json!({ "name": "wait_for_answer", "arguments": { "id": id, "seconds": 45 } });
+    let body = json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": params });
+    let waiting: Vec<_> = (0..3)
+        .map(|_| tokio::spawn(assistant.post(&body).send()))
+        .collect();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let short = json!({ "id": id, "seconds": 0 });
+    let (text, is_error) = assistant.try_use("wait_for_answer", short.clone()).await;
+    assert!(is_error && text.contains("gleichzeitig"), "{text}");
+    for wait in waiting {
+        wait.abort();
+    }
+    let mut is_free = false;
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        is_free = !assistant.try_use("wait_for_answer", short.clone()).await.1;
+        if is_free {
+            break;
+        }
+    }
+    assert!(is_free);
+    let wrong = json!({ "name": "single_pieces", "arguments": "x" });
+    let refused = assistant.ask("tools/call", wrong).await;
+    assert_eq!(refused["error"]["code"], -32602);
     app.stop().await;
 }
 

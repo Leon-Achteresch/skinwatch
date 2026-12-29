@@ -41,7 +41,9 @@ use skinwatch_core::message::Message;
 use skinwatch_core::now_ms;
 use skinwatch_engine::EngineError;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{OwnedMutexGuard, OwnedSemaphorePermit, Semaphore, broadcast, oneshot, watch};
+use tokio::sync::{
+    OwnedMutexGuard, OwnedSemaphorePermit, Semaphore, TryAcquireError, broadcast, oneshot, watch,
+};
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use url::Url;
 
@@ -49,6 +51,7 @@ const MAX_CONNECTIONS: usize = if cfg!(test) { 40 } else { 512 };
 const CONNECTIONS_OF_GUESTS: usize = MAX_CONNECTIONS / 4 * 3;
 const MAX_STREAMS: usize = 8;
 const REQUESTS_PER_GUEST: usize = 8;
+const WAITS_PER_GUEST: usize = 3;
 const LARGE_UPLOADS_OF_GUESTS: usize = 4;
 const HEADER_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 15 });
 const STOP_GRACE: Duration = Duration::from_secs(3);
@@ -143,6 +146,7 @@ impl Peer {
 #[derive(Clone)]
 struct Turns {
     requests: Arc<Semaphore>,
+    waits: Arc<Semaphore>,
     uploads: Arc<Semaphore>,
 }
 
@@ -234,6 +238,7 @@ impl Shared {
         let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
         let known = turns.entry(guest.into()).or_insert_with(|| Turns {
             requests: Arc::new(Semaphore::new(REQUESTS_PER_GUEST)),
+            waits: Arc::new(Semaphore::new(WAITS_PER_GUEST)),
             uploads: Arc::new(Semaphore::new(1)),
         });
         Some(known.clone())
@@ -241,6 +246,13 @@ impl Shared {
 
     async fn turn(&self, device: &Device) -> Option<OwnedSemaphorePermit> {
         self.turns(device)?.requests.acquire_owned().await.ok()
+    }
+
+    fn wait_turn(&self, device: &Device) -> Result<Option<OwnedSemaphorePermit>, TryAcquireError> {
+        let turns = self.turns(device);
+        turns
+            .map(|turns| turns.waits.try_acquire_owned())
+            .transpose()
     }
 
     async fn upload(&self, device: &Device) -> Option<[OwnedSemaphorePermit; 2]> {

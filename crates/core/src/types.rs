@@ -340,6 +340,7 @@ pub enum UnplacedReason {
     NotEnoughSupply,
     MarketLimit,
     BelowPayoutMinimum,
+    NewAccount,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -953,6 +954,7 @@ pub struct LookDraft {
 #[ts(export)]
 pub struct LookPiece {
     pub item: CatalogItem,
+    pub place: String,
     pub float_value: Option<f64>,
     pub paint_seed: Option<u32>,
     pub stickers: Vec<ShownSticker>,
@@ -979,6 +981,7 @@ pub struct Look {
     pub comment: Option<String>,
     pub pictures: Vec<String>,
     pub pieces: Vec<LookPiece>,
+    pub past: Vec<PieceAnswer>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -996,6 +999,8 @@ pub struct PieceAnswer {
 pub struct LookAnswer {
     #[ts(type = "number")]
     pub id: i64,
+    #[ts(type = "number")]
+    pub updated_at: UnixMs,
     pub liked: Option<bool>,
     pub comment: Option<String>,
     pub pieces: Vec<PieceAnswer>,

@@ -28,4 +28,5 @@ export const REASONS: Record<UnplacedReason, string> = {
   notEnoughSupply: 'zu wenige Stücke',
   marketLimit: 'gibt es hier gerade nicht',
   belowPayoutMinimum: 'zu billig für diese Seite',
+  newAccount: 'gibt es hier gerade nicht',
 }

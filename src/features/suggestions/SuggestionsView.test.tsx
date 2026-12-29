@@ -1,8 +1,9 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { App } from '@/App'
+import { App, type ViewProps } from '@/App'
 import { renderWithBackend } from '@/features/settings/testing'
+import { useLiveUpdates } from '@/lib/queries'
 import { LookRenderer } from './LookRenderer'
 import { SuggestionsView } from './SuggestionsView'
 
@@ -12,9 +13,19 @@ const VIEWER = async () => ({ url: 'http://localhost:3000/3d/index.html' })
 
 beforeEach(() => localStorage.clear())
 
+function Live(props: ViewProps) {
+  useLiveUpdates()
+  return <SuggestionsView {...props} />
+}
+
+function LiveRenderer() {
+  useLiveUpdates()
+  return <LookRenderer />
+}
+
 function show(overrides: Parameters<typeof renderWithBackend>[1] = {}) {
   const goTo = vi.fn()
-  return { ...renderWithBackend(<SuggestionsView goTo={goTo} openItem={vi.fn()} openSearch={vi.fn()} />, overrides), goTo, user: userEvent.setup() }
+  return { ...renderWithBackend(<Live goTo={goTo} openItem={vi.fn()} openSearch={vi.fn()} />, overrides), goTo, user: userEvent.setup() }
 }
 
 const argsOf = (call: ReturnType<typeof show>['call'], name: string) => call.mock.calls.filter(([called]) => called === name).map(([, args]) => args)
@@ -119,7 +130,61 @@ test('missing pictures are taken one after the other and a broken one is skipped
   await act(() => vi.advanceTimersByTimeAsync(2_000))
   expect(last()).toMatchObject({ type: 'cs3d:capture', id: 'AK-47 | Neon Rider (Minimal Wear)' })
   await say({ type: 'cs3d:error', id: last().id, code: 'files' })
-  await waitFor(() => expect(last().name).toBe('★ Karambit | Doppler Phase 2 (Factory New)'))
+  await waitFor(() => expect(frame().contentWindow).not.toBe(viewer))
+  const next = frame().contentWindow!
+  const asked = vi.spyOn(next, 'postMessage').mockImplementation(() => undefined)
+  await act(async () => void window.dispatchEvent(new MessageEvent('message', { source: next, data: { type: 'cs3d:ready' } })))
+  expect(asked.mock.calls.at(-1)![0]).toMatchObject({ name: '★ Karambit | Doppler Phase 2 (Factory New)' })
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+test('the same scene is taken again for the gloves on offer', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('48rem'), addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  const { call, mock } = renderWithBackend(<LiveRenderer />, { viewer_link: VIEWER })
+  const looks = await mock.call('list_looks')
+  for (const { id } of looks) await mock.call('remove_look', { id })
+  const awp = 'AWP | Neo-Noir (Field-Tested)'
+  const skins = [awp, VICE, SNAKE].map((name) => ({ name, floatValue: null, paintSeed: null, stickers: [] }))
+  await act(async () => void (await mock.call('save_look', { look: { id: null, name: 'Wahl', note: null, author: 'Claude', skins } })))
+  await act(() => vi.advanceTimersByTimeAsync(3_000))
+  const viewer = (await screen.findByTitle<HTMLIFrameElement>('Bild für die KI')).contentWindow!
+  const sent = vi.spyOn(viewer, 'postMessage').mockImplementation(() => undefined)
+  const say = (data: object) => act(async () => void window.dispatchEvent(new MessageEvent('message', { source: viewer, data })))
+  const captures = () => sent.mock.calls.filter(([message]) => (message as { type: string }).type === 'cs3d:capture').length
+  const saved = () => argsOf(call as never, 'save_look_picture').map((args) => (args as { weapon: string }).weapon)
+  await say({ type: 'cs3d:ready' })
+  await say({ type: 'cs3d:loaded', id: awp })
+  await waitFor(() => expect(captures()).toBe(1), { timeout: 4_000 })
+  await say({ type: 'cs3d:picture', id: awp, data: 'data:image/jpeg;base64,AAAA' })
+  await waitFor(() => expect(captures()).toBe(2), { timeout: 4_000 })
+  expect(saved()).toEqual([awp])
+  await say({ type: 'cs3d:picture', id: awp, data: 'data:image/jpeg;base64,AAAA' })
+  await waitFor(() => expect(saved()).toEqual([awp, VICE]))
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+test('a new look does not take away what is not sent yet', async () => {
+  const { user, mock } = show()
+  await user.click(await screen.findByRole('button', { name: `${VICE} gefällt mir nicht` }))
+  await user.type(screen.getByRole('textbox', { name: 'Was soll anders werden?' }), 'Mehr Schwarz')
+  const skins = [{ name: 'AWP | Neo-Noir (Field-Tested)', floatValue: null, paintSeed: null, stickers: [] }]
+  await act(async () => void (await mock.call('save_look', { look: { id: null, name: 'Ganz neu', note: null, author: 'Claude', skins } })))
+  await user.click(await screen.findByRole('radio', { name: /Ganz neu/ }))
+  expect(await screen.findByRole('heading', { name: 'Ganz neu' })).toBeVisible()
+  await user.click(screen.getByRole('radio', { name: /Pink und Schwarz/ }))
+  expect(await screen.findByRole('textbox', { name: 'Was soll anders werden?' })).toHaveValue('Mehr Schwarz')
+  expect(screen.getByRole('button', { name: `${VICE} gefällt mir nicht` })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('a disliked skin is no longer worn', async () => {
+  const { user, call } = show()
+  await user.click(await screen.findByRole('button', { name: `${SNAKE} gefällt mir` }))
+  await user.click(screen.getByRole('button', { name: `${SNAKE} gefällt mir nicht` }))
+  await user.click(screen.getByRole('button', { name: 'Als Loadout' }))
+  await waitFor(() => expect(argsOf(call, 'save_loadout')).toHaveLength(1))
+  const [{ loadout }] = argsOf(call, 'save_loadout') as [{ loadout: { slots: { skin: string | null }[] } }]
+  expect(loadout.slots.some(({ skin }) => skin === SNAKE)).toBe(false)
 })

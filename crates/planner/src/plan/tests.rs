@@ -890,6 +890,19 @@ fn a_site_with_an_account_wins_until_the_other_is_clearly_better() {
 }
 
 #[test]
+fn a_cheap_sale_says_that_it_needs_a_new_account() {
+    let markets = [
+        with_account(market("known", free_market())),
+        market("new", free_market()),
+    ];
+    let entries = [entry(1, Side::Sell, asks(&[("new", 400)]))];
+    let spread = crate::plan(&entries, &ANY, &markets, NOW);
+    assert_eq!(reasons(&spread), [(1, UnplacedReason::NewAccount)]);
+    let there = crate::one_site_plan(&entries, &ANY, &markets, "new", NOW);
+    assert_eq!(steps(&there), [(1, "new", 1)]);
+}
+
+#[test]
 fn a_plan_for_one_site_says_what_is_missing_there() {
     let markets = [market("a", free_market()), market("b", free_market())];
     let entries = [

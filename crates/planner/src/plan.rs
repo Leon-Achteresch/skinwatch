@@ -53,7 +53,7 @@ pub fn plan_on(
         .into_iter()
         .map(|entry| candidate_of(entry, options, &markets, is_allowed, now))
         .collect();
-    let has_accounts = markets.iter().any(|market| market.registered);
+    let prefers_accounts = only.is_none() && markets.iter().any(|market| market.registered);
     let solution = solve(&Problem {
         sites: markets.iter().map(|market| market.fees.clone()).collect(),
         items: candidates.iter().map(item_of).collect(),
@@ -61,7 +61,7 @@ pub fn plan_on(
         site_penalty: SITE_PENALTY,
         extra_penalties: markets
             .iter()
-            .map(|market| match has_accounts && !market.registered {
+            .map(|market| match prefers_accounts && !market.registered {
                 true => NEW_ACCOUNT_PENALTY,
                 false => 0,
             })
@@ -367,6 +367,8 @@ fn unplaced_reason(
         UnplacedReason::NotEnoughSupply
     } else if only_the_payout_minimum_blocks(candidate, markets) {
         UnplacedReason::BelowPayoutMinimum
+    } else if !limit_reached && needs_new_account(candidate, markets) {
+        UnplacedReason::NewAccount
     } else if limit_reached && candidate.entry.side == Side::Sell
         || can_stand_alone(candidate, markets)
     {
@@ -374,6 +376,12 @@ fn unplaced_reason(
     } else {
         UnplacedReason::NoOffer
     }
+}
+
+fn needs_new_account(candidate: &Candidate, markets: &[MarketTerms]) -> bool {
+    let mut offers = candidate.offers.iter();
+    markets.iter().any(|market| market.registered)
+        && offers.all(|offer| !markets[offer.lot.site].registered)
 }
 
 fn can_stand_alone(candidate: &Candidate, markets: &[MarketTerms]) -> bool {

@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef } from 'react'
 import { useToast } from '@/components/ui/Overlay'
 import { useLooks } from '@/lib/queries'
 
-export function useNewLooks(onOpen: () => void): number {
+export function useNewLooks(onOpen: (id: number) => void): number {
   const looks = useLooks().data
   const toast = useToast()
   const seen = useRef<number | null>(null)
@@ -10,7 +10,7 @@ export function useNewLooks(onOpen: () => void): number {
   const newest = looks && Math.max(0, ...open.map(({ updatedAt }) => updatedAt))
   const tell = useEffectEvent((at: number) => {
     const look = open.find(({ updatedAt }) => updatedAt === at)
-    if (look) toast({ tone: 'info', text: `${look.author ?? 'Deine KI'} schlägt vor: ${look.name}`, action: { label: 'Ansehen', run: onOpen } })
+    if (look) toast({ tone: 'info', text: `${look.author ?? 'Deine KI'} schlägt vor: ${look.name}`, action: { label: 'Ansehen', run: () => onOpen(look.id) } })
   })
   useEffect(() => {
     if (newest === undefined) return

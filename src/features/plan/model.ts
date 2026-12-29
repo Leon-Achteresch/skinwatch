@@ -16,6 +16,7 @@ export const REASON_TEXT: Record<UnplacedReason, string> = {
   notEnoughSupply: 'Zu wenig Angebote für diese Menge',
   marketLimit: 'Braucht eine weitere Seite',
   belowPayoutMinimum: 'Unter der Mindestauszahlung',
+  newAccount: 'Lohnt kein neues Konto',
 }
 
 export const warningsOf = (offers: Offer[]) => [...new Set(offers.flatMap((offer) => offer.warnings))]

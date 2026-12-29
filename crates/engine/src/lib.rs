@@ -42,6 +42,7 @@ pub use floats::kind_of_picture;
 use floats::{CSFLOAT_URL, FloatMemory, PICTURES_AT_ONCE};
 use guest::{Guest, Visits};
 use insight::BargainCache;
+pub use loadouts::has_weapon;
 use login::Login;
 pub use looks::{StoredLook, StoredPick};
 pub use profile::StoredProfile;

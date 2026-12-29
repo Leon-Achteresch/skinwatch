@@ -40,7 +40,7 @@ test('a visitor sees the start page before any form and loads nothing from other
   const { call } = await visit()
   expect(screen.queryByLabelText('Passwort')).not.toBeInTheDocument()
   expect(screen.queryByText('Angemeldet')).not.toBeInTheDocument()
-  expect(document.title).toBe('Skinwatch · CS2-Skins günstiger tauschen')
+  await waitFor(() => expect(document.title).toBe('Skinwatch · CS2-Skins günstiger tauschen'))
   const pictures = [...document.images].map(({ src }) => new URL(src, location.href).origin)
   expect(pictures.length).toBeGreaterThan(5)
   expect(new Set(pictures)).toEqual(new Set([location.origin]))

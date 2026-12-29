@@ -175,7 +175,7 @@ Können andere deinen Server nutzen, brauchst du in Deutschland meist ein Impres
 
 ## KI-Zugang
 
-Eine KI kann über das Model Context Protocol (MCP) dein Inventar, deine Listen und alle Preise lesen und dir Loadouts und Trade-Ups bauen. Kaufen, verkaufen oder dein Konto ändern kann sie nicht.
+Eine KI kann über das Model Context Protocol (MCP) dein Inventar, deine Listen und alle Preise lesen und dir Loadouts, Looks und Trade-Ups bauen. Kaufen, verkaufen oder dein Skinwatch-Konto ändern kann sie nicht.
 
 1. Unter Einstellungen, KI-Zugang die KI auswählen: Claude Code, Codex, Cursor oder eine andere.
 2. Den angezeigten Text kopieren und dort einfügen. Der Schlüssel darin steht nur einmal da.
@@ -183,6 +183,9 @@ Eine KI kann über das Model Context Protocol (MCP) dein Inventar, deine Listen 
 
 - Adresse: `https://dein-server/mcp`, Streamable HTTP, der Schlüssel steht im Header `Authorization: Bearer …`. Ohne https gibt es einen Schlüssel nur am Computer selbst.
 - Jeder Schlüssel gehört zu einem Konto und öffnet nur diese Adresse. Ein Konto hat höchstens 5. „Trennen“ macht einen Schlüssel sofort ungültig, sonst endet er 90 Tage nach der letzten Nutzung. „Überall sonst abmelden“ trennt auch die KIs.
+- Unter „Vorschläge“ zeigt dir die KI ganze Looks aus Messer, Handschuhen und Waffen. Du gibst jedem Skin einen Daumen und einen Kommentar, die KI bekommt deine Antwort und bessert nach.
+- Ist die App auf dem Computer offen, macht sie der KI dafür 3D-Bilder. Sonst sieht die KI nur die Bilder von Steam.
+- Unter „Marktplätze“ kreuzt du an, wo du schon ein Konto hast. Die KI sieht das, kann es auf deinen Wunsch ändern und sucht zuerst dort. Mit „Alles auf einer Seite“ findet ihr einen Markt für Verkauf, Kauf und Auszahlung.
 - Claude und ChatGPT im Browser und auf dem Handy gehen noch nicht, sie verlangen eine Anmeldung über OAuth.
 - Trade-Ups und Kisten rechnet die KI zuerst mit Steam-Preisen, auf Wunsch mit allen Märkten.
 - Vorschläge für Trade-Ups gibt es nur aus lauter gleichen Skins mit mittlerem Float. Gemischte Verträge rechnet die KI selbst mit `check_trade_up` durch.

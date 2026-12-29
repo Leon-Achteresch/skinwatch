@@ -4,7 +4,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use skinwatch_engine::kind_of_picture;
+use skinwatch_core::types::Team;
+use skinwatch_engine::{has_weapon, kind_of_picture};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, timeout_at};
@@ -17,6 +18,7 @@ use crate::viewer;
 
 const LONGEST_WAIT: u64 = 45;
 const RENDER_WAIT: u64 = 40;
+const RENDER_PATIENCE: Duration = Duration::from_secs(15);
 const MOST_VIEWS: usize = 4;
 const MOST_PICTURES: usize = 8;
 const AGENT: &str = "Agent";
@@ -126,10 +128,36 @@ fn is_held(piece: &Value) -> bool {
 }
 
 fn place(piece: &Value) -> &str {
-    match category(piece) {
-        kind @ (KNIFE | GLOVES | AGENT) => kind,
-        _ => name(piece).split(" | ").next().unwrap_or_default(),
+    piece["place"].as_str().unwrap_or_default()
+}
+
+fn carries(agent: &Value, weapon: &Value) -> bool {
+    let team = match place(agent) {
+        "Agent CT" => Team::Ct,
+        _ => Team::T,
+    };
+    category(weapon) == KNIFE || has_weapon(team, place(weapon))
+}
+
+fn rendered(look: &Value) -> Vec<&str> {
+    let pieces: Vec<&Value> = rows(&look["pieces"]).collect();
+    let gloves = pieces.iter().filter(|piece| category(piece) == GLOVES);
+    let has_choice = gloves.count() > 1;
+    if !pieces.iter().any(|piece| is_held(piece)) {
+        return Vec::new();
     }
+    let mut shown: Vec<&Value> = pieces.clone();
+    shown.retain(|piece| is_held(piece) || has_choice && category(piece) == GLOVES);
+    shown.sort_by_key(|piece| {
+        let first = pieces.iter().position(|other| place(other) == place(piece));
+        (
+            [KNIFE, GLOVES]
+                .iter()
+                .position(|kind| *kind == category(piece)),
+            first,
+        )
+    });
+    shown.into_iter().map(name).take(MOST_PICTURES).collect()
 }
 
 fn chosen(look: &Value) -> Vec<&Value> {
@@ -201,13 +229,14 @@ fn shown(look: &Value) -> Value {
 
 fn taste(looks: &Value) -> Value {
     let judged = |liked: bool| -> Vec<Value> {
-        let pieces = rows(looks).flat_map(|look| rows(&look["pieces"]));
+        let answers = rows(looks).flat_map(|look| {
+            let pieces = rows(&look["pieces"]).map(|piece| (&piece["item"]["name"], piece));
+            pieces.chain(rows(&look["past"]).map(|past| (&past["name"], past)))
+        });
         let mut found: Vec<Value> = Vec::new();
-        for piece in pieces.filter(|piece| piece["liked"] == liked) {
-            if found.iter().all(|known| known["name"] != name(piece)) {
-                found.push(slim(
-                    json!({ "name": name(piece), "comment": piece["comment"] }),
-                ));
+        for (name, answer) in answers.filter(|(_, answer)| answer["liked"] == liked) {
+            if found.iter().all(|known| known["name"] != *name) {
+                found.push(slim(json!({ "name": name, "comment": answer["comment"] })));
             }
         }
         found
@@ -241,7 +270,8 @@ impl Caller<'_> {
             return Vec::new();
         };
         let pieces = chosen(look);
-        let find = |kind: &str| pieces.iter().find(|piece| category(piece) == kind);
+        let gloves = pieces.iter().find(|piece| category(piece) == GLOVES);
+        let agents = pieces.iter().filter(|piece| category(piece) == AGENT);
         let held = pieces.iter().filter(|piece| is_held(piece));
         held.take(MOST_VIEWS)
             .map(|piece| {
@@ -254,12 +284,12 @@ impl Caller<'_> {
                         "seed",
                         &piece["paintSeed"].as_u64().unwrap_or(1).to_string(),
                     );
-                if let Some(gloves) = find(GLOVES) {
+                if let Some(gloves) = gloves {
                     query
                         .append_pair("loadout_gloves", name(gloves))
                         .append_pair("loadout_gloves_float", &float_of(gloves).to_string());
                 }
-                if let Some(agent) = find(AGENT) {
+                if let Some(agent) = agents.clone().find(|agent| carries(agent, piece)) {
                     query.append_pair("loadout_agent", name(agent));
                 }
                 json!({ "weapon": name(piece), "url": format!("{base}?{}", query.finish()) })
@@ -322,7 +352,7 @@ impl Caller<'_> {
             .collect()
     }
 
-    async fn rendered(&self, id: i64, weapon: &str) -> Result<Option<Value>, Failure> {
+    async fn rendered_picture(&self, id: i64, weapon: &str) -> Result<Option<Value>, Failure> {
         let args = json!({ "id": id, "weapon": weapon });
         let known = self.ask("look_picture", args).await?;
         let parts = known.as_str().and_then(|url| {
@@ -334,40 +364,45 @@ impl Caller<'_> {
 
     async fn look_at(&self, args: Value) -> Result<Found, Failure> {
         let Watched { id, weapon } = given(args)?;
-        let look = self.look(id).await?;
-        let pieces = chosen(&look);
-        let gloves = rows(&look["pieces"]).filter(|piece| category(piece) == GLOVES);
-        let has_choice = gloves.count() > 1;
-        let wanted: Vec<&str> = rows(&look["pieces"])
-            .filter(|piece| is_held(piece) || has_choice && category(piece) == GLOVES)
-            .map(name)
-            .filter(|name| {
-                weapon
-                    .as_ref()
-                    .is_none_or(|weapon| contains(&json!(name), weapon))
-            })
-            .take(MOST_PICTURES)
-            .collect();
-        let has_weapon = pieces.iter().any(|piece| is_held(piece));
+        let is_wanted = |name: &str| {
+            let mut weapon = weapon.iter();
+            weapon.all(|weapon| contains(&json!(name), weapon))
+        };
         let mut watch = self.follow(RENDER_WAIT).await?;
-        let mut pictures = loop {
-            let mut pictures = Vec::new();
-            for name in &wanted {
-                if let Some(picture) = self.rendered(id, name).await? {
-                    pictures.push(json!({ "type": "text", "text": name }));
-                    pictures.push(picture);
-                }
+        let end = watch.until;
+        let mut known = None;
+        let (look, ready) = loop {
+            let look = self.look(id).await?;
+            let mut wanted = rendered(&look);
+            wanted.retain(|name| is_wanted(name));
+            let mut ready = wanted.clone();
+            ready.retain(|name| rows(&look["pictures"]).any(|known| known == name));
+            if known != Some(ready.len()) {
+                known = Some(ready.len());
+                watch.until = end.min(Instant::now() + RENDER_PATIENCE);
             }
-            let is_complete = pictures.len() == wanted.len() * 2;
-            if is_complete || !has_weapon || !self.is_watched() || !watch.changed().await {
-                break pictures;
+            let is_complete = ready.len() == wanted.len();
+            let ready: Vec<_> = ready.into_iter().map(str::to_owned).collect();
+            if is_complete || !self.is_watched() || !watch.changed().await {
+                break (look, ready);
             }
         };
+        let mut pictures = Vec::new();
+        for name in &ready {
+            if let Some(picture) = self.rendered_picture(id, name).await? {
+                pictures.push(json!({ "type": "text", "text": name }));
+                pictures.push(picture);
+            }
+        }
         let is_real = !pictures.is_empty();
         if !is_real {
-            let names: Vec<_> = pieces.iter().map(|piece| name(piece)).collect();
-            let first = names.into_iter().take(MOST_PICTURES).collect::<Vec<_>>();
-            pictures = self.flat_pictures(&first).await;
+            let mut names: Vec<_> = rows(&look["pieces"]).map(name).collect();
+            names.retain(|name| is_wanted(name));
+            if weapon.is_none() || names.is_empty() {
+                names = chosen(&look).into_iter().map(name).collect();
+            }
+            names.truncate(MOST_PICTURES);
+            pictures = self.flat_pictures(&names).await;
         }
         let about = if is_real {
             "So sieht es im Spiel aus der Hand aus. Steht ein Handschuh dabei, siehst du die erste Waffe mit genau diesen Handschuhen."

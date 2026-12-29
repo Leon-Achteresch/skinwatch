@@ -1,15 +1,17 @@
 import { expect, test } from 'vitest'
 import type { Look } from '@/bindings/Look'
 import type { LookPiece } from '@/bindings/LookPiece'
-import { answerOf, chosenIn, placesOf, shotsOf, slotsOf, verdictsOf } from './model'
+import { answerOf, chosenIn, draftVerdicts, NO_DRAFT, placesOf, shotsOf, slotsOf, verdictsOf } from './model'
 
 const VICE = '★ Sport Gloves | Vice (Field-Tested)'
 const SNAKE = '★ Driver Gloves | King Snake (Field-Tested)'
 const AWP = 'AWP | Neo-Noir (Field-Tested)'
 const KNIFE = '★ Karambit | Doppler Phase 2 (Factory New)'
+const WORN = ['Messer', 'Handschuhe']
 
 const piece = (name: string, category: string, more: Partial<LookPiece> = {}): LookPiece => ({
   item: { name, category, imageUrl: null, rarityColor: null },
+  place: WORN.includes(category) ? category : name.split(' | ')[0]!,
   floatValue: null,
   paintSeed: null,
   stickers: [],
@@ -31,6 +33,7 @@ const look = (pieces: LookPiece[], more: Partial<Look> = {}): Look => ({
   comment: null,
   pictures: [],
   pieces,
+  past: [],
   ...more,
 })
 
@@ -69,6 +72,7 @@ test('an answer carries every verdict and no empty comments', () => {
   const verdicts = { [VICE]: { liked: true, comment: ' ' }, [SNAKE]: { liked: false, comment: ' Zu grün ' } }
   expect(answerOf(look(PINK), verdicts, { liked: null, comment: '' })).toEqual({
     id: 3,
+    updatedAt: 1_000,
     liked: null,
     comment: null,
     pieces: [
@@ -84,4 +88,20 @@ test('a look becomes a loadout on both sides, also with a weapon that has no fix
   const at = (team: string, skin: string) => slots.filter((slot) => slot.team === team && slot.skin === skin).length
   expect([at('t', AWP), at('ct', AWP), at('t', KNIFE), at('ct', VICE)]).toEqual([1, 1, 1, 1])
   expect([at('t', famas), at('ct', famas)]).toEqual([0, 1])
+})
+
+test('each side has its own agent and a weapon is shown with the fitting one', () => {
+  const [darryl, ava] = ['Sir Bloody Miami Darryl | The Professionals', 'Special Agent Ava | FBI']
+  const agents = [piece(darryl, 'Agent', { place: 'Agent T' }), piece(ava, 'Agent', { place: 'Agent CT' })]
+  const both = look([piece('AK-47 | Redline (Field-Tested)', 'Gewehr'), piece('M4A1-S | Printstream (Minimal Wear)', 'Gewehr'), ...agents])
+  expect(placesOf(both).map(({ id }) => id)).toEqual(['AK-47', 'M4A1-S', 'Agent T', 'Agent CT'])
+  expect(shotsOf(both).map(({ scene }) => scene.options.loadout_agent)).toEqual([darryl, ava])
+  const slots = slotsOf(both.pieces).filter(({ group }) => group === 'agent')
+  expect(slots.map(({ team, skin }) => [team, skin])).toEqual([['t', darryl], ['ct', ava]])
+})
+
+test('unsent verdicts stay when the AI changes other skins', () => {
+  const draft = { ...NO_DRAFT, verdicts: { [VICE]: { liked: false, comment: 'Zu bunt' }, [SNAKE]: { liked: true, comment: '' } } }
+  const changed = look([piece(AWP, 'Gewehr', { liked: true }), piece(VICE, 'Handschuhe')])
+  expect(draftVerdicts(changed, draft)).toEqual({ [AWP]: { liked: true, comment: '' }, [VICE]: { liked: false, comment: 'Zu bunt' } })
 })

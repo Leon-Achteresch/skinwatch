@@ -25,6 +25,8 @@ const LATEST_WITH_HANDSHAKE: &str = "2025-11-25";
 const VERSIONS: [&str; 3] = [CURRENT, LATEST_WITH_HANDSHAKE, "2025-06-18"];
 const VERSION_FIELD: &str = "io.modelcontextprotocol/protocolVersion";
 const TOOLS_AGE_MS: u32 = 3_600_000;
+const TOO_MANY_WAITS: &str =
+    "Du wartest schon dreimal gleichzeitig. Warte, bis eine Abfrage fertig ist.";
 const INSTRUCTIONS: &str = "Skinwatch vergleicht CS2-Skin-Preise auf vielen Marktplätzen und \
     verwaltet Inventar, Beobachtungsliste, Loadouts, Vorschläge und Trade-Ups dieses Kontos. Felder mit \
     „Cents“ sind Euro-Cent. Verkaufspreise sind nach allen Gebühren. \
@@ -139,6 +141,12 @@ fn greeting(params: &Value) -> Value {
     })
 }
 
+fn used(text: &str, pictures: Vec<Value>, is_error: bool) -> Value {
+    let mut content = vec![json!({ "type": "text", "text": text })];
+    content.extend(pictures);
+    json!({ "content": content, "isError": is_error })
+}
+
 async fn result(
     shared: &Arc<Shared>,
     device: &Device,
@@ -162,7 +170,21 @@ async fn result(
         })),
         "tools/call" => {
             let name = request.params["name"].as_str().unwrap_or_default();
-            let args = request.params["arguments"].clone();
+            let args = match &request.params["arguments"] {
+                Value::Null => json!({}),
+                args => args.clone(),
+            };
+            if !args.is_object() {
+                return Err(Refused::new(
+                    if is_modern {
+                        StatusCode::BAD_REQUEST
+                    } else {
+                        StatusCode::OK
+                    },
+                    -32602,
+                    "arguments must be an object",
+                ));
+            }
             let caller = tools::Caller {
                 shared,
                 guest: device.guest().map(str::to_owned),
@@ -185,9 +207,7 @@ async fn result(
                 Ok(found) => (found.text.to_string(), found.pictures, false),
                 Err(failure) => (failure.message, Vec::new(), true),
             };
-            let mut content = vec![json!({ "type": "text", "text": text })];
-            content.extend(pictures);
-            Ok(json!({ "content": content, "isError": is_error }))
+            Ok(used(&text, pictures, is_error))
         }
         _ => Err(Refused::new(
             if is_modern {
@@ -236,14 +256,26 @@ pub async fn answer(
         Err(refused) => return Ok(refuse(&id, refused)),
     };
     let waits = request.params["name"].as_str().is_some_and(looks::waits);
-    let turn = turn.filter(|_| !waits);
+    let turn = match waits {
+        true => shared.wait_turn(&device).map(|permit| permit.map(Arc::new)),
+        false => Ok(turn),
+    };
+    let is_crowded = turn.is_err();
+    let turn = turn.unwrap_or_default();
     let held = turn.clone();
     let work = async move {
-        let found = result(&shared, &device, request, is_modern).await;
+        let found = match is_crowded {
+            true => Ok(used(TOO_MANY_WAITS, Vec::new(), true)),
+            false => result(&shared, &device, request, is_modern).await,
+        };
         drop(held);
         Ok::<_, Failure>(found)
     };
-    let response = match finish(work).await? {
+    let found = match waits {
+        true => work.await?,
+        false => finish(work).await?,
+    };
+    let response = match found {
         Ok(mut result) => {
             if is_modern {
                 result["resultType"] = json!("complete");
