@@ -872,6 +872,7 @@ mod tests {
             ticks,
             areas: vec!["Mitte".into()],
             weapons: vec!["AK-47".into()],
+            loads: Vec::new(),
             thrown: Vec::new(),
         }
     }
@@ -977,7 +978,17 @@ mod tests {
     #[test]
     fn the_replay_can_be_unpacked_and_holds_every_player() {
         use std::io::Read;
-        let table = table(&[(300, 2, 0), (400, 1, 2), (900, 1, 3)], 2);
+        let mut table = table(&[(300, 2, 0), (400, 1, 2), (900, 1, 3)], 2);
+        table.loads = vec![vec![7, 42], vec![9]];
+        for cell in table.cells[0].iter_mut().flatten() {
+            cell.ammo = 17;
+            cell.reserve = 90;
+            cell.zoom = 2;
+            cell.helmet = true;
+            cell.airborne = true;
+            cell.duck = 1.0;
+            cell.load = 1;
+        }
         let analysis = analyze(&table, None);
         let packed = crate::replay::write(&table, &analysis).unwrap();
         let mut plain = Vec::new();
@@ -988,6 +999,21 @@ mod tests {
         let length = u32::from_le_bytes(plain[4..8].try_into().unwrap()) as usize;
         let header: serde_json::Value = serde_json::from_slice(&plain[8..8 + length]).unwrap();
         let frames = header["rounds"][0]["frames"].as_u64().unwrap() as usize;
-        assert_eq!(plain.len(), 8 + length + frames * 4 * 16);
+        let extra = 8 + length + frames * 4 * 16;
+        assert_eq!(plain.len(), extra + frames * 4 * 5);
+        assert_eq!(
+            header["extras"],
+            serde_json::json!(["ammo", "reserve", "stance", "load"])
+        );
+        assert_eq!(header["loads"], serde_json::json!([[7, 42], [9]]));
+        let place = |player: usize| analysis.order.iter().position(|known| *known == player);
+        let (own, other) = (place(0).unwrap(), place(2).unwrap());
+        assert_eq!(
+            header["hurts"][0],
+            serde_json::json!([300, other, own, 140, false])
+        );
+        let own = &plain[extra + own * frames * 5..][..frames * 5];
+        assert_eq!([own[0], own[frames], own[2 * frames]], [17, 90, 0xfe]);
+        assert_eq!([own[3 * frames], own[4 * frames]], [1, 0]);
     }
 }
