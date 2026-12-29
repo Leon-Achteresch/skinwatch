@@ -11,6 +11,7 @@ const FAR = 6_000
 const CALM = 2.4
 const PELLETS = 8
 const CLEARING = 0.4
+const DEFUSES = 17
 
 export interface Shot {
   tick: number
@@ -103,14 +104,20 @@ export class Story {
     return span
   }
 
+  poseOf(round: number, player: number, tick: number): Pose | null {
+    const [first] = this.spanOf(round, player)
+    return first === Infinity ? null : poseAt(this.recording, round, player, Math.max(tick, first))
+  }
+
   defusingIn(round: number, tick: number): { player: number; since: number; hasKit: boolean } | null {
     const { from, tracks } = this.recording.rounds[round] ?? { from: 0, tracks: [] }
     const { frameTicks } = this.recording
     const frame = Math.max(0, Math.floor((tick - from) / frameTicks))
     for (const [player, { flags }] of tracks.entries()) {
-      if (!(flags[frame]! & 16)) continue
+      const does = (at: number) => (flags[at]! & DEFUSES) === DEFUSES
+      if (!does(frame)) continue
       let start = frame
-      while (start > 0 && flags[start - 1]! & 16) start--
+      while (start > 0 && does(start - 1)) start--
       return { player, since: tick - from - start * frameTicks, hasKit: (flags[frame]! & 32) > 0 }
     }
     return null

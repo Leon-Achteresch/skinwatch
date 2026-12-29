@@ -77,7 +77,7 @@ export class Stage {
   private readonly near = newAround()
   private readonly screen = new Screen()
   private readonly pace = new Pace(() => (this.isStale = true))
-  private readonly environment: Texture
+  private environment!: Texture
   private readonly resize: ResizeObserver
   private readonly keys = new Set<string>()
   private readonly falls = new Map<number, Fall>()
@@ -96,6 +96,8 @@ export class Stage {
   private hasGround = false
   private isStale = false
   private unit = 1
+  private isRaised = false
+  private readonly isStill = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly story: Story, private readonly me: number | null, private readonly isSmall: boolean) {
     const { recording, report } = story
@@ -110,12 +112,8 @@ export class Stage {
     for (const camera of [this.camera, this.close, this.orbit]) camera.up.set(0, 0, 1)
     this.world = new World(report.map, scene, Math.min(isSmall ? 4 : 8, renderer.capabilities.getMaxAnisotropy()), !isSmall)
     const { mood, air, detail } = this.world
-    const heaven = new Scene()
-    heaven.add(newSky(mood, air, { value: null }, { value: 0 }))
-    const maker = new PMREMGenerator(renderer)
-    this.environment = maker.fromScene(heaven, 0, 1, 30_000).texture
-    maker.dispose()
-    scene.environment = inner.environment = this.environment
+    this.reflect()
+    canvas.addEventListener('webglcontextrestored', this.reflect)
     this.figures = report.players.map(({ name }, index) => new Figure(scene, air, name, index === me))
     this.effects = new Effects(air, detail, this.story, (x, y, z, into) => this.world.around(x, y, z, into), mood.sun)
     scene.add(this.effects.group, this.light)
@@ -130,14 +128,32 @@ export class Stage {
     Object.assign(this.around, { enableDamping: true, dampingFactor: 0.14, enablePan: false, minPolarAngle: 0.08, maxPolarAngle: 3.06 })
     canvas.ownerDocument.addEventListener('keydown', this.press)
     canvas.ownerDocument.addEventListener('keyup', this.press)
+    window.addEventListener('blur', this.release)
     this.resize = new ResizeObserver(() => (this.isStale = true))
     this.resize.observe(canvas.parentElement ?? canvas)
     this.fit()
   }
 
+  private readonly reflect = () => {
+    const { renderer, scene, inner, world } = this
+    const heaven = new Scene()
+    heaven.add(newSky(world.mood, world.air, { value: null }, { value: 0 }))
+    const maker = new PMREMGenerator(renderer)
+    this.environment = maker.fromScene(heaven, 0, 1, 30_000).texture
+    maker.dispose()
+    scene.environment = inner.environment = this.environment
+  }
+
+  private readonly release = () => this.keys.clear()
+
   private readonly press = ({ type, code, metaKey, ctrlKey }: KeyboardEvent) => {
-    if (type === 'keydown' && this.mode === 'fly' && !metaKey && !ctrlKey) this.keys.add(code)
+    if (metaKey || ctrlKey) this.release()
+    else if (type === 'keydown' && this.mode === 'fly') this.keys.add(code)
     else this.keys.delete(code)
+  }
+
+  get isSteered() {
+    return this.keys.size > 0
   }
 
   private fit() {
@@ -327,7 +343,7 @@ export class Stage {
     return strong
   }
 
-  private fromEyes(player: number, pose: Pose, tick: number, pace: number) {
+  private jolt(player: number, pose: Pose, eyes: Vector3, tick: number) {
     const facts = factsOf(pose.weapon)
     const shot = this.story.since(this.story.shots[player]!, tick)
     const kick = shot < 30 && shot <= pose.drawn ? facts.kick * Math.exp(-shot / 5) * smooth(-0.6, 1.4, shot) : 0
@@ -339,11 +355,17 @@ export class Stage {
       nod += hit * 1.6
       roll += hit * (chance(at) - 0.5) * 5
     }
-    const eyes = eyesOf(pose)
     const shaken = this.tremor(eyes, tick)
     nod += shaken * Math.sin(tick * 1.1)
     roll += shaken * Math.sin(tick * 0.83 + 1)
-    this.aim(eyes, pose.yaw + shaken * 0.6 * Math.sin(tick * 0.97 + 2), pose.pitch - nod, roll)
+    return { nod, roll, sway: shaken * 0.6 * Math.sin(tick * 0.97 + 2) }
+  }
+
+  private fromEyes(player: number, pose: Pose, tick: number, pace: number) {
+    const facts = factsOf(pose.weapon)
+    const eyes = eyesOf(pose)
+    const { nod, roll, sway } = this.isStill ? { nod: 0, roll: 0, sway: 0 } : this.jolt(player, pose, eyes, tick)
+    this.aim(eyes, pose.yaw + sway, pose.pitch - nod, roll)
     this.lens(pose.zoom && facts.zooms ? (facts.zooms[pose.zoom - 1] ?? facts.zooms.at(-1)!) : FOV, pace)
   }
 
@@ -418,8 +440,6 @@ export class Stage {
   }
 
   private enter(mode: CameraMode, before: CameraMode | null) {
-    this.above.enabled = mode === 'above'
-    this.around.enabled = mode === 'follow' || mode === 'fly'
     this.around.minDistance = mode === 'fly' ? 20 : 46
     this.around.maxDistance = mode === 'fly' ? 2_000 : 900
     this.keys.clear()
@@ -452,7 +472,7 @@ export class Stage {
     if (isNew) this.enter(mode, this.mode)
     this.mode = mode
     const pace = (rate: number) => (hasJumped || isNew ? 1 : 1 - Math.exp(-seconds * rate))
-    this.poses = this.figures.map((_, player) => poseAt(this.recording, round, player, tick))
+    this.poses = this.figures.map((_, player) => this.story.poseOf(round, player, tick))
     this.world.time.value = tick / 64
     for (let player = 0; player < this.figures.length; player++) this.figure(player, tick, wish, pace(5))
 
@@ -460,8 +480,11 @@ export class Stage {
     const end = focus === null ? NEVER : this.story.spanOf(round, focus)[1]
     const isInside = mode === 'eyes' && !!pose && focus !== null && (pose.alive || tick <= end)
     const isAbove = mode === 'above' || (mode !== 'fly' && !pose)
+    const isRising = isAbove && (isNew || !this.isRaised)
+    this.isRaised = this.above.enabled = isAbove
+    this.around.enabled = !isAbove && mode !== 'eyes'
     this.around.update()
-    if (isAbove) this.fromAbove(isNew, pace(5))
+    if (isAbove) this.fromAbove(isRising, pace(5))
     else if (mode === 'fly') this.flying(seconds)
     else if (mode === 'follow') this.fromBehind(pose!, pace(7), hasJumped || isNew)
     else if (isInside) this.fromEyes(focus!, pose!, tick, pace(26))
@@ -581,6 +604,8 @@ export class Stage {
     this.resize.disconnect()
     this.canvas.ownerDocument.removeEventListener('keydown', this.press)
     this.canvas.ownerDocument.removeEventListener('keyup', this.press)
+    window.removeEventListener('blur', this.release)
+    this.canvas.removeEventListener('webglcontextrestored', this.reflect)
     this.above.dispose()
     this.around.dispose()
     for (const figure of this.figures) figure.dispose()

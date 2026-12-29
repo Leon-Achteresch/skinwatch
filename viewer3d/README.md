@@ -25,7 +25,7 @@ Alles landet in `viewer3d/work`. Mit `CS2_DIR=/anderer/ordner` liegt es woanders
 1. `cd viewer3d/pipeline && node maps.mjs` lädt etwa 100 MB und schreibt Wände und Übersichtsbilder nach `delivery/maps`. Das dauert wenige Minuten und braucht nur `node` und `cwebp`.
 2. `bun light.ts ../work/delivery/maps` rechnet Farben, Flächen und Licht jeder Karte vor und schreibt `<Karte>.world`. Das dauert 1 bis 6 Minuten pro Karte. Einzelne Karten: `bun light.ts ../work/delivery/maps de_mirage de_nuke`. `WORKERS=3` begrenzt, wie viele Kerne rechnen.
 
-Fehlt eine `.world`-Datei, baut das Gerät die Karte aus den Wänden selbst, mit gröberem Licht. Nach Änderungen an `src/features/matches/replay/world` (Flächen, Licht, Farben, Dateiformat) laufen beide Schritte neu. Texturen, Himmel, Waffen, Figuren und Töne der Match-Ansicht rechnet die App selbst aus, dafür gibt es keine Dateien.
+Fehlt eine `.world`-Datei, baut das Gerät die Karte aus den Wänden selbst, mit gröberem Licht. Nach Änderungen an `src/features/matches/replay/world` (Flächen, Licht, Farben, Dateiformat) läuft Schritt 2 neu. Danach in `src/features/matches/maps.ts` die Zahl `LIGHT_VERSION` um eins erhöhen, sonst zeigen Geräte bis zu 30 Tage lang die alten Dateien. Texturen, Himmel, Waffen, Figuren und Töne der Match-Ansicht rechnet die App selbst aus, dafür gibt es keine Dateien.
 
 Der Server gibt die Karten erst heraus, wenn im selben Ordner auch die `index.html` aus dem ganzen Bau liegt.
 

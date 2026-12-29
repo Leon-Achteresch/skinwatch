@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { layOut, WorldBuilder } from './build'
+import { layOut, parseWalls, WorldBuilder } from './build'
 import { lighten, QUICK, shine } from './light'
 import { moodOf } from './moods'
 import { packWorld, unpackWorld } from './pack'
@@ -80,6 +80,10 @@ describe('rays', () => {
     }
     expect(met).toBeGreaterThan(50)
   })
+
+  it('end at once where there is nothing to meet', () => {
+    expect(new Rays(buildRays(new Float32Array(), new Uint32Array())).far(0, 0, 0, 1, 0, 0, 100)).toBe(Infinity)
+  })
 })
 
 describe('a map', () => {
@@ -123,6 +127,24 @@ describe('a map', () => {
     expect(unpackWorld(packed.slice(0, -3).buffer)).toBeNull()
     expect(unpackWorld(Uint8Array.from(packed, (value, at) => (at === 3 ? value + 1 : value)).buffer)).toBeNull()
     expect(unpackWorld(new ArrayBuffer(8))).toBeNull()
+    expect(unpackWorld(Uint8Array.from({ length: 36 }, (_, at) => (at < 4 ? packed[at]! : 0)).buffer)).toBeNull()
+    const head = new DataView(packed.buffer)
+    const farCorner = 36 + head.getUint32(24, true) * 4 + head.getUint32(8, true) * 2
+    expect(unpackWorld(packed.with(farCorner, 255).buffer)).toBeNull()
+  })
+
+  it('without walls or with impossible ones is refused', () => {
+    const walls = meshOf(YARD)
+    expect(parseWalls(walls)).not.toBeNull()
+    expect(parseWalls(meshOf([]))).toBeNull()
+    for (const broken of [NaN, Infinity, 1e30]) {
+      const copy = walls.slice()
+      new Float32Array(copy, 16, 3)[1] = broken
+      expect(parseWalls(copy)).toBeNull()
+    }
+    const copy = walls.slice()
+    new Uint32Array(copy, copy.byteLength - 4)[0] = 24
+    expect(parseWalls(copy)).toBeNull()
   })
 
   it('lays the pattern along a wall without stretching it', () => {

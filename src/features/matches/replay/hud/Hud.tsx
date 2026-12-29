@@ -14,6 +14,7 @@ import { bagOf, iconOf } from './icons'
 const ROUND_SECONDS = 115
 export const FUSE_SECONDS = 40
 const LOW = 25
+export const PLACES = 5
 const MONEY = new Intl.NumberFormat('de-DE')
 const GUNS = new Set(['long', 'short', 'pistol', 'twin'])
 
@@ -43,14 +44,14 @@ export function Squad({ report, team, poses, side, me, focus, isBuying, onChoose
         const { name } = report.players[index]!
         const pose = poses[index] ?? null
         const alive = !!pose?.alive
-        const digit = (team * 5 + place + 1) % 10
+        const digit = place < PLACES ? (team * PLACES + place + 1) % 10 : null
         return (
           <li key={index} className="max-md:min-w-0 max-md:flex-1">
             <button
               type="button"
               aria-pressed={index === focus}
               aria-label={`${name}, ${alive ? `${pose.health} Leben, ${pose.weapon}` : 'ausgeschaltet'}`}
-              title={`${name} (Taste ${digit})`}
+              title={digit === null ? name : `${name} (Taste ${digit})`}
               onClick={() => onChoose(index)}
               className="group flex w-16 flex-col items-center gap-0.5 max-xl:w-13 max-lg:w-11 max-md:w-full"
             >
@@ -165,7 +166,7 @@ export function Feed({ kills, report, focus }: { kills: readonly MatchKill[]; re
 
 function Meter({ icon, value, label, isBig, isLow }: { icon: ReactNode; value: number; label: string; isBig?: boolean; isLow?: boolean }) {
   return (
-    <div aria-label={`${value} ${label}`} className={cx('space-y-1', isBig ? 'w-24 max-md:w-17' : 'w-16 max-md:w-12')}>
+    <div role="img" aria-label={`${value} ${label}`} className={cx('space-y-1', isBig ? 'w-24 max-md:w-17' : 'w-16 max-md:w-12')}>
       <p className={cx('money flex items-center gap-1.5 leading-none font-semibold', isBig ? 'text-3xl max-md:text-xl' : 'text-xl max-md:text-base', isLow && 'text-bad')}>
         <span className={cx('[&_svg]:size-4 max-md:[&_svg]:size-3.5', isLow ? 'text-bad' : 'text-soft')}>{icon}</span>
         {value}
@@ -200,8 +201,8 @@ export function Arms({ pose }: { pose: Pose }) {
           ))}
         </span>
         <span className="flex h-4 items-center gap-1.5">
-          {grenades.map((name) => (
-            <span key={name} className={cx(name === pose.weapon ? 'opacity-100' : 'opacity-60')}>
+          {grenades.map((name, slot) => (
+            <span key={slot} className={cx(name === pose.weapon ? 'opacity-100' : 'opacity-60')}>
               <WeaponIcon weapon={name} className="h-4 w-auto" />
             </span>
           ))}
@@ -212,7 +213,7 @@ export function Arms({ pose }: { pose: Pose }) {
       <div className="flex min-w-22 flex-col items-end gap-1.5 max-md:min-w-14">
         <WeaponIcon weapon={pose.weapon} className="h-5 w-auto max-md:h-3.5" />
         {hasAmmo ? (
-          <p className="money leading-none font-semibold whitespace-nowrap" aria-label={`${pose.ammo} Schuss${reserve === null ? '' : `, ${reserve} in Reserve`}`}>
+          <p role="img" className="money leading-none font-semibold whitespace-nowrap" aria-label={`${pose.ammo} Schuss${reserve === null ? '' : `, ${reserve} in Reserve`}`}>
             <span className={cx('text-3xl max-md:text-xl', pose.ammo! <= 5 && 'text-bad')}>{pose.ammo}</span>
             {reserve !== null && <span className="text-dim text-base max-md:text-xs"> / {reserve}</span>}
           </p>

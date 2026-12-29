@@ -57,6 +57,19 @@ describe('the story of a round', () => {
     expect(story.defusingIn(0, FROM + 260)).toEqual({ player: 1, since: 60, hasKit: true })
   })
 
+  it('does not let a dead player defuse on', () => {
+    const story = storyOf({ frameAt: (_, player, frame) => ({ flags: player ? ALIVE + (frame >= 60 ? 16 : 0) : 16 + (frame < 40 ? ALIVE : 0) }) })
+    expect(story.defusingIn(0, FROM + 100)).toMatchObject({ player: 0 })
+    expect(story.defusingIn(0, FROM + 200)).toBeNull()
+    expect(story.defusingIn(0, FROM + 280)).toEqual({ player: 1, since: 40, hasKit: false })
+  })
+
+  it('has no pose for a missing player and the first one for a late player', () => {
+    const story = storyOf({ frameAt: (_, player, frame) => ({ x: frame * 2, flags: !player && frame >= 3 ? ALIVE : 0 }) })
+    expect(story.poseOf(0, 1, FROM + 100)).toBeNull()
+    expect(story.poseOf(0, 0, FROM)).toMatchObject({ alive: true, x: 6 })
+  })
+
   it('counts a spray and forgets it after a break', () => {
     const story = storyOf({ shots: [700, 706, 713, 719, 800].map((tick) => [tick, 0]) })
     expect([700, 720, 800].map((tick) => story.spray(0, tick, 6.4))).toEqual([0, 3, 0])
@@ -125,6 +138,8 @@ describe('a player', () => {
     const lying = fallen(fall, 900)
     expect(lying.at.head.z - 100).toBeLessThan(20)
     expect(lying.at.head.z).toBeGreaterThan(99)
+    const edge = simulate(upright, 700, new Vector3(), new Vector3(1, 0, 0), true, fall.gun.from.z - 0.4, null)
+    expect(fallen(edge, 900).gun.elements.every(Number.isFinite)).toBe(true)
   })
 })
 

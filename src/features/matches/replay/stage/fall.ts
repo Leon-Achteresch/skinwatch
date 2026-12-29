@@ -97,7 +97,7 @@ export function simulate(start: Posture, tick: number, speed: Vector3, push: Vec
   const from = new Vector3().setFromMatrixPosition(start.gun)
   const way = new Vector3(speed.x, speed.y, 0).multiplyScalar(0.7 / 64).addScaledVector(push, 0.7)
   const far = rays ? rays.far(from.x + way.x * 24, from.y + way.y * 24, from.z, 0, 0, -1, 600) : from.z - floor
-  return { from: tick, frames, start, gun: { from, way, low: from.z - (far === Infinity ? from.z - floor : far) + 0.9, turn: Math.atan2(start.headAhead.y, start.headAhead.x) + 0.6 } }
+  return { from: tick, frames, start, gun: { from, way, low: Math.min(from.z, from.z - (far === Infinity ? from.z - floor : far) + 0.9), turn: Math.atan2(start.headAhead.y, start.headAhead.x) + 0.6 } }
 }
 
 export function fallen({ from, frames, start, gun }: Fall, tick: number): Posture {

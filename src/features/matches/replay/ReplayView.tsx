@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, CircleHelp, CircleX, Eye, Focus, Lightbulb, Map as MapIcon, Maximize, Minimize, Orbit, Pause, Plane, Play, ScanEye, SkipForward, Sparkles, ThumbsUp, Volume2, VolumeX, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import type { MatchDetails } from '@/bindings/MatchDetails'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Controls'
@@ -12,8 +12,8 @@ import { usePlatform } from '@/lib/platform'
 import { useReplay } from '@/lib/queries'
 import { mapName, useMapPicture, useMapPlaces, useWalls, useWorld } from '../maps'
 import { type Scene, scenesOf, SIDE_FILL, sideOf, TICKS } from '../model'
-import { decode, type Pose, poseAt, type Recording } from './decode'
-import { Arms, Banner, Chance, Defusing, Feed, NamePlate, Scoreboard, Squad, squadOf, Vitals } from './hud/Hud'
+import { decode, type Pose, type Recording } from './decode'
+import { Arms, Banner, Chance, Defusing, Feed, NamePlate, PLACES, Scoreboard, Squad, squadOf, Vitals } from './hud/Hud'
 import { drawRadar } from './hud/radar'
 import { Timeline } from './hud/Timeline'
 import { Question } from './Question'
@@ -114,6 +114,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const canvas = useRef<HTMLCanvasElement>(null)
   const radar = useRef<HTMLCanvasElement>(null)
   const frame = useRef<HTMLDivElement>(null)
+  const bar = useRef<HTMLDivElement>(null)
   const stage = useRef<Stage | null>(null)
   const sound = useRef<Sound | null>(null)
   const story = useMemo(() => new Story(recording, report), [recording, report])
@@ -184,7 +185,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     const step = (now: number) => {
       request = requestAnimationFrame(step)
       const { round, playing, speed, mode, focus, seesThrough, questions, answered, to, isReady, place, pictures } = latest.current
-      const isIdle = isReady && !playing && now - touched.current.at > CALM_MS
+      const isIdle = isReady && !playing && !stage.current?.isSteered && now - touched.current.at > CALM_MS
       if (isIdle && now - last < SLOW_MS) return
       const passed = Math.min(now - last, 100)
       last = now
@@ -199,7 +200,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
       }
       const tick = clockRef.current
       const { current: scene } = stage
-      const poses = scene ? scene.show({ round: round - 1, tick, mode, focus, seesThrough }) : report.players.map((_, player) => poseAt(recording, round - 1, player, tick))
+      const poses = scene ? scene.show({ round: round - 1, tick, mode, focus, seesThrough }) : report.players.map((_, player) => story.poseOf(round - 1, player, tick))
       if (scene) sound.current?.play(cues.next(round - 1, tick, poses, scene.ears.at, scene.rays), scene.ears, mode === 'eyes' ? focus : null, scene.rays, Number(speed))
       if (radar.current) {
         const sideAt = (player: number) => sideOf(report, round, player)
@@ -215,24 +216,27 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     return () => cancelAnimationFrame(request)
   }, [cues, story, recording, report, card.me])
 
+  const stir = () => void (touched.current.at = performance.now())
   const wake = () => {
-    touched.current.at = performance.now()
+    stir()
     sound.current?.wake()
     setAwake(true)
   }
-  const seek = (tick: number) => {
-    clockRef.current = Math.min(Math.max(tick, from), to)
+  const jump = (tick: number) => {
+    clockRef.current = tick
     sound.current?.hush()
+    setHud((current) => ({ ...current, tick }))
+  }
+  const seek = (tick: number) => {
+    jump(Math.min(Math.max(tick, from), to))
     wake()
-    setHud((current) => ({ ...current, tick: clockRef.current }))
   }
   const openRound = (number: number, tick?: number) => {
     const next = report.rounds[number - 1]
     if (!next) return
     setRound(number)
     setAsked(null)
-    sound.current?.hush()
-    clockRef.current = tick ?? next.live
+    jump(tick ?? next.live)
     setPlaying(true)
   }
   const openScene = (scene: Scene) => {
@@ -297,7 +301,9 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const play = () => (clockRef.current >= to ? openRound(round) : setPlaying(!playing))
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey || asked) return
-    const isControl = (event.target as HTMLElement).closest('button, input')
+    stir()
+    if (event.key === 'Tab') wake()
+    const isControl = event.target instanceof Element && event.target.closest('button, input')
     const actions: Record<string, () => void> = {
       ArrowLeft: () => seek(clockRef.current - JUMP_TICKS),
       ArrowRight: () => seek(clockRef.current + JUMP_TICKS),
@@ -311,7 +317,8 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     if (document.fullscreenEnabled) actions.f = fill
     if (!isControl) actions[' '] = play
     if (/^\d$/.test(event.key)) {
-      const player = everyone[(Number(event.key) + 9) % 10]
+      const place = (Number(event.key) + 9) % 10
+      const player = squadOf(report, place < PLACES ? 0 : 1)[place % PLACES]
       if (player !== undefined) actions[event.key] = () => choose(player)
     }
     const action = actions[event.key.length === 1 ? event.key.toLowerCase() : event.key]
@@ -320,6 +327,13 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     action()
     event.preventDefault()
   }
+  const press = useRef(onKeyDown)
+  press.current = onKeyDown
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => press.current(event)
+    document.addEventListener('keydown', listen)
+    return () => document.removeEventListener('keydown', listen)
+  }, [])
   const onPointerDown = ({ clientX, clientY }: PointerEvent) => Object.assign(touched.current, { x: clientX, y: clientY, down: performance.now() })
   const onPointerUp = ({ clientX, clientY, pointerType }: PointerEvent) => {
     const { x, y, down } = touched.current
@@ -341,11 +355,21 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const pose = focus === null ? null : (poses[focus] ?? null)
   const isPlayerSeen = focus !== null && (mode === 'eyes' || mode === 'follow')
   const isOpen = awake || !playing || !!asked || !isReady
+  useEffect(() => {
+    if (!isOpen && bar.current?.contains(document.activeElement)) frame.current?.focus()
+  }, [isOpen])
   const until = (kills: typeof report.kills) => kills.filter((kill) => kill.round < round || (kill.round === round && kill.tick <= tick)).length
   const squad = (team: 0 | 1) => <Squad report={report} team={team} poses={poses} side={shown.sides[team]} me={card.me} focus={focus} isBuying={isBuying} onChoose={choose} />
 
   return (
-    <div ref={frame} tabIndex={-1} onKeyDown={onKeyDown} onPointerMove={({ pointerType }) => pointerType === 'mouse' && wake()} className={cx('relative min-h-0 flex-1 overflow-hidden outline-none', !isOpen && 'cursor-none')}>
+    <div
+      ref={frame}
+      tabIndex={-1}
+      onPointerMove={({ pointerType }) => (pointerType === 'mouse' ? wake() : stir())}
+      onWheel={stir}
+      onClickCapture={() => sound.current?.wake()}
+      className={cx('relative min-h-0 flex-1 overflow-hidden outline-none', !isOpen && 'cursor-none')}
+    >
       <canvas ref={canvas} aria-label="Match in 3D" onPointerDown={onPointerDown} onPointerUp={onPointerUp} className="absolute inset-0 size-full touch-none" />
       {failed && <ErrorText className="text-warn absolute inset-x-0 top-1/3 text-center">Dieses Gerät kann kein 3D anzeigen.</ErrorText>}
 
@@ -432,7 +456,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
           )}
         </div>
         <Reveal show={isOpen} className="pointer-events-auto">
-          <div className="border-line bg-canvas/92 space-y-1.5 border-t px-3 pt-1.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+          <div ref={bar} className="border-line bg-canvas/92 space-y-1.5 border-t px-3 pt-1.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
             <Timeline from={from} to={to} tick={tick} kills={report.kills.filter((kill) => kill.round === round)} scenes={own} round={shown} focus={focus} report={report} onSeek={seek} onScene={openScene} />
             <div className="scroll-row flex items-center gap-2">
               <IconButton label="Vorige Runde" disabled={round === 1} onClick={() => openRound(round - 1)}>

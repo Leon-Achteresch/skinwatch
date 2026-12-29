@@ -145,6 +145,7 @@ export function unpackWorld(buffer: ArrayBuffer): Lit | null {
   if (head.getUint32(0) !== MAGIC || buffer.byteLength !== HEAD + colors * 4 + corners * PER_CORNER + points * PER_POINT + count * PER_VERTEX) return null
   const origin = [0, 1, 2].map((axis) => head.getFloat32(12 + axis * 4, true))
   const step = head.getFloat32(28, true)
+  if (!count || !corners || corners % 3 || ![...origin, step].every(Number.isFinite)) return null
   let at = HEAD + colors * 4
   const planes = (length: number, size: number, write: (item: number, value: number) => void) => {
     for (let item = 0; item < length; item++) {
@@ -163,14 +164,21 @@ export function unpackWorld(buffer: ArrayBuffer): Lit | null {
   }
   const index = new Uint32Array(corners)
   let next = 0
+  let lowest = 0
   planes(corners, PER_CORNER, (item, away) => {
     const corner = next - away
+    lowest = Math.min(lowest, corner)
     next = Math.max(next, corner + 1)
     index[item] = corner
   })
   const source = new Uint32Array(count)
   let seen = 0
-  planes(count, 3, (vertex, back) => (source[vertex] = back ? seen - back : seen++))
+  planes(count, 3, (vertex, back) => {
+    const spot = back ? seen - back : seen++
+    lowest = Math.min(lowest, spot)
+    source[vertex] = spot
+  })
+  if (lowest < 0 || next > count || seen > points) return null
   const spots = new Uint16Array(points * 3)
   for (const axis of [0, 1, 2]) steps(points, 2, (item, value) => (spots[item * 3 + axis] = value))
   const place = new Uint16Array(count * 3)
@@ -183,10 +191,14 @@ export function unpackWorld(buffer: ArrayBuffer): Lit | null {
     }
   }
   const skin = new Uint8Array(count * 4)
+  let highest = 0
   steps(count, 1, (vertex, value) => {
-    const from = HEAD + (value & 255) * 4
+    const color = value & 255
+    highest = Math.max(highest, color)
+    const from = HEAD + color * 4
     for (let part = 0; part < 4; part++) skin[vertex * 4 + part] = bytes[from + part]!
   })
+  if (highest >= colors) return null
   const guess = guessed(place, index, skin, count)
   const normal = new Int8Array(count * 4)
   const light = new Uint8Array(count * 4)

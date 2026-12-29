@@ -14,6 +14,7 @@ const INWARD = 5
 const SKY_REACH = 6_000
 const DEEP = 255
 const SPAN = 2 ** 26
+const EDGE_OF_WORLD = 65_536
 const FOOT = 64
 const FOOT_STEP = 8
 const TURNS = 64 / (2 * Math.PI)
@@ -62,7 +63,10 @@ export function parseWalls(buffer: ArrayBuffer): { places: Float32Array; corners
   const vertices = view.getUint32(8, true)
   const triangles = view.getUint32(12, true)
   if (view.getUint32(0, false) !== MAGIC || buffer.byteLength < HEAD_BYTES + vertices * 12 + triangles * 12) return null
-  return { places: new Float32Array(buffer, HEAD_BYTES, vertices * 3), corners: new Uint32Array(buffer, HEAD_BYTES + vertices * 12, triangles * 3) }
+  const places = new Float32Array(buffer, HEAD_BYTES, vertices * 3)
+  const corners = new Uint32Array(buffer, HEAD_BYTES + vertices * 12, triangles * 3)
+  const isSound = triangles > 0 && places.every((value) => Math.abs(value) < EDGE_OF_WORLD) && corners.every((corner) => corner < vertices)
+  return isSound ? { places, corners } : null
 }
 
 class Floats {

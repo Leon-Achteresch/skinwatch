@@ -207,6 +207,8 @@ export class Rays {
     let found = -1
     let top = 0
     let node = 0
+    this.face = -1
+    if (!triangles.length) return Infinity
     for (;;) {
       const at = node * NODE
       const first = links[at + 3]!

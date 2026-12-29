@@ -21,14 +21,15 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   recorded.current = recordingOf({
     players: 10,
+    loads: [[7, 4, 43, 43]],
     rounds: report.rounds.map(({ start }) => ({ from: start, frames: 1_600 })),
     frameAt: (round, player, frame) => ({ x: player * 90, y: frame, weapon: player % 2, ammo: 20 + player, reserve: player === 1 ? 255 : 60, health: 100 - player * 10, flags: player === 2 && round === 0 ? 0 : ALIVE }),
   })
 })
 
-const open = (start: Start = { round: 1 }) => {
+const open = (start: Start = { round: 1 }, used = report) => {
   const onClose = vi.fn()
-  renderWithBackend(<ReplayView details={{ ...details, card: { ...details.card, me: 0 } }} start={start} onClose={onClose} />)
+  renderWithBackend(<ReplayView details={{ ...details, report: used, card: { ...details.card, me: 0 } }} start={start} onClose={onClose} />)
   return onClose
 }
 
@@ -38,6 +39,7 @@ test('shows health, armour and ammo of the own player first', async () => {
   expect(screen.getByLabelText('100 Rüstung mit Helm')).toBeInTheDocument()
   expect(screen.getByLabelText('20 Schuss, 60 in Reserve')).toBeInTheDocument()
   expect(screen.getByRole('radio', { name: 'Augen' })).toBeChecked()
+  expect(vi.mocked(console.error).mock.calls.flat().join()).not.toContain('same key')
 })
 
 test('number keys and arrows change the player, an unknown reserve shows the full one', async () => {
@@ -54,6 +56,16 @@ test('number keys and arrows change the player, an unknown reserve shows the ful
   expect(await screen.findByLabelText('70 Leben')).toBeInTheDocument()
 })
 
+test('the digits belong to the places of each team and work without focus', async () => {
+  open({ round: 1 }, { ...report, players: report.players.map((player, index) => (index === 4 ? { ...player, team: 1 } : player)) })
+  await screen.findByLabelText('100 Leben')
+  ;(document.activeElement as HTMLElement).blur()
+  fireEvent.keyDown(document.body, { key: '6' })
+  expect(await screen.findByLabelText('60 Leben')).toBeInTheDocument()
+  fireEvent.keyDown(document.body, { key: '5' })
+  expect(screen.getByLabelText('60 Leben')).toBeInTheDocument()
+})
+
 test('the camera, sound and rounds follow the keys', async () => {
   const onClose = open()
   await screen.findByLabelText('100 Leben')
@@ -65,6 +77,9 @@ test('the camera, sound and rounds follow the keys', async () => {
   expect(localStorage.getItem('skinwatch.replay.quiet')).toBe('1')
   await userEvent.keyboard('n')
   expect(screen.getByRole('button', { name: /^Runde 2,/ })).toHaveAttribute('aria-current', 'true')
+  await userEvent.keyboard('p')
+  expect(screen.getByRole('button', { name: /^Runde 1,/ })).toHaveAttribute('aria-current', 'true')
+  expect(screen.queryByText(/gewinnt die Runde/)).not.toBeInTheDocument()
   await userEvent.keyboard('{Escape}')
   expect(onClose).toHaveBeenCalled()
 })
