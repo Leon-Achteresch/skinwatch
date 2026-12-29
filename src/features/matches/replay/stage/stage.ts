@@ -51,7 +51,7 @@ const FLY = 620
 const FLASH_LIGHT = 5
 const NEVER = Infinity
 const SHARP = { small: 1.5, large: 2 }
-const MOST_PIXELS = 4_200_000
+const MOST_PIXELS = 3_300_000
 
 const nearest = (from: number, to: number, share: number) => from + (to - from) * share
 
@@ -161,8 +161,7 @@ export class Stage {
     const { clientWidth, clientHeight } = this.canvas.parentElement ?? this.canvas
     if (!clientWidth || !clientHeight) return
     const sharp = Math.min(devicePixelRatio, this.isSmall ? SHARP.small : SHARP.large, Math.sqrt(MOST_PIXELS / (clientWidth * clientHeight)))
-    this.renderer.setPixelRatio(sharp * this.pace.share)
-    this.renderer.setSize(clientWidth, clientHeight, false)
+    this.renderer.setDrawingBufferSize(clientWidth, clientHeight, sharp * this.pace.share)
     this.camera.aspect = this.close.aspect = clientWidth / clientHeight
     this.close.fov = this.widened(FOV_HANDS)
     this.close.updateProjectionMatrix()
@@ -191,8 +190,12 @@ export class Stage {
         this.effects.setRays(this.world.rays)
       }
       const isDone = this.world.isShown && this.world.rays !== null
+      if (isDone) {
+        worker.terminate()
+        this.renderer.compile(this.scene, this.camera)
+        this.renderer.compile(this.inner, this.close)
+      }
       onProgress({ part: 'part' in data ? data.part : isDone ? 1 : 0, isDone, hasFailed: false })
-      if (isDone) worker.terminate()
     }
     worker.postMessage({ map: this.report.map, walls, world } satisfies Task)
   }
