@@ -253,6 +253,7 @@ export interface Events {
   'loadouts-updated': null
   'looks-updated': null
   'matches-updated': null
+  'steam-matches': { ready: number; total: number } | null
   'trade-ups-updated': null
   'profile-updated': null
   alert: AlertEvent

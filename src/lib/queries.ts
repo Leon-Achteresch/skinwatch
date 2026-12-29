@@ -4,7 +4,7 @@ import type { AppState } from '@/bindings/AppState'
 import type { PlanOptions } from '@/bindings/PlanOptions'
 import type { SiteWish } from '@/bindings/SiteWish'
 import type { SlotGroup } from '@/bindings/SlotGroup'
-import { call, type Commands, errorCode, type MatchWish, on } from './api'
+import { call, type Commands, errorCode, type Events, type MatchWish, on } from './api'
 import { acceptAnyPhase } from './labels'
 import { getPlatform, host, setOnline } from './platform'
 import { usePriceSource } from './prices'
@@ -74,7 +74,8 @@ export const useMatches = (wish: MatchWish, enabled: boolean) =>
 const GAMES = ['games', 'game', 'training', 'map-study']
 export const useGames = () => useQuery({ queryKey: ['games'], queryFn: () => call('list_matches') })
 export const useSteamGames = () =>
-  useQuery({ queryKey: ['steam-games'], queryFn: () => call('load_steam_matches', { ask: false }), enabled: getPlatform().desktop, staleTime: 6 * 60 * 60_000, gcTime: Infinity, retryOnMount: false })
+  useQuery({ queryKey: ['steam-games'], queryFn: () => call('load_steam_matches', { ask: false }), enabled: getPlatform().desktop })
+export const useSteamProgress = () => useQuery<Events['steam-matches']>({ queryKey: ['steam-progress'], queryFn: () => null, enabled: false, initialData: null, gcTime: Infinity }).data
 export const useGame = (id: string) => useQuery({ queryKey: ['game', id], queryFn: () => call('get_match', { id }) })
 export const useReplay = (id: string) =>
   useQuery({ queryKey: ['replay', id], queryFn: () => call('get_replay', { id }), staleTime: Infinity, gcTime: 60_000 })
@@ -239,6 +240,7 @@ export function useLiveUpdates() {
       on('loadouts-updated', () => invalidate('loadouts')),
       on('looks-updated', () => invalidate('looks')),
       on('matches-updated', () => invalidate(...GAMES)),
+      on('steam-matches', (progress) => client.setQueryData(['steam-progress'], progress)),
       on('trade-ups-updated', () => invalidate('trade-ups')),
       on('profile-updated', () => invalidate('profile')),
       on('alert', () => invalidate('alerts', 'state')),

@@ -203,7 +203,7 @@ Die Dateien dafür baust du selbst, sie gehören Valve und liegen nicht im Repo.
 3. Unter „Szenen“ einen Fehler antippen, dann läuft die Stelle in 3D. „Üben“ hält vor jedem Fehler an und fragt, was besser wäre.
 
 - Die Demo wird auf deinem Gerät ausgewertet. Zum Server gehen nur Werte und eine kleine Aufzeichnung, zusammen meist unter 3 MB. Darin stehen auch Namen und Steam-IDs der Mitspieler.
-- Steam behält Demos etwa 30 Tage. Die Mac-App lädt pro Abruf höchstens 12 neue. Nach der ersten Anmeldung holt sie neue Matches beim Öffnen von „Matches“ selbst, höchstens alle 6 Stunden. Gelöschte Matches kommen nur mit „Von Steam holen“ wieder, solange Steam sie noch anbietet.
+- Steam behält Demos etwa 30 Tage. Die Mac-App lädt fünf Demos gleichzeitig, pro Abruf höchstens 60 neue. Fertige Matches lassen sich sofort öffnen. Nach der ersten Anmeldung holt sie neue Matches beim Öffnen von „Matches“ selbst, höchstens alle 6 Stunden. Gelöschte Matches kommen nur mit „Von Steam holen“ wieder, solange Steam sie noch anbietet.
 - Gespeichert werden 300 Matches, für die 60 neuesten auch die 3D-Aufzeichnung. Weitere Konten haben 60 und 15.
 - Matches liegen als Dateien im Ordner `matches` des Kontos im Volume `data`. Sie stehen nicht in der täglichen Kopie, nicht in Postgres und nicht im Datenexport.
 - Karten und Wände für 3D und Sichtlinien holt `viewer3d/pipeline/maps.mjs`, siehe `viewer3d/README.md`. Ohne sie fehlen Karte und Wände, und die Sichtlinien kommen ungenauer aus der Demo selbst.

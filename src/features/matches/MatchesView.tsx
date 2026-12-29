@@ -13,7 +13,7 @@ import { dayLabel, ROW_BUTTON } from '@/features/alerts/logic'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { usePlatform } from '@/lib/platform'
-import { useCommand, useGames, useSteamGames } from '@/lib/queries'
+import { useCommand, useGames, useSteamGames, useSteamProgress } from '@/lib/queries'
 import { Grades } from './Grades'
 import { mapName } from './maps'
 import { MatchPage } from './MatchPage'
@@ -37,7 +37,9 @@ export function MatchesView({ goTo }: ViewProps) {
   const asReference = useRef(false)
   const toast = useToast()
   const steam = useCommand('load_steam_matches')
-  const loading = useSteamGames().isFetching || steam.isPending
+  const automatic = useSteamGames()
+  const progress = useSteamProgress()
+  const loading = automatic.isFetching || steam.isPending || progress !== null
   const { uploads, add, dismiss } = useUpload((card) => setOpen({ id: card.id }))
   const pick = (reference: boolean) => {
     asReference.current = reference
@@ -119,6 +121,18 @@ export function MatchesView({ goTo }: ViewProps) {
         </span>
         {data && data.length > 0 && buttons}
       </div>
+      {progress && (
+        <div className="border-line bg-surface flex items-center gap-3 rounded-2xl border p-3">
+          <Spinner className="text-accent size-5" />
+          <div className="min-w-0 flex-1">
+            <p role="status" className="font-medium">
+              {progress.ready} von {progress.total} Matches geladen
+            </p>
+            <p className="text-dim text-xs">Fertige Matches kannst du schon öffnen.</p>
+            <Bar part={progress.ready / progress.total} />
+          </div>
+        </div>
+      )}
       <ul aria-label="Demos in Arbeit" className="empty:hidden">
         <AnimatePresence initial={false}>
           {uploads.map((upload) => (
@@ -175,9 +189,7 @@ function Progress({ upload: { name, step, error }, onDismiss }: { upload: Upload
           {error ?? STEPS[step]}
         </p>
         {step !== 'failed' && (
-          <span aria-hidden className="bg-raised mt-1.5 block h-1 overflow-hidden rounded-full">
-            <motion.span className="bg-accent block h-full rounded-full" animate={{ width: `${(order.indexOf(step) / 4) * 100}%` }} />
-          </span>
+          <Bar part={order.indexOf(step) / 4} />
         )}
       </div>
       {step === 'failed' && (
@@ -186,6 +198,14 @@ function Progress({ upload: { name, step, error }, onDismiss }: { upload: Upload
         </IconButton>
       )}
     </div>
+  )
+}
+
+function Bar({ part }: { part: number }) {
+  return (
+    <span aria-hidden className="bg-raised mt-1.5 block h-1 overflow-hidden rounded-full">
+      <motion.span className="bg-accent block h-full rounded-full" animate={{ width: `${part * 100}%` }} />
+    </span>
   )
 }
 

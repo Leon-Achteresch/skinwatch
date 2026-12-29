@@ -57,7 +57,6 @@ const MATCH_ROWS: &str = r#"JSON.stringify(await (async () => {
     })
   })())"#;
 const WHERE: &str = "document.readyState === 'complete' ? location.origin + location.pathname : ''";
-const ANSWER: &str = "window.skinwatchAnswer ?? null";
 
 #[derive(Default)]
 pub struct SteamWindow(Mutex<()>);
@@ -174,6 +173,7 @@ pub async fn match_pages(app: &AppHandle, may_ask: bool) -> Result<Vec<SteamMatc
                     missing += 1;
                     continue;
                 }
+                Err(error) if error.code == "rate_limited" && !found.is_empty() => break,
                 Err(error) => return Err(error),
             };
             found.extend(serde_json::from_str::<Vec<SteamMatch>>(&text).map_err(|_| silent())?);
@@ -386,26 +386,28 @@ async fn fetch(
     path: &str,
     wanted: &str,
 ) -> Result<String, ClientError> {
+    let id = skinwatch_core::now_ms();
     let path = json!(path);
     let script = format!(
-        "window.skinwatchAnswer = null;
+        "window.skinwatchAnswers = {{}};
         fetch({path}, {{ credentials: 'same-origin' }})
           .then(async (answer) => {{
             const text = await answer.text()
             return {{ status: answer.status, text: answer.ok ? {wanted} : '' }}
           }})
           .catch(() => ({{ status: 0, text: '' }}))
-          .then((answer) => {{ window.skinwatchAnswer = answer }});
+          .then((answer) => {{ window.skinwatchAnswers[{id}] = answer }});
         true"
     );
     ask(window, &script).await;
+    let answer = format!("window.skinwatchAnswers?.[{id}] ?? null");
     let end = Instant::now() + PAGE_LIMIT;
     while Instant::now() < end {
         sleep(LOOK_EVERY).await;
         if app.get_webview_window(windows::STEAM).is_none() {
             return Err(cancelled());
         }
-        let answer = ask(window, ANSWER).await;
+        let answer = ask(window, &answer).await;
         match (answer["status"].as_u64(), answer["text"].as_str()) {
             (Some(200), Some(text)) => return Ok(text.to_owned()),
             (Some(429), _) => {

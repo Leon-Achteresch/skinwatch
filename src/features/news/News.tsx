@@ -9,7 +9,7 @@ import { cx } from '@/lib/cx'
 const RELEASES: { version: string; news: { icon: LucideIcon; title: string; text: string }[] }[] = [
   {
     version: '0.8.1',
-    news: [{ icon: Download, title: 'Matches kommen von selbst', text: 'Hol sie in der Mac-App einmal von Steam. Danach lädt Skinwatch neue Matches, sobald du die Seite öffnest.' }],
+    news: [{ icon: Download, title: 'Matches kommen von selbst', text: 'Hol sie in der Mac-App einmal von Steam. Danach lädt Skinwatch neue Matches von selbst, fünf gleichzeitig. Fertige kannst du sofort öffnen.' }],
   },
   {
     version: '0.8.0',

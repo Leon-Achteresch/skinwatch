@@ -1,6 +1,7 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
+import { useLiveUpdates } from '@/lib/queries'
 import { mockMatches } from '@/lib/mockMatches'
 import { renderWithBackend } from '@/features/settings/testing'
 import { MatchesView } from './MatchesView'
@@ -79,4 +80,18 @@ test('a computer loads new matches of Steam without a click', async () => {
   expect(call).toHaveBeenCalledWith('load_steam_matches', { ask: false })
   await userEvent.click(screen.getByRole('button', { name: 'Von Steam holen' }))
   expect(call).toHaveBeenCalledWith('load_steam_matches', { ask: true })
+})
+
+test('finished matches can be opened while others are still loading', async () => {
+  function Live() {
+    useLiveUpdates()
+    return <MatchesView {...props} />
+  }
+  const { emit } = renderWithBackend(<Live />)
+  await screen.findByRole('button', { name: 'Auswertung öffnen' })
+  emit('steam-matches', { ready: 3, total: 14 })
+  expect(await screen.findByText('3 von 14 Matches geladen')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Auswertung öffnen' })).toBeEnabled()
+  emit('steam-matches', null)
+  await waitFor(() => expect(screen.queryByText('3 von 14 Matches geladen')).not.toBeInTheDocument())
 })
