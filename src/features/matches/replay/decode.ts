@@ -16,6 +16,12 @@ interface Header {
   grenades: Flight[]
   shots: [number, number][]
   blinds: [number, number, number][]
+  extras?: string[]
+  loads?: number[][]
+  swings?: [number, number][]
+  reloads?: [number, number][]
+  plants?: [number, number][]
+  hurts?: [number, number | null, number, number, boolean][]
 }
 
 export interface Track {
@@ -29,6 +35,22 @@ export interface Track {
   flags: Uint8Array
   weapon: Uint8Array
   money: Int16Array
+  ammo?: Uint8Array
+  reserve?: Uint8Array
+  stance?: Uint8Array
+  load?: Int16Array
+  motion?: Motion
+}
+
+interface Motion {
+  x: Float32Array
+  y: Float32Array
+  z: Float32Array
+  yaw: Float32Array
+  pitch: Float32Array
+  duck: Float32Array
+  steps: Float32Array
+  taken: Int32Array
 }
 
 export interface Recording extends Omit<Header, 'rounds'> {
@@ -46,17 +68,35 @@ export interface Pose {
   weapon: string
   money: number
   alive: boolean
-  ducks: boolean
+  duck: number
   scoped: boolean
   bomb: boolean
   defusing: boolean
   kit: boolean
+  helmet: boolean
+  airborne: boolean
+  zoom: number
+  ammo: number | null
+  reserve: number | null
+  load: readonly number[]
+  vx: number
+  vy: number
+  vz: number
+  steps: number
+  drawn: number
 }
 
 const MAGIC = 'SKR1'
 const HEAD = 8
 const DEGREES = 180 / 32_768
 const TURN = 65_536
+const EXTRAS = 'ammo,reserve,stance,load'
+const LEAP = 100
+const SMOOTH = [6, 4, 1] as const
+const FALLING = 260
+export const RUN = 250
+const STRIDES = [58, 146] as const
+export const UNKNOWN_RESERVE = 255
 
 async function unzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
@@ -102,6 +142,16 @@ export function parse(bytes: Uint8Array, players: number): Recording {
       money: steps(frames),
     })),
   }))
+  if (header.extras?.join().startsWith(EXTRAS)) {
+    for (const { frames, tracks } of rounds) {
+      for (const track of tracks) {
+        track.ammo = plain(frames)
+        track.reserve = plain(frames)
+        track.stance = plain(frames)
+        track.load = steps(frames)
+      }
+    }
+  }
   return { ...header, rounds }
 }
 
@@ -113,33 +163,117 @@ export async function decode(encoded: string, players: number): Promise<Recordin
 }
 
 const mix = (from: number, to: number, part: number) => from + (to - from) * part
-const turn = (from: number, to: number, part: number) => from + ((((to - from) % TURN) + TURN * 1.5) % TURN - TURN / 2) * part
 
-export function poseAt({ rounds, frameTicks, weapons }: Recording, round: number, player: number, tick: number): Pose | null {
+const isLeap = ({ x, y }: Track, frame: number) => Math.hypot(x[frame]! - x[frame - 1]!, y[frame]! - y[frame - 1]!) > LEAP
+
+function smoothed(values: Int16Array, part: Int32Array): Float32Array {
+  const out = new Float32Array(values.length)
+  for (let frame = 0; frame < values.length; frame++) {
+    let sum = 0
+    let weight = 0
+    for (let away = -2; away <= 2; away++) {
+      if (part[frame + away] !== part[frame]) continue
+      const share = SMOOTH[Math.abs(away)]!
+      sum += values[frame + away]! * share
+      weight += share
+    }
+    out[frame] = sum / weight
+  }
+  return out
+}
+
+function unwound(values: Int16Array): Float32Array {
+  const out = new Float32Array(values.length)
+  let turns = 0
+  for (let frame = 0; frame < values.length; frame++) {
+    const step = frame ? values[frame]! - values[frame - 1]! : 0
+    if (step > TURN / 2) turns -= TURN
+    else if (step < -TURN / 2) turns += TURN
+    out[frame] = (values[frame]! + turns) * DEGREES
+  }
+  return out
+}
+
+function motionOf(track: Track, perSecond: number): Motion {
+  if (track.motion) return track.motion
+  const frames = track.x.length
+  const part = new Int32Array(frames)
+  for (let frame = 1; frame < frames; frame++) part[frame] = part[frame - 1]! + (isLeap(track, frame) ? 1 : 0)
+  const [x, y, z] = [smoothed(track.x, part), smoothed(track.y, part), smoothed(track.z, part)]
+  const duck = new Float32Array(frames)
+  const steps = new Float32Array(frames)
+  const taken = new Int32Array(frames)
+  for (let frame = 0; frame < frames; frame++) {
+    const isDown = (track.flags[frame]! & 2) > 0 ? 1 : 0
+    duck[frame] = track.stance ? (track.stance[frame]! >> 4) / 15 : frame ? duck[frame - 1]! + (isDown - duck[frame - 1]!) * 0.45 : isDown
+    if (!frame) continue
+    const way = part[frame] === part[frame - 1] ? Math.hypot(x[frame]! - x[frame - 1]!, y[frame]! - y[frame - 1]!) : 0
+    steps[frame] = steps[frame - 1]! + way / mix(STRIDES[0], STRIDES[1], Math.min(1, (way * perSecond) / RUN))
+    taken[frame] = track.weapon[frame] === track.weapon[frame - 1] ? taken[frame - 1]! : frame
+  }
+  track.motion = { x, y, z, yaw: unwound(track.yaw), pitch: unwound(track.pitch), duck, steps, taken }
+  return track.motion
+}
+
+function curve(values: Float32Array, index: number, part: number, first: number, last: number): number {
+  const from = values[index]!
+  const to = values[Math.min(index + 1, last)]!
+  const step = to - from
+  const slope = (a: number, b: number) => (a * b > 0 ? (2 * a * b) / (a + b) : 0)
+  const before = slope(from - values[Math.max(index - 1, first)]!, step)
+  const after = slope(step, values[Math.min(index + 2, last)]! - to)
+  const [square, cube] = [part * part, part * part * part]
+  return (2 * cube - 3 * square + 1) * from + (cube - 2 * square + part) * before + (3 * square - 2 * cube) * to + (cube - square) * after
+}
+
+const NOTHING: readonly number[] = []
+
+export function poseAt({ rounds, frameTicks, weapons, loads, ticksPerSecond }: Recording, round: number, player: number, tick: number): Pose | null {
   const { from, frames, tracks } = rounds[round] ?? { from: 0, frames: 0, tracks: [] }
   const track = tracks[player]
   if (!track || !frames) return null
+  const motion = motionOf(track, ticksPerSecond / frameTicks)
   const exact = Math.min(Math.max((tick - from) / frameTicks, 0), frames - 1)
   const index = Math.floor(exact)
   const next = Math.min(index + 1, frames - 1)
   const flags = track.flags[index]!
-  const jumped = Math.hypot(track.x[next]! - track.x[index]!, track.y[next]! - track.y[index]!) > 100
-  const part = jumped ? 0 : exact - index
+  const stance = track.stance?.[index] ?? 0
+  const isBroken = next === index || isLeap(track, next)
+  const part = isBroken ? 0 : exact - index
+  const first = index > 0 && isLeap(track, index) ? index : 0
+  const last = part && next < frames - 1 && isLeap(track, next + 1) ? next : frames - 1
+  const at = (values: Float32Array) => (part ? curve(values, index, part, first, last) : values[index]!)
+  const speed = isBroken ? 0 : ticksPerSecond / frameTicks
+  const before = Math.max(index - 1, first)
+  const pace = (values: Float32Array) => ((values[next]! - values[before]!) / Math.max(1, next - before)) * speed
+  const alive = (flags & 1) > 0
+  const vz = pace(motion.z)
   return {
-    x: mix(track.x[index]!, track.x[next]!, part),
-    y: mix(track.y[index]!, track.y[next]!, part),
-    z: mix(track.z[index]!, track.z[next]!, part),
-    yaw: turn(track.yaw[index]!, track.yaw[next]!, part) * DEGREES,
-    pitch: mix(track.pitch[index]!, track.pitch[next]!, part) * DEGREES,
+    x: at(motion.x),
+    y: at(motion.y),
+    z: at(motion.z),
+    yaw: at(motion.yaw),
+    pitch: at(motion.pitch),
     health: track.health[index]!,
     armor: track.armor[index]!,
     weapon: weapons[track.weapon[index]!] ?? '',
     money: track.money[index]!,
-    alive: (flags & 1) > 0,
-    ducks: (flags & 2) > 0,
+    alive,
+    duck: mix(motion.duck[index]!, motion.duck[next]!, part),
     scoped: (flags & 4) > 0,
     bomb: (flags & 8) > 0,
     defusing: (flags & 16) > 0,
     kit: (flags & 32) > 0,
+    helmet: track.stance ? (stance & 4) > 0 : track.armor[index]! > 0,
+    airborne: track.stance ? (stance & 8) > 0 : Math.abs(vz) > FALLING,
+    zoom: flags & 4 ? Math.max(1, stance & 3) : 0,
+    ammo: track.ammo?.[index] ?? null,
+    reserve: track.reserve?.[index] ?? null,
+    load: loads?.[track.load?.[index] ?? -1] ?? NOTHING,
+    vx: pace(motion.x),
+    vy: pace(motion.y),
+    vz,
+    steps: mix(motion.steps[index]!, motion.steps[next]!, part),
+    drawn: tick - from - motion.taken[index]! * frameTicks,
   }
 }

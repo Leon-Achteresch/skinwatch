@@ -1,4 +1,6 @@
+use std::borrow::Borrow;
 use std::collections::HashMap;
+use std::hash::Hash;
 
 use parser::first_pass::parser_settings::{ParserInputs, rm_user_friendly_names};
 use parser::parse_demo::{DemoOutput, Parser, ParsingMode};
@@ -12,7 +14,7 @@ use crate::DemoError;
 pub const STEP: i32 = 2;
 const BLIND: &str = "player_blind";
 const FLASH_LATE: i32 = 8;
-const PROPS: [&str; 22] = [
+const PROPS: [&str; 27] = [
     "X",
     "Y",
     "Z",
@@ -35,6 +37,11 @@ const PROPS: [&str; 22] = [
     "has_defuser",
     "is_defusing",
     "flash_duration",
+    "active_weapon_ammo",
+    "total_ammo_left",
+    "zoom_lvl",
+    "has_helmet",
+    "is_airborne",
 ];
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -59,6 +66,12 @@ pub struct Cell {
     pub defusing: bool,
     pub bomb: bool,
     pub flash: f32,
+    pub ammo: u8,
+    pub reserve: u8,
+    pub zoom: u8,
+    pub helmet: bool,
+    pub airborne: bool,
+    pub load: u16,
 }
 
 pub struct Thrown {
@@ -76,6 +89,7 @@ pub struct Table {
     pub cells: Vec<Vec<Option<Cell>>>,
     pub areas: Vec<String>,
     pub weapons: Vec<String>,
+    pub loads: Vec<Vec<u32>>,
     pub thrown: Vec<Thrown>,
 }
 
@@ -109,6 +123,10 @@ impl<'a> Column<'a> {
 
     fn flag(self, row: usize) -> bool {
         self.number(row) != 0.0
+    }
+
+    fn byte(self, row: usize) -> u8 {
+        self.number(row).clamp(0.0, 255.0) as u8
     }
 
     fn id(self, row: usize) -> Option<u64> {
@@ -150,20 +168,29 @@ impl<'a> Column<'a> {
     }
 }
 
-#[derive(Default)]
-struct Names {
-    all: Vec<String>,
-    known: HashMap<String, u16>,
+struct Known<T> {
+    all: Vec<T>,
+    known: HashMap<T, u16>,
 }
 
-impl Names {
-    fn index(&mut self, name: &str) -> u16 {
-        if let Some(index) = self.known.get(name) {
+impl<T: Clone + Eq + Hash> Known<T> {
+    fn new() -> Self {
+        Self {
+            all: Vec::new(),
+            known: HashMap::new(),
+        }
+    }
+
+    fn index<Q: ToOwned<Owned = T> + Eq + Hash + ?Sized>(&mut self, value: &Q) -> u16
+    where
+        T: Borrow<Q>,
+    {
+        if let Some(index) = self.known.get(value) {
             return *index;
         }
-        let index = self.all.len() as u16;
-        self.all.push(name.into());
-        self.known.insert(name.into(), index);
+        let index = self.all.len().min(usize::from(u16::MAX)) as u16;
+        self.all.push(value.to_owned());
+        self.known.insert(value.to_owned(), index);
         index
     }
 }
@@ -334,6 +361,7 @@ pub fn load(bytes: &[u8]) -> Result<Table, DemoError> {
         cells: Vec::new(),
         areas: Vec::new(),
         weapons: Vec::new(),
+        loads: Vec::new(),
         thrown: thrown(&flying),
     };
     fill(&mut table, &output);
@@ -414,9 +442,15 @@ fn fill(table: &mut Table, output: &DemoOutput) {
         kit,
         defusing,
         flash,
+        ammo,
+        reserve,
+        zoom,
+        helmet,
+        airborne,
     ] = PROPS.map(column);
     let mut known: HashMap<u64, usize> = HashMap::new();
-    let (mut areas, mut weapons) = (Names::default(), Names::default());
+    let (mut areas, mut weapons) = (Known::<String>::new(), Known::<String>::new());
+    let mut loads = Known::<Vec<u32>>::new();
     let rows = tick.len();
     for row in 0..rows {
         let Some(id) = id.id(row).filter(|id| *id != 0) else {
@@ -453,8 +487,8 @@ fn fill(table: &mut Table, output: &DemoOutput) {
             yaw: yaw.float(row),
             pitch: pitch.float(row),
             speed: speed_x.float(row).hypot(speed_y.float(row)),
-            health: health.number(row).clamp(0.0, 255.0) as u8,
-            armor: armor.number(row).clamp(0.0, 255.0) as u8,
+            health: health.byte(row),
+            armor: armor.byte(row),
             alive: alive.flag(row),
             side,
             seen_by: watchers.fold(0, |mask, watcher| {
@@ -471,10 +505,17 @@ fn fill(table: &mut Table, output: &DemoOutput) {
             defusing: defusing.flag(row),
             bomb: carried.contains(&49),
             flash: flash.float(row),
+            ammo: ammo.byte(row),
+            reserve: reserve.byte(row),
+            zoom: zoom.byte(row).min(3),
+            helmet: helmet.flag(row),
+            airborne: airborne.flag(row),
+            load: loads.index(carried),
         });
     }
     table.areas = areas.all;
     table.weapons = weapons.all;
+    table.loads = loads.all;
 }
 
 impl Table {

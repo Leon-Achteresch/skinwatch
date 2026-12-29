@@ -9,6 +9,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
   resolve: { alias: { '@': new URL('./src', import.meta.url).pathname } },
+  optimizeDeps: { entries: ['index.html'] },
   server: {
     port: 1420,
     strictPort: true,

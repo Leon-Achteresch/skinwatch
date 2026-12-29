@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::Write;
 
 use flate2::Compression;
@@ -7,13 +8,16 @@ use skinwatch_matches::TICKS_PER_SECOND;
 
 use crate::analyze::Analysis;
 use crate::facts::SECOND;
-use crate::table::{Cell, STEP, Table, number};
+use crate::table::{Cell, STEP, Table, number, text};
 use crate::trace::{BEFORE, Flight};
-use crate::weapons::{shown_name, weapon_of};
+use crate::weapons::{Class, Weapon, ZEUS, shown_name, weapon_of};
 
 const MAGIC: &[u8; 4] = b"SKR1";
-const FRAME: i32 = 4;
+const FRAMES: [i32; 2] = [STEP, 2 * STEP];
+const LARGEST: usize = 2_800_000;
+const DUCK_STEPS: f32 = 15.0;
 const TURN: f32 = 32_768.0 / 180.0;
+const UNKNOWN: u8 = 255;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,6 +29,12 @@ struct Header<'a> {
     grenades: &'a [Flight],
     shots: Vec<(i32, u8)>,
     blinds: Vec<(i32, i32, u8)>,
+    extras: [&'static str; 4],
+    loads: &'a [Vec<u32>],
+    swings: Vec<(i32, u8)>,
+    reloads: Vec<(i32, u8)>,
+    plants: Vec<(i32, u8)>,
+    hurts: Vec<(i32, Option<u8>, u8, u8, bool)>,
 }
 
 #[derive(Serialize)]
@@ -47,6 +57,29 @@ fn flags(cell: &Cell) -> u8 {
     .fold(0, |all, (bit, is_set)| all | u8::from(is_set) << bit)
 }
 
+fn stance(cell: &Cell) -> u8 {
+    let duck = (cell.duck.clamp(0.0, 1.0) * DUCK_STEPS).round() as u8;
+    cell.zoom | u8::from(cell.helmet) << 2 | u8::from(cell.airborne) << 3 | duck << 4
+}
+
+fn reserves(cells: &[Cell]) -> Vec<u8> {
+    let mut known: HashMap<u16, u8> = HashMap::new();
+    let mut last = None;
+    let mut all = Vec::with_capacity(cells.len());
+    for cell in cells {
+        let before = known.get(&cell.weapon).copied().unwrap_or(UNKNOWN);
+        let was_told = before == 0 || (before != UNKNOWN && last == Some(cell.weapon));
+        let left = match cell.reserve {
+            0 if !was_told => UNKNOWN,
+            left => left.min(UNKNOWN - 1),
+        };
+        known.insert(cell.weapon, left);
+        last = Some(cell.weapon);
+        all.push(left);
+    }
+    all
+}
+
 fn delta(values: impl Iterator<Item = i16>, out: &mut Vec<u8>) {
     let values: Vec<i16> = values.collect();
     let steps = values
@@ -62,11 +95,20 @@ fn delta(values: impl Iterator<Item = i16>, out: &mut Vec<u8>) {
 }
 
 pub fn write(table: &Table, analysis: &Analysis) -> std::io::Result<Vec<u8>> {
+    let fine = pack(table, analysis, FRAMES[0])?;
+    if fine.len() <= LARGEST {
+        return Ok(fine);
+    }
+    pack(table, analysis, FRAMES[1])
+}
+
+fn pack(table: &Table, analysis: &Analysis, frame: i32) -> std::io::Result<Vec<u8>> {
     let mut body = Vec::new();
+    let mut extra = Vec::new();
     let mut spans = Vec::new();
     for round in &analysis.rounds {
         let from = (round.live - BEFORE).max(round.start) / STEP * STEP;
-        let ticks: Vec<i32> = (from..=round.until).step_by(FRAME as usize).collect();
+        let ticks: Vec<i32> = (from..=round.until).step_by(frame as usize).collect();
         for player in &analysis.order {
             let mut last = Cell::default();
             let cells: Vec<Cell> = ticks
@@ -96,6 +138,10 @@ pub fn write(table: &Table, analysis: &Analysis) -> std::io::Result<Vec<u8>> {
                 cells.iter().map(|cell| cell.money.min(30_000) as i16),
                 &mut body,
             );
+            extra.extend(cells.iter().map(|cell| cell.ammo));
+            extra.extend(reserves(&cells));
+            extra.extend(cells.iter().map(stance));
+            delta(cells.iter().map(|cell| cell.load as i16), &mut extra);
         }
         spans.push(Span {
             from,
@@ -107,12 +153,27 @@ pub fn write(table: &Table, analysis: &Analysis) -> std::io::Result<Vec<u8>> {
         place.map(|index| index as u8)
     };
     let named = |name: &'static str| table.events.iter().filter(move |event| event.name == name);
-    let shots = named("weapon_fire").filter_map(|event| {
-        let weapon = weapon_of(crate::table::text(event, "weapon"));
-        let by = table
-            .player(event, "user_steamid")
-            .filter(|_| weapon.is_gun())?;
-        Some((event.tick, shown(by)?))
+    let acts = |name: &'static str| {
+        named(name)
+            .filter_map(|event| Some((event.tick, shown(table.player(event, "user_steamid")?)?)))
+    };
+    let fired = |fits: fn(&Weapon) -> bool| {
+        named("weapon_fire")
+            .filter(move |event| fits(&weapon_of(text(event, "weapon"))))
+            .filter_map(|event| Some((event.tick, shown(table.player(event, "user_steamid")?)?)))
+            .collect::<Vec<_>>()
+    };
+    let hurts = named("player_hurt").filter_map(|event| {
+        let victim = shown(table.player(event, "user_steamid")?)?;
+        let by = table.player(event, "attacker_steamid").and_then(shown);
+        let damage = number(event, "dmg_health").clamp(0.0, 255.0) as u8;
+        Some((
+            event.tick,
+            by,
+            victim,
+            damage,
+            text(event, "hitgroup") == "head",
+        ))
     });
     let blinds = named("player_blind").filter_map(|event| {
         let ticks = (number(event, "blind_duration") * f64::from(SECOND)) as i32;
@@ -121,12 +182,18 @@ pub fn write(table: &Table, analysis: &Analysis) -> std::io::Result<Vec<u8>> {
     });
     let header = Header {
         ticks_per_second: TICKS_PER_SECOND,
-        frame_ticks: FRAME,
+        frame_ticks: frame,
         weapons: table.weapons.iter().map(|name| shown_name(name)).collect(),
         rounds: spans,
         grenades: &analysis.flights,
-        shots: shots.collect(),
+        shots: fired(|weapon| weapon.is_gun() || weapon.name == ZEUS),
         blinds: blinds.collect(),
+        extras: ["ammo", "reserve", "stance", "load"],
+        loads: &table.loads,
+        swings: fired(|weapon| weapon.class == Class::Knife),
+        reloads: acts("weapon_reload").collect(),
+        plants: acts("bomb_beginplant").collect(),
+        hurts: hurts.collect(),
     };
     let header = serde_json::to_vec(&header)?;
     let mut packed = GzEncoder::new(Vec::new(), Compression::best());
@@ -134,5 +201,34 @@ pub fn write(table: &Table, analysis: &Analysis) -> std::io::Result<Vec<u8>> {
     packed.write_all(&(header.len() as u32).to_le_bytes())?;
     packed.write_all(&header)?;
     packed.write_all(&body)?;
+    packed.write_all(&extra)?;
     packed.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_reserve_counts_only_after_the_game_told_one() {
+        let seen = [
+            (1, 0),
+            (1, 30),
+            (1, 0),
+            (2, 0),
+            (1, 0),
+            (2, 24),
+            (1, 0),
+            (2, 0),
+        ];
+        let cells = seen.map(|(weapon, reserve)| Cell {
+            weapon,
+            reserve,
+            ..Cell::default()
+        });
+        assert_eq!(
+            reserves(&cells),
+            [UNKNOWN, 30, 0, UNKNOWN, 0, 24, 0, UNKNOWN]
+        );
+    }
 }

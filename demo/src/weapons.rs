@@ -10,6 +10,8 @@ pub enum Class {
     Other,
 }
 
+pub const ZEUS: &str = "Zeus x27";
+
 pub struct Weapon {
     pub name: &'static str,
     pub class: Class,
@@ -62,7 +64,7 @@ pub fn weapon_of(id: &str) -> Weapon {
         "sawedoff" => weapon("Sawed-Off", Heavy, 210.0),
         "m249" => weapon("M249", Heavy, 195.0),
         "negev" => weapon("Negev", Heavy, 150.0),
-        "taser" => weapon("Zeus x27", Other, 220.0),
+        "taser" => weapon(ZEUS, Other, 220.0),
         "hegrenade" => weapon("Splittergranate", Grenade, 245.0),
         "inferno" | "molotov" | "incgrenade" => weapon("Feuer", Grenade, 245.0),
         "flashbang" => weapon("Blendgranate", Grenade, 245.0),

@@ -132,6 +132,7 @@ type MatchCommands =
 
 export function mockMatches({ now, empty, changed }: { now: number; empty: boolean; changed: () => void }): { [K in MatchCommands]: (args: Commands[K]['args']) => Commands[K]['result'] } {
   const missing = () => ({ code: 'not_found', message: 'Dieses Match gibt es nicht mehr.' }) satisfies AppError
+  const replays = new Map<string, string>()
   let games: MatchDetails[] = empty
     ? []
     : MAPS.map((map, index) => {
@@ -150,15 +151,18 @@ export function mockMatches({ now, empty, changed }: { now: number; empty: boole
   }
   return {
     list_matches: () => games.map(({ card }) => card),
-    save_match: ({ match: { report, playedAt, reference, title } }) => {
-      const card = { ...cardOf(report, playedAt ?? now), reference, title, me: null, team: null, stats: null, areas: [] }
+    save_match: ({ match: { report, replay, playedAt, reference, title } }) => {
+      const card = { ...cardOf(report, playedAt ?? now), reference, title, me: null, team: null, stats: null, areas: [], hasReplay: !!replay }
+      if (replay) replays.set(report.id, replay)
       games = [{ card, report, training: null, review: null, lessons: LESSONS }, ...games.filter((game) => game.card.id !== report.id)]
       changed()
       return card
     },
     get_match: ({ id }) => structuredClone(find(id)),
-    get_replay: () => {
-      throw missing()
+    get_replay: ({ id }) => {
+      const replay = replays.get(id)
+      if (!replay) throw missing()
+      return replay
     },
     remove_match: ({ id }) => {
       games = games.filter(({ card }) => card.id !== id)

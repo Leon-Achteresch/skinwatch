@@ -24,6 +24,7 @@ const NAMES: Record<string, string> = {
   cs_italy: 'Italy',
 }
 export const RADAR_SIZE = 1024
+const LIGHT_VERSION = 1
 const FOREVER = { staleTime: Infinity, gcTime: Infinity, retry: false } as const
 
 export const mapName = (map: string) => {
@@ -47,6 +48,7 @@ const asDataUrl = (blob: Blob) =>
   })
 
 export const loadWalls = async (map: string) => (await load(`${map}.mesh`)).arrayBuffer()
+export const loadWorld = async (map: string): Promise<ArrayBuffer | null> => load(`${map}.world?v=${LIGHT_VERSION}`).then((answer) => answer.arrayBuffer(), () => null)
 const loadPicture = async (name: string) => asDataUrl(await (await load(`${name}.webp`)).blob())
 
 export const useMapPlaces = () =>
@@ -54,6 +56,7 @@ export const useMapPlaces = () =>
 export const useMapPlace = (map: string) => useMapPlaces().data?.[map]
 export const useMapPicture = (name: string) => useQuery({ queryKey: ['map-picture', name], queryFn: () => loadPicture(name), ...FOREVER })
 export const useWalls = (map: string) => useQuery({ queryKey: ['map-walls', map], queryFn: () => loadWalls(map), ...FOREVER, gcTime: 60_000 })
+export const useWorld = (map: string) => useQuery({ queryKey: ['map-world', map], queryFn: () => loadWorld(map), ...FOREVER, gcTime: 60_000 })
 
 export const onRadar = ({ x, y, scale }: MapPlace, [atX, atY]: readonly number[]) => ({
   left: (atX! - x) / scale / RADAR_SIZE,
