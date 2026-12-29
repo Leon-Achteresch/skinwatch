@@ -21,7 +21,7 @@ export function NetAmount({ netCents, className }: { netCents: number; className
         {label}
       </motion.p>
       <p aria-hidden className={cx('money font-semibold tracking-tight whitespace-nowrap', className)}>
-        <AnimatedMoney cents={cents} format={amountOnly} /> <span className="text-dim font-medium">€</span>
+        <AnimatedMoney cents={cents} format={amountOnly} rolls /> <span className="text-dim font-medium">€</span>
       </p>
       <p aria-live="polite" aria-atomic className="sr-only">
         {`${label}: ${formatMoney(cents)}`}
@@ -111,9 +111,9 @@ export function ResultCard({ plan, busy, failed, onRetry, onShowSteps }: {
       {hasSteps && (
         <div className="border-line mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 border-t pt-4">
           <dl className="flex flex-wrap gap-x-6 gap-y-3">
-            <Fact label="Gebühren, schon eingerechnet" cents={plan.feesCents} />
+            <Fact label="Gebühren inklusive" cents={plan.feesCents} />
             <Fact label="Vorab nötig" cents={plan.upfrontCents} />
-            {saved !== null && saved > 0 && <Fact label="gespart gegenüber nur einer Seite" cents={saved} accent />}
+            {saved !== null && saved > 0 && <Fact label="Gespart durch mehrere Seiten" cents={saved} accent />}
           </dl>
           <Button variant="primary" className="ml-auto max-md:w-full" onClick={onShowSteps}>
             So gehst du vor <ArrowDown className="size-3.5" aria-hidden />

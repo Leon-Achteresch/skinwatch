@@ -1,4 +1,4 @@
-import { Bell, Check, ChevronDown, Lightbulb, Lock, ReceiptText, Trash2, TrendingDown, TrendingUp, TriangleAlert } from 'lucide-react'
+import { Bell, ChevronDown, Lightbulb, Lock, ReceiptText, Trash2, TrendingDown, TrendingUp, TriangleAlert } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ReactNode, useId, useState } from 'react'
 import type { Offer } from '@/bindings/Offer'
@@ -9,7 +9,7 @@ import type { WatchEntry } from '@/bindings/WatchEntry'
 import { Button } from '@/components/ui/Button'
 import { MoneyInput, Toggle } from '@/components/ui/Controls'
 import { Badge, ItemName, PriceRange, Skeleton } from '@/components/ui/Display'
-import { AnimatedMoney, ListRow, Reveal } from '@/components/ui/Motion'
+import { AnimatedMoney, ListRow, Reveal, Tick } from '@/components/ui/Motion'
 import { lockText } from '@/features/inventory/model'
 import { describeSignal } from '@/features/skin/signal'
 import { useWorthMore } from '@/features/skin/specimen'
@@ -91,6 +91,8 @@ export function EntryRow({ entry, plan, planPending, options, insights, onUpdate
   const alerting = entry.alertEnabled && entry.targetCents !== null
   const warnings = warningsOf(offers)
   const hints = warnings.filter((warning) => warningTone(warning) === 'neutral')
+  const signalIsGood = signal?.mood === 'good'
+  const good = [reached && 'Ziel erreicht', signalIsGood && signal.title].filter(Boolean).join(' · ')
 
   return (
     <ListRow>
@@ -129,9 +131,10 @@ export function EntryRow({ entry, plan, planPending, options, insights, onUpdate
                 <ChevronDown className="size-3" aria-hidden />
               </motion.span>
             </button>
-            {range && range.sites > 1 && (
-              <span className="money text-dim text-[11px]" title={`Von bis über ${range.sites} Seiten, pro Stück nach Gebühren`}>
-                <PriceRange lowCents={range.lowCents} highCents={range.highCents} />
+            {good && (
+              <span title={signalIsGood ? signal.text : undefined} className="text-accent flex items-center gap-1 text-[11px]">
+                {reached ? <Tick className="size-3" /> : <TrendingUp className="size-3" aria-hidden />}
+                {good}
               </span>
             )}
           </div>
@@ -148,11 +151,6 @@ export function EntryRow({ entry, plan, planPending, options, insights, onUpdate
                 {entry.side === 'sell' ? `Es fehlen ${formatMoney(gapCents)}` : `${formatMoney(gapCents)} zu teuer`}
               </span>
             )}
-            {reached && (
-              <Badge tone="accent">
-                <Check className="size-3" aria-hidden /> Ziel erreicht
-              </Badge>
-            )}
             {placed && reached === false && !reason && <Badge>{REASON_TEXT.targetNotReached}</Badge>}
             {lock && (
               <Badge tone="warn">
@@ -160,9 +158,9 @@ export function EntryRow({ entry, plan, planPending, options, insights, onUpdate
                 {lock}
               </Badge>
             )}
-            {signal && (signal.mood === 'good' || signal.mood === 'bad') && (
-              <Badge tone={signal.mood === 'good' ? 'accent' : 'warn'} title={signal.text}>
-                {insight!.signal.trendBps! < 0 ? <TrendingDown className="size-3" aria-hidden /> : <TrendingUp className="size-3" aria-hidden />}
+            {signal?.mood === 'bad' && (
+              <Badge tone="warn" title={signal.text}>
+                <TrendingDown className="size-3" aria-hidden />
                 {signal.title}
               </Badge>
             )}
@@ -186,11 +184,6 @@ export function EntryRow({ entry, plan, planPending, options, insights, onUpdate
               ))}
           </div>
         </div>
-        {tip && (
-          <p className="text-soft money col-start-2 mt-2 flex items-start gap-1.5 text-xs leading-4">
-            <Lightbulb className="text-accent size-3.5 shrink-0" aria-hidden /> {tip}
-          </p>
-        )}
         <div id={settingsId} className="relative z-10 col-span-2">
           <Reveal show={open}>
             <div className="border-line mt-3 border-t pt-2">
@@ -218,6 +211,18 @@ export function EntryRow({ entry, plan, planPending, options, insights, onUpdate
               <Setting label="Im Plan mitrechnen">
                 <Toggle label={`Im Plan mitrechnen, ${name}`} checked={entry.inPlan} onChange={(inPlan) => change({ inPlan })} />
               </Setting>
+              {range && range.sites > 1 && (
+                <Setting label="Spanne" hint={`Über ${range.sites} Seiten, pro Stück nach Gebühren`}>
+                  <span className="money text-right">
+                    <PriceRange lowCents={range.lowCents} highCents={range.highCents} />
+                  </span>
+                </Setting>
+              )}
+              {tip && (
+                <p className="text-soft money flex items-start gap-2 py-2 text-xs leading-4">
+                  <Lightbulb className="text-accent size-3.5 shrink-0" aria-hidden /> {tip}
+                </p>
+              )}
               <div className="mt-1 flex items-center justify-between gap-3">
                 <span className="text-dim text-[11px]">{hints.map((warning) => WARNING_TEXT[warning]).join(' · ')}</span>
                 <Button variant="ghost" className="shrink-0" aria-label={`Entfernen, ${name}`} onClick={() => onRemove(entry)}>

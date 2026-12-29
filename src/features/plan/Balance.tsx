@@ -3,8 +3,8 @@ import { useEffect } from 'react'
 import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { Plan } from '@/bindings/Plan'
 import type { Side } from '@/bindings/Side'
-import { ItemImage } from '@/components/ui/Display'
 import { AnimatedMoney } from '@/components/ui/Motion'
+import { OwnImage } from '@/features/inventory/OwnImage'
 import { cx } from '@/lib/cx'
 
 const HALF_BEAM = 84
@@ -86,7 +86,7 @@ function Pan({ lean, direction, items, className }: { lean: MotionValue<number>;
               transition={{ type: 'spring', visualDuration: 0.4, bounce: 0.45 }}
               className="flex drop-shadow-[0_3px_3px_rgb(0_0_0/0.6)]"
             >
-              <ItemImage src={item.imageUrl} className="h-10 w-13 bg-transparent! [&_img]:p-0!" />
+              <OwnImage name={direction === -1 ? item.name : null} src={item.imageUrl} className="h-10 w-13 bg-transparent! [&_img]:p-0!" />
             </motion.span>
           ))}
         </AnimatePresence>

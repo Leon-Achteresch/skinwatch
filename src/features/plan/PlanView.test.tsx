@@ -259,6 +259,7 @@ describe('PlanView', () => {
   it('stores options and computes the plan with them', async () => {
     const { call, user } = renderPlan()
     await user.click(await screen.findByRole('radio', { name: 'Sofort verkaufen' }))
+    await user.click(screen.getByRole('button', { name: /^Regeln/ }))
     await user.click(screen.getByRole('radio', { name: '2' }))
     await user.click(screen.getByRole('switch', { name: 'Nur bestätigte Gebühren' }))
     const planOptions = { maxMarkets: 2, instantOnly: true, confirmedFeesOnly: true, onlyRegistered: false }
@@ -297,13 +298,29 @@ describe('PlanView', () => {
 it('shows each row with the span over all pages and keeps its settings closed', async () => {
   const { user } = renderPlan()
   const row = (await screen.findByRole('button', { name: `Details zu ${BLAZE}` })).closest('li')!
-  await waitFor(() => expect(row).toHaveTextContent(/von 535,81\s€ bis 596,52\s€/))
+  await waitFor(() => expect(row).toHaveTextContent('Ziel erreicht'))
   expect(screen.queryByRole('textbox', { name: `Menge, ${BLAZE}` })).not.toBeInTheDocument()
   const settings = screen.getByRole('button', { name: `Einstellen, ${BLAZE}` })
   expect(settings).toHaveTextContent(/^1 Stück · mind\. 580,00\s€$/)
   await user.click(settings)
   expect(settings).toHaveAttribute('aria-expanded', 'true')
   expect(screen.getByRole('textbox', { name: `Menge, ${BLAZE}` })).toBeVisible()
+  expect(row).toHaveTextContent(/von 535,81\s€ bis 596,52\s€/)
+})
+
+it('ticks off steps, remembers them and leads to the next one', async () => {
+  localStorage.clear()
+  const { user } = renderPlan()
+  const mark = await screen.findByRole('checkbox', { name: `Erledigt, ${BLAZE}` })
+  await user.click(mark)
+  expect(mark).toBeChecked()
+  expect(screen.getByText(/^1 von \d erledigt$/)).toBeVisible()
+  cleanup()
+  renderPlan()
+  expect(await screen.findByRole('checkbox', { name: `Erledigt, ${BLAZE}` })).toBeChecked()
+  await userEvent.click(screen.getByRole('checkbox', { name: `Erledigt, ${BLAZE}` }))
+  expect(screen.queryByText(/erledigt$/)).not.toBeInTheDocument()
+  localStorage.clear()
 })
 
 describe('groupByMarket', () => {

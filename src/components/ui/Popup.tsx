@@ -121,3 +121,19 @@ export const InfoPopup = ({ label, children }: { label: string; children: ReactN
     {children}
   </Popup>
 )
+
+export const Count = ({ value }: { value: number }) => (
+  <AnimatePresence>
+    {value > 0 && (
+      <motion.span
+        aria-hidden
+        initial={{ scale: 0 }}
+        animate={{ scale: 1 }}
+        exit={{ scale: 0 }}
+        className="bg-accent text-on-accent money -mr-1.5 flex size-4.5 items-center justify-center rounded-full text-[10px] font-semibold"
+      >
+        {value}
+      </motion.span>
+    )}
+  </AnimatePresence>
+)

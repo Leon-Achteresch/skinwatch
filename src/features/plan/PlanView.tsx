@@ -109,7 +109,7 @@ function PlanContent({
           <ResultSkeleton />
         )}
       </Rise>
-      <Rise index={2}>
+      <Rise index={2} className="relative z-20">
         <PlanOptionsBar options={options} onChange={setOptions} />
       </Rise>
       <div className="grid gap-3 desk:grid-cols-2">

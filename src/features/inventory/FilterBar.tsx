@@ -1,9 +1,8 @@
 import { LayoutGrid, Rows3, Search, SlidersHorizontal } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
 import { type ReactNode, useId, useMemo } from 'react'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import { Segmented, TextInput, Toggle } from '@/components/ui/Controls'
-import { PILL_FACE, Popup, PopupRow } from '@/components/ui/Popup'
+import { Count, PILL_FACE, Popup, PopupRow } from '@/components/ui/Popup'
 import type { Layout } from './InventoryItems'
 import { categoriesOf, countFilters, type Filter, type Sort } from './model'
 
@@ -53,19 +52,7 @@ export function FilterBar({ items, filter, onChange, layout, onLayout }: {
         face={
           <>
             <SlidersHorizontal aria-hidden /> <span className="max-[359px]:sr-only">Filter</span>
-            <AnimatePresence>
-              {active > 0 && (
-                <motion.span
-                  aria-hidden
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  exit={{ scale: 0 }}
-                  className="bg-accent text-on-accent money -mr-1.5 flex size-4.5 items-center justify-center rounded-full text-[10px] font-semibold"
-                >
-                  {active}
-                </motion.span>
-              )}
-            </AnimatePresence>
+            <Count value={active} />
           </>
         }
       >
