@@ -5,6 +5,7 @@ import { isPadded } from '@/lib/images'
 
 const CARD = 'button, a, li, article, [role=listitem], [role=row]'
 const PICTURE = 'img[data-item]'
+const PLACED = '[data-placed]'
 const FRESH_MS = 800
 const LOAD_LIMIT_MS = 1_500
 const EMPTY_INSET = 20
@@ -37,7 +38,7 @@ export function settledBox(node: Element): Box {
   let { left, top, width, height } = node.getBoundingClientRect()
   for (let mover: Element | null = node; mover; mover = mover.parentElement) {
     const { transform } = getComputedStyle(mover)
-    if (transform === 'none') continue
+    if (transform === 'none' || mover.matches(PLACED)) continue
     const { a: scale, e: x, f: y } = new DOMMatrix(transform)
     if (!scale) continue
     const box = mover === node ? { left, top, width, height } : mover.getBoundingClientRect()
@@ -100,6 +101,8 @@ const loaded = async (frame: Element) => {
 export function Landing({ home, className, children }: { home?: () => Element | null | undefined; className?: string; children: ReactNode }) {
   const frame = useRef<HTMLSpanElement>(null)
   const origin = useRef<HTMLImageElement | null>(null)
+  const outbound = useRef<{ ghost?: HTMLElement; stop: () => void } | null>(null)
+  const inbound = useRef<(() => void) | null>(null)
   const isPresent = useIsPresent()
   const reduced = useReducedMotion()
 
@@ -111,51 +114,68 @@ export function Landing({ home, className, children }: { home?: () => Element | 
     if (target.contains(image) || !isOnScreen(from)) return
     origin.current = image
     target.style.opacity = '0'
-    let ghost: HTMLElement | undefined
-    let done = false
-    const finish = () => {
-      done = true
-      ghost?.remove()
+    let shown = false
+    const show = () => {
+      if (shown) return
+      shown = true
       target.style.opacity = ''
       image.style.visibility = ''
     }
     const start = requestAnimationFrame(() => {
       const hero = target.querySelector(PICTURE)
       const to = hero ? pictureBox(hero) : pictureBox(target, EMPTY_INSET)
-      if (!isOnScreen(to)) return finish()
-      const launched = launch(image.currentSrc || image.src, from, to, THERE)
-      ghost = launched.ghost
+      if (!isOnScreen(to)) return show()
+      const { ghost, flight } = launch(image.currentSrc || image.src, from, to, THERE)
+      trip.ghost = ghost
       image.style.visibility = 'hidden'
-      void launched.flight.then(async () => {
+      void flight.then(async () => {
         await loaded(target)
-        if (done) return
-        target.style.opacity = ''
-        image.style.visibility = ''
-        await animate(launched.ghost, { opacity: 0 }, { duration: 0.18 })
-        launched.ghost.remove()
+        show()
+        await animate(ghost, { opacity: 0 }, { duration: 0.18 })
+        ghost.remove()
       })
     })
-    return () => {
-      cancelAnimationFrame(start)
-      finish()
+    const trip: { ghost?: HTMLElement; stop: () => void } = {
+      stop: () => {
+        cancelAnimationFrame(start)
+        show()
+        trip.ghost?.remove()
+      },
     }
+    outbound.current = trip
+    return trip.stop
   }, [reduced])
 
   useEffect(() => {
+    if (isPresent) {
+      inbound.current?.()
+      inbound.current = null
+      return
+    }
     const image = home ? home()?.querySelector<HTMLImageElement>(PICTURE) : origin.current
     const target = frame.current
-    if (isPresent || !image?.isConnected || !target || reduced) return
+    if (!canFly || inbound.current || !image?.isConnected || !target || reduced) return
     const to = pictureBox(image)
     if (!isOnScreen(to)) return
     const hero = target.querySelector<HTMLImageElement>(PICTURE)
-    const from = hero ? pictureBox(hero) : pictureBox(target, EMPTY_INSET)
+    const airborne = outbound.current?.ghost
+    const from = airborne?.isConnected ? airborne.getBoundingClientRect() : hero ? pictureBox(hero) : pictureBox(target, EMPTY_INSET)
+    outbound.current?.stop()
     const { ghost, flight } = launch(image.currentSrc || image.src, from, to, BACK)
     target.style.visibility = 'hidden'
     image.style.visibility = 'hidden'
-    void flight.then(() => {
+    let landed = false
+    const land = () => {
+      if (landed) return
+      landed = true
       image.style.visibility = ''
       ghost.remove()
-    })
+    }
+    inbound.current = () => {
+      target.style.visibility = ''
+      land()
+    }
+    void flight.then(land)
   }, [isPresent, reduced, home])
 
   return (

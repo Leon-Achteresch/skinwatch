@@ -3,7 +3,7 @@ import type { PlanStep } from '@/bindings/PlanStep'
 
 const KEY = 'skinwatch.plan.done'
 
-export const stepKey = ({ side, item, offer, quantity }: PlanStep) => [side, item.name, offer.marketId, quantity].join('|')
+export const stepKey = ({ entryId, item, offer, quantity }: PlanStep) => [entryId, item.name, offer.marketId, offer.instant ? 'now' : 'listed', quantity].join('|')
 
 function read(): string[] {
   try {
@@ -20,8 +20,12 @@ export function useDoneSteps(steps: PlanStep[]) {
   const done = marked.filter((key) => known.includes(key))
   const toggle = (key: string) => {
     const next = done.includes(key) ? done.filter((other) => other !== key) : [...done, key]
-    localStorage.setItem(KEY, JSON.stringify(next))
     setMarked(next)
+    try {
+      localStorage.setItem(KEY, JSON.stringify(next))
+    } catch {
+      return
+    }
   }
   return { done, toggle }
 }

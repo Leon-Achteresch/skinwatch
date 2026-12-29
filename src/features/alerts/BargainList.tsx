@@ -143,7 +143,7 @@ function Deal({ bargain, index, openItem, onOffer, onAdd }: {
         </button>
       </div>
       <div className="mt-2.5 flex items-end gap-2">
-        <p title={`${formatCount(weekSales)} Verkäufe pro Woche, Preis ${formatAgo(offer.fetchedAt)}`} className="money min-w-0 flex-1">
+        <p className="money min-w-0 flex-1">
           <span className="text-lg leading-6 font-semibold">{formatMoney(offer.totalCents)}</span>{' '}
           <s className="text-dim text-xs">
             <span className="sr-only">statt </span>
@@ -156,7 +156,10 @@ function Deal({ bargain, index, openItem, onOffer, onAdd }: {
           <ArrowUpRight className="size-3.5" aria-hidden />
         </Button>
       </div>
-      {gain !== null && <p className="text-dim money mt-1.5 text-[11px] leading-4">Weiterverkauf nach 7 Tagen: +{formatMoney(gain)}</p>}
+      <p className="text-dim money mt-1.5 text-[11px] leading-4">
+        {formatCount(weekSales)} Verkäufe pro Woche · {formatAgo(offer.fetchedAt)}
+        {gain !== null && <span className="block">Weiterverkauf nach 7 Tagen: +{formatMoney(gain)}</span>}
+      </p>
     </motion.li>
   )
 }

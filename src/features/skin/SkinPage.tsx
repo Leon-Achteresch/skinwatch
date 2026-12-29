@@ -10,6 +10,7 @@ import { Badge, Card, EmptyState, ItemImage, MarketName, PriceRange, Skeleton } 
 import { Shine, useTilt } from '@/components/ui/Effects'
 import { Landing } from '@/components/ui/Flight'
 import { Rise } from '@/components/ui/Motion'
+import { openerBehind } from '@/components/ui/Overlay'
 import { isCase } from '@/features/cases/model'
 import { OfferList, type OfferMode } from '@/features/compare/OfferList'
 import { PriceHistory } from '@/features/compare/PriceHistory'
@@ -46,7 +47,7 @@ interface Notice {
 }
 
 export function SkinPage({ name: opened, onClose, onShowPlan = onClose }: { name: string; onClose: () => void; onShowPlan?: () => void }) {
-  const [opener] = useState(() => document.activeElement)
+  const [opener] = useState(() => openerBehind(document.activeElement))
   const [name, setName] = useState(opened)
   const [chosen, setChosen] = useState<Side | null>(null)
   const [chosenMode, setSellMode] = useState<Exclude<OfferMode, 'buy'> | null>(null)

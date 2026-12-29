@@ -83,8 +83,8 @@ export function OwnedCard({ owned, openItem, onShowPlan }: { owned: InventoryIte
 }
 
 function OwnedRow({ copy, onView }: { copy: InventoryItem; onView: () => void }) {
-  const { item, assetId, quantity, floatValue, paintSeed, bestSellCents } = copy
-  const isSpecial = useWorthMore(copy)
+  const { item, assetId, quantity, marketable, floatValue, paintSeed, bestSellCents } = copy
+  const isSpecial = useWorthMore(marketable && floatValue !== null ? copy : undefined)
   const what = floatValue === null ? `${quantity} Stück` : `Float ${formatFloat(floatValue)}`
   const facts = [
     item.name.includes('StatTrak') && 'StatTrak™',
@@ -109,6 +109,7 @@ function OwnedRow({ copy, onView }: { copy: InventoryItem; onView: () => void })
         </span>
         <span className="money text-right">
           {bestSellCents !== null && <span className="block font-medium">{formatPayout(bestSellCents)}</span>}
+          {bestSellCents !== null && quantity > 1 && <span className="text-dim block text-[11px] leading-4">je Stück</span>}
           <Gain owned={copy} />
         </span>
       </motion.button>

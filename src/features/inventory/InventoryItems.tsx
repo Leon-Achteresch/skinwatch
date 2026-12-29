@@ -100,6 +100,7 @@ export function InventoryItems({ page, items, layout, selection, listedNames, wa
                 aria-setsize={isTable ? undefined : items.length}
                 aria-posinset={isTable ? undefined : position}
                 data-piece={owned.assetId}
+                data-placed
                 className={cx('absolute top-0 px-1.5 transition-[transform,left] duration-300 ease-out motion-reduce:transition-none', !isTable && 'pb-3')}
                 style={{
                   width: `${100 / columns}%`,
@@ -142,10 +143,9 @@ function GridCard({ owned, amount, listed, warning, marketId, selecting, delay, 
       {...entering}
       {...pointer}
       style={style}
-      whileHover={{ y: -4 }}
       whileTap={{ scale: 0.98 }}
       className={cx(
-        'group group/shine bg-surface relative flex h-full flex-col overflow-hidden rounded-2xl border transition-colors',
+        'group group/shine bg-surface relative flex h-full flex-col overflow-hidden rounded-2xl border transition-[border-color,translate] duration-200 hover:-translate-y-1 motion-reduce:transition-none',
         amount ? 'border-accent' : 'border-line hover:border-idle',
       )}
     >

@@ -220,7 +220,7 @@ export function OfferList({ offers, mode, onOpen }: { offers: Offer[]; mode: Off
       )}
       {risky.length > 0 && (
         <Fold
-          key={mode}
+          key={`${mode}-${!best}`}
           open={!best}
           className="border-line -mx-2 mt-2 border-t pt-2"
           label={

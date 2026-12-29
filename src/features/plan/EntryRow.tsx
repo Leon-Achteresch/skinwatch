@@ -92,6 +92,7 @@ export function EntryRow({ entry, plan, planPending, options, insights, onUpdate
   const warnings = warningsOf(offers)
   const hints = warnings.filter((warning) => warningTone(warning) === 'neutral')
   const signalIsGood = signal?.mood === 'good'
+  const [Good, Bad] = entry.side === 'sell' ? [TrendingUp, TrendingDown] : [TrendingDown, TrendingUp]
   const good = [reached && 'Ziel erreicht', signalIsGood && signal.title].filter(Boolean).join(' · ')
 
   return (
@@ -133,7 +134,7 @@ export function EntryRow({ entry, plan, planPending, options, insights, onUpdate
             </button>
             {good && (
               <span title={signalIsGood ? signal.text : undefined} className="text-accent flex items-center gap-1 text-[11px]">
-                {reached ? <Tick className="size-3" /> : <TrendingUp className="size-3" aria-hidden />}
+                {reached ? <Tick className="size-3" /> : <Good className="size-3" aria-hidden />}
                 {good}
               </span>
             )}
@@ -160,7 +161,7 @@ export function EntryRow({ entry, plan, planPending, options, insights, onUpdate
             )}
             {signal?.mood === 'bad' && (
               <Badge tone="warn" title={signal.text}>
-                <TrendingDown className="size-3" aria-hidden />
+                <Bad className="size-3" aria-hidden />
                 {signal.title}
               </Badge>
             )}

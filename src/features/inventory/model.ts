@@ -121,6 +121,11 @@ export function sellChanges(items: InventoryItem[], selection: Selection, entrie
   })
 }
 
+export function isAllListed(items: InventoryItem[], entries: WatchEntry[], name: string): boolean {
+  const listed = entries.filter((entry) => entry.side === 'sell' && entry.item.name === name)
+  return !!listed[0]?.inPlan && countPieces(items.filter(({ item }) => item.name === name)) <= sum(listed.map(({ quantity }) => quantity))
+}
+
 export function marketWarnings(markets: MarketStatus[]): ReadonlyMap<string, string> {
   return new Map(
     markets.flatMap(({ info, fees, health }) => {

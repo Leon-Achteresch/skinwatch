@@ -13,6 +13,13 @@ const SLIDE = { ...SPRING, bounce: 0 }
 const LEAVE = { duration: 0.2, ease: [0.4, 0, 1, 1] } as const
 const BACKDROP = { opacity: 0 }
 
+const openers = new WeakMap<Element, Element | null>()
+
+export function openerBehind(element: Element | null): Element | null {
+  const dialog = element?.closest('dialog')
+  return dialog ? openerBehind(openers.get(dialog) ?? null) : element
+}
+
 export function Dialog({ open, onClose, label, side = 'center', className, children }: {
   open: boolean
   onClose: () => void
@@ -29,6 +36,7 @@ export function Dialog({ open, onClose, label, side = 'center', className, child
     const dialog = ref.current
     if (!open || !dialog) return
     const opener = document.activeElement
+    openers.set(dialog, opener)
     dialog.removeAttribute('open')
     dialog.showModal()
     const detachHost = attachHost(dialog)

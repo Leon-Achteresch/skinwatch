@@ -13,6 +13,7 @@ import { type Backend, setBackend } from '@/lib/api'
 import { formatMoney } from '@/lib/format'
 import { createMockBackend } from '@/lib/mock'
 import { createQueryClient } from '@/lib/queries'
+import { stepKey } from './useDoneSteps'
 import { groupByMarket } from './model'
 import { PlanView } from './PlanView'
 
@@ -321,6 +322,16 @@ it('ticks off steps, remembers them and leads to the next one', async () => {
   await userEvent.click(screen.getByRole('checkbox', { name: `Erledigt, ${BLAZE}` }))
   expect(screen.queryByText(/erledigt$/)).not.toBeInTheDocument()
   localStorage.clear()
+})
+
+it('keeps a tick to its own entry and way of selling', async () => {
+  const { steps } = await createMockBackend().call('compute_plan', {
+    options: { maxMarkets: null, instantOnly: false, confirmedFeesOnly: false },
+  })
+  const step = steps[0]!
+  const instant = { ...step, offer: { ...step.offer, instant: !step.offer.instant } }
+  const later = { ...step, entryId: step.entryId + 100 }
+  expect(new Set([step, instant, later].map(stepKey)).size).toBe(3)
 })
 
 describe('groupByMarket', () => {

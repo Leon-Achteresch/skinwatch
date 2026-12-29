@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronLeft, ChevronRight, Lock, ReceiptText, Tag } from 'lucide-react'
+import { ArrowRight, ChevronLeft, ChevronRight, Lock, ReceiptText, Tag, TriangleAlert } from 'lucide-react'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { type ReactNode, useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import type { InventoryItem } from '@/bindings/InventoryItem'
@@ -19,10 +19,10 @@ import { decorOptions } from '@/features/tryon/model'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { formatCount, formatPayout, splitName } from '@/lib/format'
-import { useCommand, useEntries, useMarketIds, useSkin } from '@/lib/queries'
+import { useAppState, useCommand, useEntries, useMarketIds, useSkin } from '@/lib/queries'
 import { wearNamed } from '@/lib/skins'
 import { gainOf } from './depot'
-import { holdText } from './model'
+import { holdText, isAllListed, marketWarnings } from './model'
 import { Gain, PaidInput } from './PaidInput'
 import { useAddToSell } from './useAddToSell'
 
@@ -245,6 +245,7 @@ function Facts({ owned }: { owned: InventoryItem }) {
 function Worth({ owned }: { owned: InventoryItem }) {
   const { marketable, bestSellCents, bestSellMarket, patientSellCents, patientSellMarket, instantSellCents, quantity } = owned
   const ids = useMarketIds()
+  const warning = marketWarnings(useAppState().data?.markets ?? []).get(bestSellMarket ?? '')
   if (!marketable) return <p className="text-soft text-[15px]">Nicht verkaufbar</p>
   if (bestSellCents === null) return <p className="text-soft text-[15px]">Preis unbekannt</p>
   const others = [
@@ -260,6 +261,11 @@ function Worth({ owned }: { owned: InventoryItem }) {
       {bestSellMarket && (
         <p className="text-soft mt-0.5 text-xs">
           <MarketName id={ids.get(bestSellMarket)} name={bestSellMarket} /> <span className="text-dim">nach Gebühren</span>
+        </p>
+      )}
+      {warning && (
+        <p className="text-warn mt-1.5 flex items-center gap-1.5 text-xs">
+          <TriangleAlert className="size-3.5 shrink-0" aria-hidden /> {warning}
         </p>
       )}
       {others.length > 0 && (
@@ -356,7 +362,7 @@ function Actions({ owned, stock, onShowPlan, onCompare }: { owned: InventoryItem
   const { assetId, item, quantity, marketable } = owned
   const add = useAddToSell(stock)
   const toast = useToast()
-  const listed = useEntries().data?.some((entry) => entry.side === 'sell' && entry.item.name === item.name)
+  const listed = isAllListed(stock, useEntries().data ?? [], item.name)
   const failed = (text: string) => toast({ tone: 'error', text })
   const sell = () =>
     add.mutate(new Map([[assetId, quantity]]), {

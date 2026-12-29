@@ -51,7 +51,7 @@ const today = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric'
 function Greeting(props: ViewProps) {
   const me = useMe()
   return (
-    <Rise className="flex flex-wrap items-center gap-x-4 gap-y-3 pt-2 max-md:pt-0 max-md:not-has-[[data-nudge]]:hidden">
+    <Rise className="flex flex-wrap items-center gap-x-4 gap-y-3 pt-2 max-md:pt-0 max-md:not-has-[[data-nudge],dialog]:hidden">
       <motion.button
         type="button"
         aria-label="Dein Profil"

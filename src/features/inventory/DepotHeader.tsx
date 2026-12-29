@@ -190,10 +190,11 @@ export function Movement({ cents, label }: { cents: number; label: string }) {
   )
 }
 
-function Tile({ label, value, extra, tone, own, note, onClick, hint }: {
+function Tile({ label, value, extra, caveat, tone, own, note, onClick, hint }: {
   label: string
   value: string
   extra?: ReactNode
+  caveat?: string | false
   tone?: string
   own?: boolean
   note: string
@@ -203,9 +204,10 @@ function Tile({ label, value, extra, tone, own, note, onClick, hint }: {
   const content = (
     <>
       <span className="text-dim block truncate text-[11px] leading-4">{label}</span>
-      <span className="money flex min-w-0 items-center gap-1.5">
+      <span className={cx('money flex min-w-0 items-center gap-x-1.5', caveat && 'max-md:flex-wrap')}>
         <span className={cx('truncate text-[15px] leading-6 font-semibold max-md:text-sm', own && 'own-money', tone)}>{value}</span>
         <span className="contents max-md:hidden">{extra}</span>
+        {caveat && <span className="text-dim shrink-0 text-[11px] leading-4 max-md:w-full">{caveat}</span>}
       </span>
       <span className="sr-only">{note}</span>
     </>
@@ -233,7 +235,8 @@ function InstantTile({ balance: { instantCents, patientCents, withoutBuyer } }: 
       label="Sofort verkaufen"
       value={instantCents ? `≈ ${formatRoundMoney(instantCents)}` : 'unbekannt'}
       own={!!instantCents}
-      note={!instantCents ? 'Kein Sofortkäufer bekannt' : withoutBuyer ? `${less} · ${formatCount(withoutBuyer)} ohne Käufer` : less}
+      caveat={!!instantCents && withoutBuyer > 0 && `${formatCount(withoutBuyer)} ohne Käufer`}
+      note={instantCents ? less : 'Kein Sofortkäufer bekannt'}
     />
   )
 }

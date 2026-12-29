@@ -71,8 +71,8 @@ export function SignalCard({ signal, side, isSpecial }: { signal: SaleSignal; si
             <span className={cx('font-semibold', TITLE[mood])}>{title}.</span> <span className="text-soft">{text}</span>
           </Swap>
         </p>
-        <p title={market || undefined} className="text-dim money mt-0.5 text-[11px] leading-4">
-          {[trend, salesPace(signal.monthSales)].filter(Boolean).join(' · ')}
+        <p className="text-dim money mt-0.5 text-[11px] leading-4">
+          {[trend, salesPace(signal.monthSales), market].filter(Boolean).join(' · ')}
         </p>
       </div>
     </section>

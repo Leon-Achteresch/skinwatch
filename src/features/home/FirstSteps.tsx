@@ -31,7 +31,8 @@ export function FirstSteps({ goTo, openSearch, place }: ViewProps & { place: 'ca
   const profile = useProfile().data
   const account = useAccount().data
   const { installed, way } = useInstall()
-  const [hidden, setHidden] = useState(() => localStorage.getItem(KEY) !== null)
+  const [dismissed, setDismissed] = useState(false)
+  const hidden = dismissed || localStorage.getItem(KEY) !== null
   const [editing, setEditing] = useState(false)
   const [ticking, setTicking] = useState(false)
   const [open, setOpen] = useState(false)
@@ -52,7 +53,7 @@ export function FirstSteps({ goTo, openSearch, place }: ViewProps & { place: 'ca
   const shown = !hidden && done < steps.length
   const hide = () => {
     localStorage.setItem(KEY, 'hidden')
-    setHidden(true)
+    setDismissed(true)
   }
   const left = steps.length - done
   const summary = left === 1 ? 'Nur noch einer' : `Noch ${left} bis alles läuft`

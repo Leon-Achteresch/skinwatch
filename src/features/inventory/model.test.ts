@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import type { WatchEntry } from '@/bindings/WatchEntry'
-import { filterItems, holdText, lockText, NO_FILTER, sellChanges, summarize } from './model'
+import { filterItems, holdText, isAllListed, lockText, NO_FILTER, sellChanges, summarize } from './model'
 
 const owned = (assetId: string, name: string, patch: Partial<InventoryItem> = {}): InventoryItem => ({
   assetId,
@@ -96,6 +96,15 @@ test('never lists more than you own and keeps the target price', () => {
   expect(sellChanges(items, both, [listed('AK', 5)])).toEqual([{ assetIds: ['a', 'b'], added: 0, skipped: 2 }])
   expect(sellChanges(items, both, [listed('AK', 2, { inPlan: false })])[0]?.update).toMatchObject({ quantity: 2, inPlan: true })
   expect(sellChanges(items, both, [listed('AK', 2, { side: 'buy' })])[0]?.create).toMatchObject({ quantity: 2 })
+})
+
+test('a second copy can still be listed until every piece is', () => {
+  const items = [owned('a', 'AK'), owned('b', 'AK'), owned('c', 'M4')]
+  expect(isAllListed(items, [], 'AK')).toBe(false)
+  expect(isAllListed(items, [listed('AK', 1)], 'AK')).toBe(false)
+  expect(isAllListed(items, [listed('AK', 2)], 'AK')).toBe(true)
+  expect(isAllListed(items, [listed('AK', 2, { inPlan: false })], 'AK')).toBe(false)
+  expect(isAllListed(items, [listed('AK', 2, { side: 'buy' })], 'AK')).toBe(false)
 })
 
 test('a skin is locked only while every owned unit is locked', () => {
