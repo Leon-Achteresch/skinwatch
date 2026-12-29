@@ -157,7 +157,7 @@ function Deal({ bargain, index, openItem, onOffer, onAdd }: {
         </Button>
       </div>
       <p className="text-dim money mt-1.5 text-[11px] leading-4">
-        {formatCount(weekSales)} Verkäufe pro Woche · {formatAgo(offer.fetchedAt)}
+        {formatCount(weekSales)} Verkäufe pro Woche · Preis {formatAgo(offer.fetchedAt)}
         {gain !== null && <span className="block">Weiterverkauf nach 7 Tagen: +{formatMoney(gain)}</span>}
       </p>
     </motion.li>

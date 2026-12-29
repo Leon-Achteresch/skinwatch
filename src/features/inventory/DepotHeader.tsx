@@ -204,10 +204,10 @@ function Tile({ label, value, extra, caveat, tone, own, note, onClick, hint }: {
   const content = (
     <>
       <span className="text-dim block truncate text-[11px] leading-4">{label}</span>
-      <span className={cx('money flex min-w-0 items-center gap-x-1.5', caveat && 'max-md:flex-wrap')}>
+      <span className={cx('money flex min-w-0 items-center gap-x-1.5', caveat && 'max-desk:flex-wrap')}>
         <span className={cx('truncate text-[15px] leading-6 font-semibold max-md:text-sm', own && 'own-money', tone)}>{value}</span>
         <span className="contents max-md:hidden">{extra}</span>
-        {caveat && <span className="text-dim shrink-0 text-[11px] leading-4 max-md:w-full">{caveat}</span>}
+        {caveat && <span className="text-dim shrink-0 text-[11px] leading-4 max-desk:w-full">{caveat}</span>}
       </span>
       <span className="sr-only">{note}</span>
     </>

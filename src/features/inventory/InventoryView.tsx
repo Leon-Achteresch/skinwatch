@@ -18,7 +18,7 @@ import { FilterBar } from './FilterBar'
 import { type FirstPage, InventoryImport } from './InventoryImport'
 import { InventoryItems, type Layout } from './InventoryItems'
 import { InventoryProblem, ProblemBanner } from './InventoryProblem'
-import { type Filter, filterItems, hiddenText, marketWarnings, NO_FILTER, type Selection, summarize } from './model'
+import { type Filter, filterItems, hiddenText, isAllListed, marketWarnings, NO_FILTER, type Selection, summarize } from './model'
 import { Movers } from './Movers'
 import { OwnPieceDialog } from './OwnPieceDialog'
 import { SelectionBar } from './SelectionBar'
@@ -167,8 +167,8 @@ function LoadedInventory({ inventory, markets, problem, reloading, onReload, onI
   const toast = useToast()
   const visible = useMemo(() => filterItems(items, filter), [items, filter])
   const listedNames = useMemo(
-    () => new Set(entries.data?.filter((entry) => entry.side === 'sell').map((entry) => entry.item.name)),
-    [entries.data],
+    () => new Set(entries.data?.map((entry) => entry.item.name).filter((name) => isAllListed(items, entries.data, name))),
+    [entries.data, items],
   )
   const warnings = useMemo(() => marketWarnings(markets), [markets])
   const summary = summarize(items, selection)

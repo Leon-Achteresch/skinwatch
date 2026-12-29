@@ -17,7 +17,7 @@ export function OwnInventoryButton({ variant = 'primary', look = 'button', class
     void load.mutateAsync(undefined).then(
       () => {
         onDone?.()
-        toast({ tone: 'info', text: 'Gesperrte Skins sind jetzt dabei' })
+        if (!onDone || look === 'action') toast({ tone: 'info', text: 'Gesperrte Skins sind jetzt dabei' })
       },
       (error) => {
         if (errorCode(error) !== 'login_cancelled') toast({ tone: 'error', text: errorMessage(error) })

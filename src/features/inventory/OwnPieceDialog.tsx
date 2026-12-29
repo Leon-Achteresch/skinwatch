@@ -362,12 +362,15 @@ function Actions({ owned, stock, onShowPlan, onCompare }: { owned: InventoryItem
   const { assetId, item, quantity, marketable } = owned
   const add = useAddToSell(stock)
   const toast = useToast()
-  const listed = isAllListed(stock, useEntries().data ?? [], item.name)
+  const entries = useEntries().data ?? []
+  const listed = isAllListed(stock, entries, item.name)
+  const hasOther = entries.some((entry) => entry.side === 'sell' && entry.inPlan && entry.item.name === item.name)
   const failed = (text: string) => toast({ tone: 'error', text })
   const sell = () =>
     add.mutate(new Map([[assetId, quantity]]), {
       onError: (error) => failed(errorMessage(error)),
-      onSuccess: ({ failed: refused, reason }) => refused > 0 && failed(reason),
+      onSuccess: ({ added, failed: refused, reason }) =>
+        refused ? failed(reason) : toast({ tone: 'info', text: `${formatCount(added)} Stück im Verkauf`, action: { label: 'Zum Plan', run: onShowPlan } }),
     })
   if (!marketable) return null
   return (
@@ -379,7 +382,7 @@ function Actions({ owned, stock, onShowPlan, onCompare }: { owned: InventoryItem
           </>
         ) : (
           <>
-            <Tag className="size-3.5" aria-hidden /> Verkaufen
+            <Tag className="size-3.5" aria-hidden /> {hasOther ? 'Auch verkaufen' : 'Verkaufen'}
           </>
         )}
         {add.isSuccess && listed && <Burst reach={70} />}

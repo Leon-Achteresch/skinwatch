@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { PlanStep } from '@/bindings/PlanStep'
 
 const KEY = 'skinwatch.plan.done'
+const MOST = 200
 
 export const stepKey = ({ entryId, item, offer, quantity }: PlanStep) => [entryId, item.name, offer.marketId, offer.instant ? 'now' : 'listed', quantity].join('|')
 
@@ -19,7 +20,7 @@ export function useDoneSteps(steps: PlanStep[]) {
   const known = steps.map(stepKey)
   const done = marked.filter((key) => known.includes(key))
   const toggle = (key: string) => {
-    const next = done.includes(key) ? done.filter((other) => other !== key) : [...done, key]
+    const next = marked.includes(key) ? marked.filter((other) => other !== key) : [...marked, key].slice(-MOST)
     setMarked(next)
     try {
       localStorage.setItem(KEY, JSON.stringify(next))

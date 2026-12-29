@@ -166,7 +166,7 @@ function GridCard({ owned, amount, listed, warning, marketId, selecting, delay, 
         <OpenButton owned={owned} onOpen={onOpen} className="after:rounded-2xl">
           <ItemName item={item} />
         </OpenButton>
-        <div className="money flex items-center gap-1.5">
+        <div className="money flex h-6 flex-wrap items-center gap-x-1.5 overflow-hidden">
           <Proceeds owned={owned} className="min-w-0 truncate text-[16px] leading-6 font-semibold" />
           {owned.bestSellMarket && (
             <span title={`Am meisten auf ${owned.bestSellMarket}`} className="flex">
