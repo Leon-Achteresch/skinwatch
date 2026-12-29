@@ -220,7 +220,7 @@ fn adopt(connection: &Connection, data: AccountData) -> rusqlite::Result<Adopted
             .iter()
             .any(|known| (&known.name, &known.picks) == (&given.name, &given.picks));
         if !is_known {
-            let id = looks::next_id(&looks);
+            let id = looks::next_id(&looks, given.updated_at);
             looks.push(StoredLook { id, ..given });
         }
     }

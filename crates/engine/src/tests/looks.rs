@@ -187,6 +187,9 @@ async fn a_look_keeps_the_verdicts_until_a_skin_is_replaced() {
         app.engine.remove_look(saved.id).await.unwrap_err().code,
         "not_found"
     );
+    let fresh = draft(None, vec![pick(FEVER)]);
+    let fresh = app.engine.save_look(fresh).await.unwrap();
+    assert_ne!(fresh.id, saved.id);
 }
 
 #[tokio::test(start_paused = true)]

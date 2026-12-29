@@ -93,8 +93,9 @@ pub fn store(connection: &Connection, all: &[StoredLook]) -> rusqlite::Result<()
     db::put(connection, KEY, &json(&all))
 }
 
-pub fn next_id(all: &[StoredLook]) -> i64 {
-    all.iter().map(|known| known.id).max().unwrap_or_default() + 1
+pub fn next_id(all: &[StoredLook], at: UnixMs) -> i64 {
+    let last = all.iter().map(|known| known.id).max();
+    at.max(last.unwrap_or_default() + 1)
 }
 
 fn picture_key(id: i64, weapon: &str) -> String {
@@ -347,7 +348,7 @@ impl Engine {
                     judged(known.past, known.picks),
                     note.or(known.note),
                 ),
-                None => (next_id(&all), Vec::new(), note),
+                None => (next_id(&all, now), Vec::new(), note),
             };
             let picks = skins.into_iter().map(|pick| {
                 let place = past.iter().rposition(|answer| answer.name == pick.name);

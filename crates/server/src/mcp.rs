@@ -257,7 +257,11 @@ pub async fn answer(
     };
     let waits = request.params["name"].as_str().is_some_and(looks::waits);
     let turn = match waits {
-        true => shared.wait_turn(&device).map(|permit| permit.map(Arc::new)),
+        true => {
+            drop(turn);
+            let permit = shared.wait_turn(&device);
+            permit.map(|permit| permit.map(Arc::new))
+        }
         false => Ok(turn),
     };
     let is_crowded = turn.is_err();

@@ -30,11 +30,11 @@ const VIEWS: { value: View; label: string }[] = [
 export function SuggestionsView(props: ViewProps) {
   const looks = useLooks()
   const [chosenId, setChosenId] = useState(props.look ?? null)
-  const [opened, setOpened] = useState(props.look)
+  const [visit, setVisit] = useState(props.visit)
   const [drafts, setDrafts] = useState<Record<number, Draft>>({})
   const [asking, setAsking] = useState(false)
-  if (opened !== props.look) {
-    setOpened(props.look)
+  if (visit !== props.visit) {
+    setVisit(props.visit)
     setChosenId(props.look ?? chosenId)
   }
   if (!looks.data) {
@@ -106,7 +106,8 @@ function Fitting({ look, looks, draft, onDraft, onSent, onChoose, onAsk, goTo, c
   }
   const judge = (place: Place, name: string, verdict: Verdict) => {
     const { [place.id]: current, ...others } = worn
-    const next = verdict.liked ? name : verdict.liked === false && current === name ? undefined : current
+    const isNew = verdicts[name]?.liked !== verdict.liked
+    const next = isNew && verdict.liked ? name : isNew && verdict.liked === false && current === name ? undefined : current
     onDraft({ verdicts: { ...draft.verdicts, [name]: verdict }, worn: next ? { ...others, [place.id]: next } : others })
   }
   const judgeWhole = (verdict: Verdict) => onDraft({ whole: verdict })

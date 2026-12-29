@@ -898,6 +898,10 @@ fn a_cheap_sale_says_that_it_needs_a_new_account() {
     let entries = [entry(1, Side::Sell, asks(&[("new", 400)]))];
     let spread = crate::plan(&entries, &ANY, &markets, NOW);
     assert_eq!(reasons(&spread), [(1, UnplacedReason::NewAccount)]);
+    let balance_only = [with_account(steam()), market("new", free_market())];
+    let both = [entry(1, Side::Sell, asks(&[("steam", 400), ("new", 400)]))];
+    let spread = crate::plan(&both, &ANY, &balance_only, NOW);
+    assert_eq!(reasons(&spread), [(1, UnplacedReason::NewAccount)]);
     let there = crate::one_site_plan(&entries, &ANY, &markets, "new", NOW);
     assert_eq!(steps(&there), [(1, "new", 1)]);
 }

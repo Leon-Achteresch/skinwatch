@@ -379,20 +379,28 @@ fn unplaced_reason(
 }
 
 fn needs_new_account(candidate: &Candidate, markets: &[MarketTerms]) -> bool {
-    let mut offers = candidate.offers.iter();
-    markets.iter().any(|market| market.registered)
-        && offers.all(|offer| !markets[offer.lot.site].registered)
+    let side = candidate.entry.side;
+    let is_known = |offer: &PlanOffer| {
+        markets[offer.lot.site].registered && stands_alone(side, offer, markets)
+    };
+    side == Side::Sell
+        && markets.iter().any(|market| market.registered)
+        && can_stand_alone(candidate, markets)
+        && !candidate.offers.iter().any(is_known)
 }
 
 fn can_stand_alone(candidate: &Candidate, markets: &[MarketTerms]) -> bool {
-    candidate.offers.iter().any(|offer| {
-        let fees = &markets[offer.lot.site].fees;
-        let cents = offer.lot.unit_cents * Cents::from(offer.lot.units);
-        match candidate.entry.side {
-            Side::Sell => payout(cents, fees) > 0,
-            Side::Buy => !is_order_too_small(cents, fees),
-        }
-    })
+    let mut offers = candidate.offers.iter();
+    offers.any(|offer| stands_alone(candidate.entry.side, offer, markets))
+}
+
+fn stands_alone(side: Side, offer: &PlanOffer, markets: &[MarketTerms]) -> bool {
+    let fees = &markets[offer.lot.site].fees;
+    let cents = offer.lot.unit_cents * Cents::from(offer.lot.units);
+    match side {
+        Side::Sell => payout(cents, fees) > 0,
+        Side::Buy => !is_order_too_small(cents, fees),
+    }
 }
 
 fn only_the_payout_minimum_blocks(candidate: &Candidate, markets: &[MarketTerms]) -> bool {

@@ -102,6 +102,12 @@ test('a new look is announced and opens from there', async () => {
   expect(await screen.findByText('Claude schlägt vor: Ganz neu')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Ansehen' }))
   expect(await screen.findByRole('heading', { name: 'Ganz neu' })).toBeVisible()
+  await user.click(screen.getByRole('radio', { name: /Pink und Schwarz/ }))
+  const { id } = (await mock.call('list_looks')).find(({ name }) => name === 'Ganz neu')!
+  await act(async () => void (await mock.call('save_look', { look: { id, name: 'Noch besser', note: null, author: 'Claude', skins } })))
+  expect(await screen.findByText('Claude schlägt vor: Noch besser')).toBeVisible()
+  await user.click(screen.getAllByRole('button', { name: 'Ansehen' }).at(-1)!)
+  expect(await screen.findByRole('heading', { name: 'Noch besser' })).toBeVisible()
   history.replaceState(null, '', '/')
 })
 
@@ -183,6 +189,7 @@ test('a disliked skin is no longer worn', async () => {
   const { user, call } = show()
   await user.click(await screen.findByRole('button', { name: `${SNAKE} gefällt mir` }))
   await user.click(screen.getByRole('button', { name: `${SNAKE} gefällt mir nicht` }))
+  expect(screen.getByText('Neo-Noir + Vice')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Als Loadout' }))
   await waitFor(() => expect(argsOf(call, 'save_loadout')).toHaveLength(1))
   const [{ loadout }] = argsOf(call, 'save_loadout') as [{ loadout: { slots: { skin: string | null }[] } }]

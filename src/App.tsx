@@ -53,6 +53,7 @@ export interface ViewProps {
   section?: SettingsSection
   tab?: AlertTab
   look?: number
+  visit?: number
   covered?: boolean
 }
 
@@ -366,6 +367,7 @@ export function App() {
                     section={viewId === 'settings' ? (spot as SettingsSection) : undefined}
                     tab={viewId === 'alerts' ? (spot as AlertTab) : undefined}
                     look={typeof spot === 'number' ? spot : undefined}
+                    visit={place.visit}
                     covered={skin !== null}
                   />
                 )}
