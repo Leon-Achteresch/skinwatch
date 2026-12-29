@@ -60,10 +60,8 @@ export function Dial({ trendBps, side }: { trendBps: number | null; side: Side }
 
 export function SignalCard({ signal, side, isSpecial }: { signal: SaleSignal; side: Side; isSpecial: boolean }) {
   const { mood, title, text } = describeSignal(signal, side, isSpecial)
-  const facts = [
-    signal.trendBps !== null && `${formatTrend(signal.trendBps)} gegenüber 30 Tagen`,
-    signal.marketTrendBps !== null && `alle Skins ${formatTrend(signal.marketTrendBps)}`,
-  ].filter(Boolean)
+  const trend = signal.trendBps !== null && `${formatTrend(signal.trendBps)} gegenüber 30 Tagen`
+  const market = signal.marketTrendBps !== null && `Alle Skins zusammen: ${formatTrend(signal.marketTrendBps)}`
   return (
     <section aria-label="Preislage" className="border-line bg-surface flex items-center gap-3.5 rounded-2xl border py-3 pr-4 pl-3">
       <Dial trendBps={mood === 'unknown' ? null : signal.trendBps} side={side} />
@@ -73,7 +71,9 @@ export function SignalCard({ signal, side, isSpecial }: { signal: SaleSignal; si
             <span className={cx('font-semibold', TITLE[mood])}>{title}.</span> <span className="text-soft">{text}</span>
           </Swap>
         </p>
-        <p className="text-dim money mt-0.5 text-[11px] leading-4">{[...facts, salesPace(signal.monthSales)].join(' · ')}</p>
+        <p title={market || undefined} className="text-dim money mt-0.5 text-[11px] leading-4">
+          {[trend, salesPace(signal.monthSales)].filter(Boolean).join(' · ')}
+        </p>
       </div>
     </section>
   )

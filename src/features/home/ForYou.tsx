@@ -8,11 +8,12 @@ import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import type { Plan } from '@/bindings/Plan'
 import type { SkinInsight } from '@/bindings/SkinInsight'
-import { ItemImage, Skeleton } from '@/components/ui/Display'
+import { Skeleton } from '@/components/ui/Display'
 import { Rise } from '@/components/ui/Motion'
 import { savedPercent, splitBargains } from '@/features/alerts/bargains'
 import { lockDays, openingText } from '@/features/alerts/locks'
 import { tradedNames } from '@/features/inventory/model'
+import { OwnImage } from '@/features/inventory/OwnImage'
 import { movers } from '@/features/inventory/trend'
 import { netResult } from '@/features/plan/model'
 import { cx } from '@/lib/cx'
@@ -161,7 +162,7 @@ function Tips({ options, openItem, goTo }: Pick<ViewProps, 'openItem' | 'goTo'> 
 
 const TONE = { good: 'text-accent', warn: 'text-warn' }
 
-function TipCard({ tip: { icon: Icon, label, title, text, tone, item }, index, onOpen }: { tip: Tip; index: number; onOpen: () => void }) {
+function TipCard({ tip: { icon: Icon, label, title, text, tone, item, leadsTo }, index, onOpen }: { tip: Tip; index: number; onOpen: () => void }) {
   return (
     <li className="flex max-md:w-[76%] max-md:shrink-0 max-md:snap-start">
       <Rise index={index + 2} className="flex w-full">
@@ -176,7 +177,7 @@ function TipCard({ tip: { icon: Icon, label, title, text, tone, item }, index, o
         >
           <span aria-hidden className="absolute inset-0 -z-10 opacity-25 [background:radial-gradient(75%_90%_at_100%_100%,currentColor,transparent)] light:opacity-20" />
           <motion.span aria-hidden variants={{ rest: { rotate: -4, scale: 1 }, hover: { rotate: 2, scale: 1.09 } }} className="absolute right-1 bottom-1 -z-10 flex">
-            <ItemImage src={item?.imageUrl ?? null} size="large" className="h-20 w-28 bg-transparent!" />
+            <OwnImage name={leadsTo === 'locks' ? (item?.name ?? null) : null} src={item?.imageUrl ?? null} size="large" className="h-22 w-30 bg-transparent!" />
           </motion.span>
           <span className="text-soft flex items-center gap-1.5 text-xs font-medium">
             <Icon className={cx('size-3.5', tone ? TONE[tone] : 'text-soft')} aria-hidden />

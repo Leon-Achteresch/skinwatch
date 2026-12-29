@@ -2,14 +2,17 @@ import { AtSign, ChevronRight, KeyRound, Link2, type LucideIcon, MonitorDown, Sc
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
 import type { ViewProps } from '@/App'
-import { IconButton } from '@/components/ui/Button'
+import { Button, IconButton } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Display'
 import { Ring } from '@/components/ui/Effects'
-import { ListRow, Rise } from '@/components/ui/Motion'
+import { ListRow, Rise, Tick } from '@/components/ui/Motion'
+import { Dialog, DialogHeader } from '@/components/ui/Overlay'
 import { AccountsDialog } from '@/features/markets/Accounts'
 import { ProfileEditor } from '@/features/profile/ProfileEditor'
+import { cx } from '@/lib/cx'
 import { useInstall } from '@/lib/install'
 import { useAccount, useAppState, useEntries, useProfile } from '@/lib/queries'
+import { Nudge } from './Nudge'
 
 const KEY = 'skinwatch.steps'
 const SHOWN = 3
@@ -22,7 +25,7 @@ interface Step {
   run: () => void
 }
 
-export function FirstSteps({ goTo, openSearch }: ViewProps) {
+export function FirstSteps({ goTo, openSearch, place }: ViewProps & { place: 'card' | 'pill' }) {
   const state = useAppState().data
   const entries = useEntries().data
   const profile = useProfile().data
@@ -31,6 +34,7 @@ export function FirstSteps({ goTo, openSearch }: ViewProps) {
   const [hidden, setHidden] = useState(() => localStorage.getItem(KEY) !== null)
   const [editing, setEditing] = useState(false)
   const [ticking, setTicking] = useState(false)
+  const [open, setOpen] = useState(false)
   if (!state || !entries || !profile || !account) return null
 
   const steps: Step[] = [
@@ -50,21 +54,27 @@ export function FirstSteps({ goTo, openSearch }: ViewProps) {
     localStorage.setItem(KEY, 'hidden')
     setHidden(true)
   }
+  const left = steps.length - done
+  const summary = left === 1 ? 'Nur noch einer' : `Noch ${left} bis alles läuft`
+  const isNew = state.account === null || !entries.length
+  const progress = (
+    <Ring value={done / steps.length} className="size-10">
+      <span className="money text-[11px] font-semibold">
+        {done}/{steps.length}
+      </span>
+    </Ring>
+  )
   return (
     <>
       <AnimatePresence>
-        {shown && (
+        {shown && isNew && place === 'card' && (
           <Rise key="steps" index={2} role="region" aria-label="Erste Schritte" className="max-desk:order-1" exit={{ opacity: 0, scale: 0.96 }}>
             <Card className="p-1.5">
               <header className="flex items-center gap-3 px-2.5 pt-2 pb-2.5">
-                <Ring value={done / steps.length} className="size-10">
-                  <span className="money text-[11px] font-semibold">
-                    {done}/{steps.length}
-                  </span>
-                </Ring>
+                {progress}
                 <div className="min-w-0 flex-1">
                   <h2 className="font-semibold">Erste Schritte</h2>
-                  <p className="text-dim text-xs">{steps.length - done === 1 ? 'Nur noch einer' : `Noch ${steps.length - done} bis alles läuft`}</p>
+                  <p className="text-dim text-xs">{summary}</p>
                 </div>
                 <IconButton label="Erste Schritte ausblenden" onClick={hide}>
                   <X />
@@ -84,28 +94,74 @@ export function FirstSteps({ goTo, openSearch }: ViewProps) {
           </Rise>
         )}
       </AnimatePresence>
+      {shown && !isNew && place === 'pill' && (
+        <Nudge
+          onClick={() => setOpen(true)}
+          icon={
+            <Ring value={done / steps.length} className="size-5">
+              <span className="sr-only">{`${done} von ${steps.length} geschafft, `}</span>
+            </Ring>
+          }
+        >
+          {left === 1 ? 'Noch ein Schritt' : `Noch ${left} Schritte`}
+        </Nudge>
+      )}
+      <Dialog open={open} onClose={() => setOpen(false)} label="Erste Schritte" className="w-[min(440px,94vw)]">
+        <DialogHeader title="Erste Schritte" onClose={() => setOpen(false)} />
+        <div className="p-2">
+          <div className="flex items-center gap-3 px-2.5 pt-2 pb-3">
+            {progress}
+            <p className="text-soft flex-1">{summary}</p>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setOpen(false)
+                hide()
+              }}
+            >
+              Ausblenden
+            </Button>
+          </div>
+          <ul>
+            {steps.map((step) => (
+              <StepRow
+                key={step.title}
+                {...step}
+                run={() => {
+                  setOpen(false)
+                  step.run()
+                }}
+              />
+            ))}
+          </ul>
+        </div>
+      </Dialog>
       <AccountsDialog open={ticking} onClose={() => setTicking(false)} />
       <ProfileEditor open={editing} onClose={() => setEditing(false)} />
     </>
   )
 }
 
-const StepRow = ({ icon: Icon, title, text, run }: Step) => (
+const StepRow = ({ icon: Icon, title, text, done, run }: Step) => (
   <ListRow>
     <motion.button
       type="button"
+      disabled={done}
       onClick={run}
       whileTap={{ scale: 0.98 }}
-      className="hover:bg-raised flex min-h-12 w-full items-center gap-3 rounded-xl px-2.5 py-1.5 text-left"
+      className="enabled:hover:bg-raised flex min-h-12 w-full items-center gap-3 rounded-xl px-2.5 py-1.5 text-left"
     >
-      <span className="bg-raised text-soft flex size-8 shrink-0 items-center justify-center rounded-full">
-        <Icon className="size-4" aria-hidden />
+      <span className={cx('flex size-8 shrink-0 items-center justify-center rounded-full', done ? 'bg-accent/15 text-accent' : 'bg-raised text-soft')}>
+        {done ? <Tick className="size-4" /> : <Icon className="size-4" aria-hidden />}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium">{title}</span>
+        <span className={cx('block truncate font-medium', done && 'text-soft')}>
+          {title}
+          {done && <span className="sr-only">, geschafft</span>}
+        </span>
         <span className="text-dim block truncate text-[11px] leading-4">{text}</span>
       </span>
-      <ChevronRight className="text-dim size-4 shrink-0" aria-hidden />
+      {!done && <ChevronRight className="text-dim size-4 shrink-0" aria-hidden />}
     </motion.button>
   </ListRow>
 )

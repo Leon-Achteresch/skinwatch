@@ -5,6 +5,7 @@ import type { Skin } from '@/bindings/Skin'
 import type { SkinVariant } from '@/bindings/SkinVariant'
 import type { Decorated } from '@/components/ui/Decor'
 import { Badge, ItemImage } from '@/components/ui/Display'
+import { Landing } from '@/components/ui/Flight'
 import { ActivePill, Independent } from '@/components/ui/Motion'
 import { Dialog, DialogHeader } from '@/components/ui/Overlay'
 import { Look } from '@/features/tryon/Look'
@@ -56,14 +57,16 @@ function Viewer({ title, piece, skin, current, siblings, solid, own, onChange, o
       </DialogHeader>
       {solid && !failed ? (
         <>
-          <SkinStage
-            name={piece.name}
-            options={{ float: String(floatOf(piece, skin?.details ?? null)), seed: String(piece.seed), ...decorOptions(piece) }}
-            label={`${title} in 3D, drehen mit A und D`}
-            picture={<ItemImage src={imageUrl} size="full" decor={piece} className="mx-auto size-full max-w-4xl bg-transparent! p-6 max-md:p-2" />}
-            onError={() => setFailed(true)}
-            className="bg-canvas min-h-0 flex-1"
-          />
+          <Landing className="bg-canvas min-h-0 flex-1">
+            <SkinStage
+              name={piece.name}
+              options={{ float: String(floatOf(piece, skin?.details ?? null)), seed: String(piece.seed), ...decorOptions(piece) }}
+              label={`${title} in 3D, drehen mit A und D`}
+              picture={<ItemImage src={imageUrl} size="full" decor={piece} className="mx-auto size-full max-w-4xl bg-transparent! p-6 max-md:p-2" />}
+              onError={() => setFailed(true)}
+              className="size-full"
+            />
+          </Landing>
           {skin?.details && (
             <div className="border-line border-t px-4 py-3">
               <Look piece={piece} current={current} skin={{ ...skin, variants: siblings }} onChange={onChange} />
@@ -72,7 +75,9 @@ function Viewer({ title, piece, skin, current, siblings, solid, own, onChange, o
         </>
       ) : (
         <>
-          <Picture name={name} imageUrl={imageUrl} decor={piece} className={solid ? 'min-h-0 flex-1' : 'aspect-[4/3] max-h-[62vh]'} />
+          <Landing className={cx('w-full', solid ? 'min-h-0 flex-1' : 'aspect-[4/3] max-h-[62vh]')}>
+            <Picture name={name} imageUrl={imageUrl} decor={piece} className="size-full" />
+          </Landing>
           {siblings.length > 1 && (
             <div role="radiogroup" aria-label="Zustand im Bild" className="border-line grid auto-cols-fr grid-flow-col gap-1 border-t p-2">
               {siblings.map((variant) => {
@@ -112,7 +117,7 @@ function Picture({ name, imageUrl, decor, className }: { name: string; imageUrl:
   const frame = useRef<HTMLDivElement>(null)
   const dragged = useRef(false)
   return (
-    <div ref={frame} className={cx('bg-canvas relative w-full overflow-hidden', className)}>
+    <div ref={frame} className={cx('bg-canvas relative overflow-hidden', className)}>
       <motion.button
         type="button"
         aria-label={zoomed ? 'Bild verkleinern' : 'Bild heranholen'}

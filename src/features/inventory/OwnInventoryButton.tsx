@@ -7,7 +7,7 @@ import { useCommand } from '@/lib/queries'
 
 export function OwnInventoryButton({ variant = 'primary', look = 'button', className, onDone }: {
   variant?: 'primary' | 'secondary'
-  look?: 'button' | 'action'
+  look?: 'button' | 'short' | 'action'
   className?: string
   onDone?: () => void
 }) {
@@ -29,9 +29,9 @@ export function OwnInventoryButton({ variant = 'primary', look = 'button', class
     )
   }
   return (
-    <Button variant={variant} className={className} busy={load.isPending} onClick={start}>
+    <Button variant={variant} className={className} busy={load.isPending} aria-label={text} onClick={start}>
       <LockOpen className="size-3.5" aria-hidden />
-      {text}
+      {look === 'short' && !load.isPending ? <><span className="max-md:hidden">Gesperrte Skins</span> holen</> : text}
     </Button>
   )
 }

@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { cx } from '@/lib/cx'
 
 const HIDDEN = { opacity: 0, y: -6, scale: 0.96 }
+const EDGE = 12
 
 export function Popup({ label, face, faceClass, title, className, children }: {
   label: string
@@ -15,6 +16,7 @@ export function Popup({ label, face, faceClass, title, className, children }: {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
   const id = useId()
   const close = () => {
     setOpen(false)
@@ -27,6 +29,14 @@ export function Popup({ label, face, faceClass, title, className, children }: {
     }
     document.addEventListener('pointerdown', onPointerDown)
     return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [open])
+  useLayoutEffect(() => {
+    if (!open || !root.current || !panel.current) return
+    const { left, right } = root.current.getBoundingClientRect()
+    const { offsetWidth } = panel.current
+    const start = Math.max(EDGE, Math.min(right - offsetWidth, innerWidth - offsetWidth - EDGE)) - left
+    panel.current.style.left = `${start}px`
+    panel.current.style.transformOrigin = `${(right - left) / 2 - start}px 0`
   }, [open])
   const onKeyDown = (event: KeyboardEvent) => {
     if (!open || event.key !== 'Escape' || event.defaultPrevented) return
@@ -53,6 +63,7 @@ export function Popup({ label, face, faceClass, title, className, children }: {
       <AnimatePresence>
         {open && (
           <motion.div
+            ref={panel}
             id={id}
             role="dialog"
             aria-label={label}
@@ -60,7 +71,7 @@ export function Popup({ label, face, faceClass, title, className, children }: {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ ...HIDDEN, transition: { duration: 0.12 } }}
             className={cx(
-              'border-line bg-surface absolute top-full right-0 z-40 mt-2 w-72 max-w-[calc(100vw-2rem)] origin-top-right rounded-2xl border p-3 shadow-2xl shadow-black/40',
+              'border-line bg-surface absolute top-full z-40 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border p-3 shadow-2xl shadow-black/40',
               className,
             )}
           >

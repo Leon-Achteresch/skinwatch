@@ -53,7 +53,7 @@ function Depot({ inventory: { items, totalBestCents }, onOpen }: { inventory: In
               <PrivacyButton />
             </p>
             <p className="money own-money mt-1 truncate text-[34px] leading-10 font-semibold tracking-tight max-md:text-3xl">
-              {!isPriced ? 'unbekannt' : picked ? formatMoney(picked.cents) : <AnimatedMoney cents={totalBestCents} />}
+              {!isPriced ? 'unbekannt' : picked ? formatMoney(picked.cents) : <AnimatedMoney cents={totalBestCents} rolls />}
             </p>
             <p className="mt-1.5 flex h-6 items-center gap-1.5">
               {typeof point?.movedCents === 'number' ? (

@@ -389,7 +389,7 @@ export function App() {
               </AnimatePresence>
             )}
           </PullArea>
-          <AnimatePresence>{skin && <SkinPage key={skin.id} name={skin.name} onClose={closeItem} />}</AnimatePresence>
+          <AnimatePresence>{skin && <SkinPage key={skin.id} name={skin.name} onClose={closeItem} onShowPlan={() => goTo('plan')} />}</AnimatePresence>
         </div>
       </div>
       <nav

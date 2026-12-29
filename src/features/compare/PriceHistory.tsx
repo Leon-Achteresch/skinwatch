@@ -4,6 +4,7 @@ import type { SalesWindow } from '@/bindings/SalesWindow'
 import { Button } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Controls'
 import { MarketMark, Skeleton, SMALL_MARK } from '@/components/ui/Display'
+import { InfoPopup } from '@/components/ui/Popup'
 import { errorMessage } from '@/lib/api'
 import { formatCount, formatMoney } from '@/lib/format'
 import { useHistory } from '@/lib/queries'
@@ -139,18 +140,19 @@ function Chart({ days, series, nameOf }: { days: number[]; series: Series[]; nam
 function Sales({ windows }: { windows: SalesWindow[] }) {
   return (
     <section aria-label="Verkäufe" className="border-line mt-5 border-t pt-4">
-      <h3 className="flex items-center gap-2 font-semibold">
-        <MarketMark id="skinport" name="Skinport" /> Echte Verkäufe auf Skinport
+      <h3 className="mb-3 flex items-center gap-2 font-semibold">
+        <MarketMark id="skinport" name="Skinport" />
+        <span className="flex-1">Echte Verkäufe</span>
+        <InfoPopup label="Was sind echte Verkäufe?">Für so viel wurde der Skin auf Skinport wirklich verkauft, in der Mitte aller Verkäufe (Median).</InfoPopup>
       </h3>
-      <p className="text-soft mb-3">Für so viel wurde der Skin dort wirklich verkauft (Median).</p>
       {windows.length === 0 ? (
         <p className="text-soft">Verkaufszahlen unbekannt.</p>
       ) : (
-        <dl className="divide-line border-line flex divide-x rounded-xl border">
+        <dl className="divide-line flex divide-x">
           {windows.map(({ days, medianCents, volume }) => (
-            <div key={days} className="min-w-0 flex-1 px-3 py-2.5 max-md:px-2">
-              <dt className="label-mono">{days} Tage</dt>
-              <dd className="money mt-1 text-[15px] font-semibold">{medianCents === null ? 'unbekannt' : formatMoney(medianCents)}</dd>
+            <div key={days} className="min-w-0 flex-1 px-3 first:pl-0 last:pr-0 max-md:px-2">
+              <dt className="text-dim text-[11px] leading-4">{days} Tage</dt>
+              <dd className="money mt-0.5 text-[15px] font-semibold">{medianCents === null ? 'unbekannt' : formatMoney(medianCents)}</dd>
               <dd className="text-dim money text-[11px] leading-4">
                 {volume === 0 ? 'Keine Verkäufe' : `${formatCount(volume)} ${volume === 1 ? 'Verkauf' : 'Verkäufe'}`}
               </dd>
@@ -183,7 +185,7 @@ export function PriceHistory({ name, relevance, nameOf }: { name: string; releva
         <div className="mb-3 flex items-center gap-3">
           <div className="min-w-0 flex-1">
             <h3 className="font-semibold">Preisverlauf</h3>
-            <p className="text-soft">Günstigster Listenpreis, ohne Gebühren</p>
+            <p className="text-dim text-xs">Günstigster Listenpreis, ohne Gebühren</p>
           </div>
           <div className="border-line inline-flex rounded-full border">
             <Segmented

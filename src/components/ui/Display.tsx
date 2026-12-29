@@ -141,7 +141,7 @@ export function ItemImage({ src, size = 'small', glow, decor, className }: {
         <motion.img
           src={source}
           alt=""
-          data-item
+          data-item={size}
           loading="lazy"
           draggable={false}
           onLoad={() => setLoaded(source)}

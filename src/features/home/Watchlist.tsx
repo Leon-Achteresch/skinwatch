@@ -1,8 +1,9 @@
 import type { ViewProps } from '@/App'
 import type { WatchEntry } from '@/bindings/WatchEntry'
-import { Card, ItemImage, Skeleton } from '@/components/ui/Display'
-import { AnimatedMoney, Rise } from '@/components/ui/Motion'
+import { Card, Skeleton } from '@/components/ui/Display'
+import { AnimatedMoney, Rise, Tick } from '@/components/ui/Motion'
 import { goalProgress, ROW_BUTTON } from '@/features/alerts/logic'
+import { OwnImage } from '@/features/inventory/OwnImage'
 import { cx } from '@/lib/cx'
 import { formatMoney, splitName } from '@/lib/format'
 import { useComparison, useEntries } from '@/lib/queries'
@@ -35,7 +36,7 @@ function Watched({ entry: { item, side, quantity, targetCents }, onOpen }: { ent
   const { title, subtitle, wear } = splitName(item.name)
   return (
     <li className="hover:bg-raised/60 relative flex min-h-15 items-center gap-3 px-3.5 py-2 first:rounded-t-2xl last:rounded-b-2xl">
-      <ItemImage src={item.imageUrl} glow={item.rarityColor} className="h-10 w-13 shrink-0" />
+      <OwnImage name={side === 'sell' ? item.name : null} src={item.imageUrl} glow={item.rarityColor} className="h-11 w-14 shrink-0" />
       <div className="min-w-0 flex-1">
         <button type="button" onClick={onOpen} className={cx(ROW_BUTTON, 'w-full')}>
           <span className="truncate font-medium">{title}</span>
@@ -45,17 +46,18 @@ function Watched({ entry: { item, side, quantity, targetCents }, onOpen }: { ent
       {isPending ? (
         <Skeleton className="h-8 w-20" />
       ) : (
-        <div className="money w-22 shrink-0 text-right">
+        <div className="money shrink-0 text-right">
           <p className={cx('leading-5 font-semibold', goal?.reached && 'text-accent')}>{cents === null ? '–' : <AnimatedMoney cents={cents} />}</p>
-          {goal ? (
-            <>
-              <span aria-hidden className="bg-active mt-0.5 block h-1 overflow-hidden rounded-full">
-                <span className={cx('block h-full rounded-full', goal.reached ? 'bg-accent' : 'bg-dim')} style={{ width: `${goal.share * 100}%` }} />
-              </span>
-              <span className="text-dim block text-[11px] leading-4">{goal.reached ? 'Ziel erreicht' : `Ziel ${formatMoney(targetCents!)}`}</span>
-            </>
-          ) : (
-            <span className="text-dim block text-[11px] leading-4">Ohne Ziel</span>
+          {goal && (
+            <p className={cx('flex items-center justify-end gap-1 text-[11px] leading-4', goal.reached ? 'text-accent' : 'text-dim')}>
+              {goal.reached ? (
+                <>
+                  <Tick className="size-3" /> Ziel erreicht
+                </>
+              ) : (
+                `Ziel ${formatMoney(targetCents!)}`
+              )}
+            </p>
           )}
         </div>
       )}

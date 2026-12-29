@@ -105,6 +105,16 @@
   }
 }
 
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  img[data-item='small'] {
+    transition: scale 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+  :is(button, a):hover img[data-item='small'],
+  li:hover > :not(ul) img[data-item='small'] {
+    scale: 1.09;
+  }
+}
+
 @utility label-mono {
   @apply text-dim font-mono text-[10px] leading-4 tracking-widest uppercase;
 }

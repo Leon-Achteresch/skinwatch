@@ -1,4 +1,4 @@
-import { ArrowUpRight, Ban, Check, CloudOff, Maximize2, Rotate3d, SearchX, X } from 'lucide-react'
+import { Ban, Check, CloudOff, Maximize2, Rotate3d, SearchX, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import type { Side } from '@/bindings/Side'
@@ -6,7 +6,9 @@ import type { SkinVariant } from '@/bindings/SkinVariant'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Controls'
-import { Badge, Card, EmptyState, ItemImage, MarketMark, MarketName, PriceRange, Skeleton } from '@/components/ui/Display'
+import { Badge, Card, EmptyState, ItemImage, MarketName, PriceRange, Skeleton } from '@/components/ui/Display'
+import { Shine, useTilt } from '@/components/ui/Effects'
+import { Landing } from '@/components/ui/Flight'
 import { Rise } from '@/components/ui/Motion'
 import { isCase } from '@/features/cases/model'
 import { OfferList, type OfferMode } from '@/features/compare/OfferList'
@@ -29,7 +31,7 @@ import { EditionPicker, PhasePicker, WearPicker } from './Pickers'
 import { SavingTips } from './SavingTips'
 import { ShareButton } from './ShareButton'
 import { SignalCard } from './SignalCard'
-import { OriginCard, OwnedCard, WearCard } from './SkinFacts'
+import { LinkDetails, OriginDetails, OwnedCard, WearDetails } from './SkinFacts'
 import { useWorthMore } from './specimen'
 import { isBuildable } from './tips'
 
@@ -43,7 +45,7 @@ interface Notice {
   undo?: WatchEntry
 }
 
-export function SkinPage({ name: opened, onClose }: { name: string; onClose: () => void }) {
+export function SkinPage({ name: opened, onClose, onShowPlan = onClose }: { name: string; onClose: () => void; onShowPlan?: () => void }) {
   const [opener] = useState(() => document.activeElement)
   const [name, setName] = useState(opened)
   const [chosen, setChosen] = useState<Side | null>(null)
@@ -51,6 +53,7 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
   const [notice, setNotice] = useState<Notice | null>(null)
   const [viewing, setViewing] = useState<Piece | null>(null)
   const [building, setBuilding] = useState(false)
+  const tilt = useTilt(3)
   const heading = useRef<HTMLHeadingElement>(null)
   const skin = useSkin(name)
   const comparison = useComparison(name)
@@ -150,6 +153,8 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
   const rarity = rarityName(item)
   const nameOf = (id: string) => state.data?.markets.find(({ info }) => info.id === id)?.info.name ?? id
   const loading = comparison.isPending && !data
+  const details = skin.data?.details
+  const links = data?.links ?? []
 
   return (
     <motion.section
@@ -168,34 +173,37 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
             onClick={() => view(ownCopy ? ownPiece(ownCopy) : pieceOf(name))}
             whileHover="hover"
             whileTap={{ scale: 0.99 }}
-            className="border-line bg-surface relative aspect-[4/3] w-full self-start overflow-hidden rounded-2xl border max-md:aspect-[3/2]"
+            {...tilt}
+            className="group/shine border-line bg-surface relative isolate aspect-[4/3] w-full self-start overflow-hidden rounded-2xl border max-md:aspect-[3/2]"
           >
-            <AnimatePresence initial={false}>
-              <motion.span
-                key={item.imageUrl}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                variants={{ hover: { scale: 1.04 } }}
-                className="absolute inset-0 flex"
-              >
-                {skin.isPending && comparison.isPending ? (
-                  <Skeleton className="size-full rounded-none!" />
-                ) : (
-                  <ItemImage src={item.imageUrl} size="full" decor={ownCopy} className="size-full rounded-none! bg-transparent! [&>img]:p-5" />
-                )}
-              </motion.span>
-            </AnimatePresence>
-            {item.rarityColor && (
-              <motion.span
-                aria-hidden
-                initial={{ scaleX: 0 }}
-                animate={{ scaleX: 1 }}
-                transition={{ type: 'spring', visualDuration: 0.5, bounce: 0, delay: 0.15 }}
-                className="absolute inset-x-0 bottom-0 h-0.5"
-                style={{ backgroundColor: item.rarityColor }}
-              />
-            )}
+            <motion.span
+              key={item.rarityColor}
+              aria-hidden
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 0.18 }}
+              transition={{ duration: 0.6 }}
+              style={{ color: item.rarityColor ?? undefined }}
+              className="absolute inset-0 -z-10 [background:radial-gradient(70%_60%_at_50%_65%,currentColor,transparent)]"
+            />
+            <Landing className="absolute inset-0">
+              <AnimatePresence initial={false}>
+                <motion.span
+                  key={item.imageUrl}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  variants={{ hover: { scale: 1.04 } }}
+                  className="absolute inset-0 flex"
+                >
+                  {skin.isPending && comparison.isPending ? (
+                    <Skeleton className="size-full rounded-none!" />
+                  ) : (
+                    <ItemImage src={item.imageUrl} size="full" decor={ownCopy} className="size-full rounded-none! bg-transparent! [&>img]:p-5" />
+                  )}
+                </motion.span>
+              </AnimatePresence>
+            </Landing>
+            <Shine />
             <span
               aria-hidden
               className="bg-raised text-soft absolute right-3 bottom-3 flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-full text-xs font-medium has-[:nth-child(2)]:px-3"
@@ -220,14 +228,14 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
                 </div>
                 <ShareButton name={name} />
               </div>
-              <p className="mt-2 flex flex-wrap gap-1.5">
+              <p className="text-dim mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
                 {rarity && (
-                  <Badge>
+                  <span className="flex items-center gap-1.5">
                     <span aria-hidden className="size-1.5 rounded-full" style={{ backgroundColor: item.rarityColor ?? undefined }} />
                     {rarity}
-                  </Badge>
+                  </span>
                 )}
-                {subtitle && item.category && <Badge>{item.category}</Badge>}
+                {subtitle && item.category && <span>{item.category}</span>}
                 {owned.length > 0 && <Badge tone="accent">In deinem Inventar</Badge>}
               </p>
             </div>
@@ -400,31 +408,17 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
           </div>
 
           <div className="flex min-w-0 flex-col gap-4">
-            {owned.length > 0 && <OwnedCard owned={owned} onView={solid ? view : null} onOpen={open} />}
-            {skin.data?.details && <WearCard details={skin.data.details} current={current} title={title} owned={owned} />}
+            {owned.length > 0 && <OwnedCard owned={owned} openItem={select} onShowPlan={onShowPlan} />}
             {data && !unsellable && (
               <Card className="p-4">
                 <PriceHistory key={name} name={name} relevance={marketsByRelevance(data)} nameOf={nameOf} />
               </Card>
             )}
-            {skin.data?.details && <OriginCard details={skin.data.details} />}
-            {data && data.links.length > 0 && (
-              <Card className="p-4">
-                <section aria-label="Selbst nachsehen">
-                  <h3 className="font-semibold">Selbst nachsehen</h3>
-                  <p className="text-soft mb-2.5">Von diesen Seiten kennt Skinwatch keine Preise.</p>
-                  <ul className="flex flex-wrap gap-1.5">
-                    {data.links.map((link) => (
-                      <li key={link.marketId}>
-                        <Button className="px-2.5!" onClick={() => open(link.url)}>
-                          <MarketMark id={link.marketId} name={link.marketName} className="size-4!" />
-                          {link.marketName}
-                          <ArrowUpRight className="text-dim size-3.5" aria-hidden />
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
+            {(details || links.length > 0) && (
+              <Card className="p-1.5">
+                {details && <WearDetails details={details} current={current} title={title} owned={owned} />}
+                {details && <OriginDetails details={details} />}
+                {links.length > 0 && <LinkDetails links={links} onOpen={open} />}
               </Card>
             )}
           </div>

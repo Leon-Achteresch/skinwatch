@@ -1,8 +1,11 @@
 import { ArrowUpRight, TriangleAlert, Zap } from 'lucide-react'
 import { motion } from 'motion/react'
+import { useState } from 'react'
 import type { Comparison } from '@/bindings/Comparison'
 import type { Offer } from '@/bindings/Offer'
 import type { PriceWarning } from '@/bindings/PriceWarning'
+import { Button } from '@/components/ui/Button'
+import { Fold } from '@/components/ui/Details'
 import { Badge, MarketMark } from '@/components/ui/Display'
 import { AnimatedMoney, OrderedRow } from '@/components/ui/Motion'
 import { HasAccount } from '@/features/markets/Accounts'
@@ -13,26 +16,26 @@ import { rankOffers } from './ranking'
 
 export type OfferMode = Extract<keyof Comparison, 'sell' | 'sellNow' | 'buy'>
 
-const TEXTS: Record<OfferMode, { best: string; scale: string; price: string; supply: [one: string, many: string] }> = {
+const TEXTS: Record<OfferMode, { best: string; price: string; supply: [one: string, many: string] }> = {
   sell: {
     best: 'Hier bekommst du am meisten',
-    scale: 'Balken: so viel weniger bekommst du',
     price: 'Verkaufspreis',
     supply: ['Angebot', 'Angebote'],
   },
   sellNow: {
     best: 'Hier bekommst du sofort am meisten',
-    scale: 'Balken: so viel weniger bekommst du',
     price: 'Kaufangebot',
     supply: ['Kaufangebot', 'Kaufangebote'],
   },
   buy: {
     best: 'Hier zahlst du am wenigsten',
-    scale: 'Balken: so viel mehr zahlst du',
     price: 'Listenpreis',
     supply: ['Angebot', 'Angebote'],
   },
 }
+
+const DATED_MS = 60 * 60_000
+const isDated = (at: number) => Date.now() - at > DATED_MS
 
 const offerKey = (offer: Offer) => `${offer.marketId}:${offer.instant}`
 
@@ -47,9 +50,10 @@ function OfferDetails({ offer, mode }: { offer: Offer; mode: OfferMode }) {
           Günstigstes Angebot {formatMoney(askCents)}, realistisch {formatMoney(priceCents)}
         </span>
       )}
-      {!realistic && `${price} ${formatMoney(priceCents)}, `}
+      {!realistic && <span className="sr-only">{`${price} ${formatMoney(priceCents)}, `}</span>}
       {feeCents ? `Gebühr ${formatMoney(feeCents)}` : 'keine Gebühr'} · {count === null ? 'Anzahl unbekannt' : `${formatCount(count)} ${supply[count === 1 ? 0 : 1]}`}
-      {!warnings.includes('dayOldBid') && ` · ${formatAgo(fetchedAt)}`}
+      {warnings.filter((warning) => !isSerious(warning)).map((warning) => ` · ${WARNING_TEXT[warning]}`)}
+      {!warnings.includes('dayOldBid') && isDated(fetchedAt) && ` · ${formatAgo(fetchedAt)}`}
     </>
   )
 }
@@ -65,12 +69,13 @@ function InstantBadge({ offer, mode }: { offer: Offer; mode: OfferMode }) {
 }
 
 function Warnings({ warnings }: { warnings: PriceWarning[] }) {
-  if (!warnings.length) return null
+  const serious = warnings.filter(isSerious)
+  if (!serious.length) return null
   return (
     <span className="mt-1.5 flex flex-wrap gap-1">
-      {warnings.map((warning) => (
+      {serious.map((warning) => (
         <Badge key={warning} tone={warningTone(warning)}>
-          {isSerious(warning) && <TriangleAlert className="size-3" aria-hidden />}
+          <TriangleAlert className="size-3" aria-hidden />
           {WARNING_TEXT[warning]}
         </Badge>
       ))}
@@ -120,47 +125,33 @@ function BestOffer({ offer, mode, onOpen, mine }: OfferProps) {
   )
 }
 
-function OfferRow({ offer, mode, onOpen, mine, bestCents, barShare }: OfferProps & { bestCents: number | undefined; barShare?: number }) {
+function OfferRow({ offer, mode, onOpen, mine, bestCents }: OfferProps & { bestCents: number | undefined }) {
+  const behind = bestCents === undefined ? null : offer.totalCents - bestCents
   return (
     <motion.button
       type="button"
       onClick={() => onOpen(offer.url)}
       whileTap={{ scale: 0.985 }}
-      className="group hover:bg-raised grid w-full grid-cols-[28px_1fr_auto] gap-x-2.5 px-2 py-2.5 text-left"
+      className="group hover:bg-raised grid w-full grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-x-3 rounded-xl px-2 py-2.5 text-left"
     >
-      <MarketMark id={offer.marketId} name={offer.marketName} className="row-span-2 size-7" />
-      <span className="flex min-w-0 items-center gap-2">
-        <span className="truncate font-medium">{offer.marketName}</span>
-        {mine && <HasAccount />}
-        <InstantBadge offer={offer} mode={mode} />
-        <ArrowUpRight className="text-dim size-3.5 shrink-0 opacity-0 group-hover:opacity-100 touch:opacity-100" aria-hidden />
-      </span>
-      <span className="money text-right text-[15px] font-semibold">
-        <AnimatedMoney cents={offer.totalCents} format={formatPayout} />
-      </span>
-      <span className="text-dim money col-span-2 col-start-2 text-[11px] leading-4">
-        <OfferDetails offer={offer} mode={mode} />
-      </span>
-      <span className="col-span-2 col-start-2 mt-1 flex items-center gap-2">
-        {barShare !== undefined && (
-          <motion.span
-            aria-hidden
-            data-bar
-            className="h-1.5 shrink-0 rounded-r-[3px] bg-mute"
-            initial={{ width: 'calc((100% - 84px) * 0)' }}
-            animate={{ width: `calc((100% - 84px) * ${barShare})` }}
-            transition={{ type: 'spring', visualDuration: 0.5, bounce: 0 }}
-          />
-        )}
-        {bestCents !== undefined && (
-          <span className="text-soft money text-xs whitespace-nowrap">
-            {offer.totalCents === bestCents ? 'gleich gut' : formatSignedMoney(offer.totalCents - bestCents)}
-            {offer.totalCents !== bestCents && barShare === undefined && ' zum besten Angebot'}
-          </span>
-        )}
-      </span>
-      <span className="col-span-2 col-start-2">
+      <MarketMark id={offer.marketId} name={offer.marketName} className="size-8! transition-transform group-hover:scale-108" />
+      <span className="min-w-0">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate font-medium">{offer.marketName}</span>
+          {mine && <HasAccount />}
+          {offer.instant && mode !== 'sellNow' && <Zap className="text-dim size-3 shrink-0" aria-label={mode === 'buy' ? 'Sofortkauf' : 'Sofortverkauf'} />}
+          <ArrowUpRight className="text-dim size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 touch:opacity-100" aria-hidden />
+        </span>
+        <span className="text-dim money block text-[11px] leading-4">
+          <OfferDetails offer={offer} mode={mode} />
+        </span>
         <Warnings warnings={offer.warnings} />
+      </span>
+      <span className="money self-start text-right">
+        <span className="block text-[15px] leading-5 font-semibold">
+          <AnimatedMoney cents={offer.totalCents} format={formatPayout} />
+        </span>
+        {behind !== null && <span className="text-dim block text-[11px] leading-4">{behind === 0 ? 'gleich gut' : formatSignedMoney(behind)}</span>}
       </span>
     </motion.button>
   )
@@ -172,17 +163,21 @@ function headline(offerCount: number, spreadCents: number) {
   return `Bis zu ${formatMoney(spreadCents)} Unterschied zwischen den Seiten`
 }
 
+const SHOWN = 5
+
 export function OfferList({ offers, mode, onOpen }: { offers: Offer[]; mode: OfferMode; onOpen: (url: string) => void }) {
+  const [showsAll, setShowsAll] = useState(false)
   const registered = useRegistered()
   const { best, others, risky, spreadCents } = rankOffers(offers, mode === 'buy' ? 'buy' : 'sell')
   const isMine = ({ marketId }: Offer) => registered.has(marketId)
   const nextBest = best && !isMine(best) ? others.find(isMine) : undefined
+  const hidden = showsAll || others.length <= SHOWN + 1 ? 0 : others.length - SHOWN
   return (
     <div>
       <h3 className="text-[15px] font-semibold tracking-tight">
         {best ? headline(others.length + 1, spreadCents) : 'Gerade kein verlässliches Angebot'}
       </h3>
-      <p className="text-soft mt-0.5 mb-3">Alle Beträge nach Gebühren.</p>
+      <p className="text-dim mt-0.5 mb-3 text-xs">Alle Beträge nach Gebühren.</p>
       {best && <BestOffer offer={best} mode={mode} onOpen={onOpen} mine={isMine(best)} />}
       {best && nextBest && (
         <motion.button
@@ -210,36 +205,38 @@ export function OfferList({ offers, mode, onOpen }: { offers: Offer[]; mode: Off
         </motion.button>
       )}
       {best && others.length > 0 && (
-        <>
-          <p className="label-mono mt-4 mb-1 px-2">{TEXTS[mode].scale}</p>
-          <ol aria-label="Weitere Angebote" className="divide-line divide-y">
-            {others.map((offer, index) => (
-              <OrderedRow key={offerKey(offer)} index={index}>
-                <OfferRow
-                  offer={offer}
-                  mode={mode}
-                  onOpen={onOpen}
-                  mine={isMine(offer)}
-                  bestCents={best.totalCents}
-                  barShare={spreadCents ? Math.abs(offer.totalCents - best.totalCents) / spreadCents : 0}
-                />
-              </OrderedRow>
-            ))}
-          </ol>
-        </>
+        <ol aria-label="Weitere Angebote" className="mt-2 -mx-2">
+          {others.slice(0, others.length - hidden).map((offer, index) => (
+            <OrderedRow key={offerKey(offer)} index={index < SHOWN ? index : index - SHOWN}>
+              <OfferRow offer={offer} mode={mode} onOpen={onOpen} mine={isMine(offer)} bestCents={best.totalCents} />
+            </OrderedRow>
+          ))}
+        </ol>
+      )}
+      {hidden > 0 && (
+        <Button variant="ghost" className="mt-1 w-full" onClick={() => setShowsAll(true)}>
+          {hidden} weitere zeigen
+        </Button>
       )}
       {risky.length > 0 && (
-        <>
-          <h4 className="mt-4 px-2 font-semibold">Mit Vorsicht</h4>
-          <p className="text-soft mb-1 px-2">{best ? 'Zählt oben nicht mit, der Hinweis sagt warum.' : 'Der Hinweis sagt jeweils warum.'}</p>
-          <ol aria-label="Angebote mit Vorsicht" className="divide-line divide-y">
+        <Fold
+          key={mode}
+          open={!best}
+          className="border-line -mx-2 mt-2 border-t pt-2"
+          label={
+            <>
+              <TriangleAlert className="text-warn size-4" aria-hidden /> Mit Vorsicht <span className="text-dim money">{risky.length}</span>
+            </>
+          }
+        >
+          <ol aria-label="Angebote mit Vorsicht">
             {risky.map((offer, index) => (
-              <OrderedRow key={offerKey(offer)} index={index + others.length}>
+              <OrderedRow key={offerKey(offer)} index={index}>
                 <OfferRow offer={offer} mode={mode} onOpen={onOpen} mine={isMine(offer)} bestCents={best?.totalCents} />
               </OrderedRow>
             ))}
           </ol>
-        </>
+        </Fold>
       )}
     </div>
   )

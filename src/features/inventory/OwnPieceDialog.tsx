@@ -151,7 +151,7 @@ function Exhibit({ owned, step }: { owned: InventoryItem; step: number }) {
   useEffect(() => {
     homeOf.current = assetId
   })
-  const home = useCallback(() => document.querySelector(`[data-piece="${CSS.escape(homeOf.current)}"]`), [])
+  const home = useCallback(() => [...document.querySelectorAll(`[data-piece="${CSS.escape(homeOf.current)}"]`)].at(-1), [])
   const isSolid = floatValue !== null && failed !== item.name
   const picture = <ItemImage src={item.imageUrl} size="full" decor={owned} className="mx-auto size-full max-w-3xl bg-transparent! [&>img]:p-8 max-md:[&>img]:p-4" />
   return (

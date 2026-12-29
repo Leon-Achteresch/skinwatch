@@ -5,6 +5,7 @@ import { formatCount } from '@/lib/format'
 import { setPriceSource, usePriceSource } from '@/lib/prices'
 import { Segmented } from './Controls'
 import { MarketMark, SMALL_MARK } from './Display'
+import { InfoPopup } from './Popup'
 
 const SOURCES: { value: PriceSource; label: ReactNode; hint: string }[] = [
   {
@@ -19,14 +20,17 @@ const SOURCES: { value: PriceSource; label: ReactNode; hint: string }[] = [
   { value: 'markets', label: 'Alle Märkte', hint: 'Günstigster Kauf und bester Verkauf auf deinen Marktplätzen, nach Gebühren.' },
 ]
 
-export function PriceBar({ className }: { className?: string }) {
+export function PriceBar({ className, children }: { className?: string; children?: ReactNode }) {
   const prices = usePriceSource()
   return (
-    <div className={cx('flex flex-wrap items-center gap-x-3 gap-y-1.5', className)}>
+    <div className={cx('flex items-center gap-2', className)}>
       <span className="border-line inline-flex rounded-full border">
         <Segmented label="Preise von" value={prices} onChange={setPriceSource} options={SOURCES} />
       </span>
-      <p className="text-dim min-w-0 text-[11px] leading-4">{SOURCES.find(({ value }) => value === prices)!.hint}</p>
+      <InfoPopup label="So wird gerechnet">
+        <p>{SOURCES.find(({ value }) => value === prices)!.hint}</p>
+        {children && <div className="border-line mt-2 space-y-2 border-t pt-2">{children}</div>}
+      </InfoPopup>
     </div>
   )
 }

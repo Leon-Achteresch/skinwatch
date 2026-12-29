@@ -4,6 +4,7 @@ import type { FloatPiece } from '@/bindings/FloatPiece'
 import { Button } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Controls'
 import { Badge, ItemImage } from '@/components/ui/Display'
+import { Landing } from '@/components/ui/Flight'
 import { Spinner } from '@/components/ui/Motion'
 import { Dialog, DialogHeader } from '@/components/ui/Overlay'
 import { SkinStage } from '@/features/skin/SkinStage'
@@ -37,20 +38,22 @@ function Details({ piece, onOpen, onClose }: { piece: FloatPiece; onOpen: (url: 
     <div className="flex flex-col">
       <DialogHeader title={name} onClose={onClose} />
       <div className="bg-canvas relative h-[min(52vh,460px)] max-md:h-[38vh]">
-        {shown === 'solid' ? (
-          <SkinStage
-            name={name}
-            options={{ float: String(floatValue), seed: String(paintSeed ?? 1), ...decorOptions(piece) }}
-            label={`${name} in 3D, drehen mit A und D`}
-            picture={picture}
-            onError={() => fail('solid')}
-            className="size-full"
-          />
-        ) : shown === 'photo' && photoUrl ? (
-          <Photo src={photoUrl} name={name} onError={() => fail('photo')} />
-        ) : (
-          picture
-        )}
+        <Landing className="size-full">
+          {shown === 'solid' ? (
+            <SkinStage
+              name={name}
+              options={{ float: String(floatValue), seed: String(paintSeed ?? 1), ...decorOptions(piece) }}
+              label={`${name} in 3D, drehen mit A und D`}
+              picture={picture}
+              onError={() => fail('solid')}
+              className="size-full"
+            />
+          ) : shown === 'photo' && photoUrl ? (
+            <Photo src={photoUrl} name={name} onError={() => fail('photo')} />
+          ) : (
+            picture
+          )}
+        </Landing>
         {possible.length > 1 && (
           <div className="absolute top-3 right-3">
             <Segmented label="Ansicht" value={shown ?? 'solid'} options={possible} onChange={setView} />

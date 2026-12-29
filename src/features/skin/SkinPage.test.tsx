@@ -101,7 +101,8 @@ describe('SkinPage', () => {
 
   it('shows warnings in plain words', async () => {
     show(REDLINE)
-    const risky = await screen.findByRole('list', { name: 'Angebote mit Vorsicht' })
+    await userEvent.click(await screen.findByRole('button', { name: /^Mit Vorsicht/ }))
+    const risky = screen.getByRole('list', { name: 'Angebote mit Vorsicht' })
     expect(within(risky).getAllByText('Keine Auszahlung nach Deutschland')).toHaveLength(2)
     expect(within(risky).getByText('Preis veraltet')).toBeVisible()
   })
@@ -219,7 +220,10 @@ describe('SkinPage', () => {
     await userEvent.click(await screen.findByRole('radio', { name: /^Minimal Wear, ab/ }))
     await waitFor(() => expect(calls).toHaveBeenCalledWith('compare_item', { name: 'AK-47 | Redline (Minimal Wear)', quantity: 1 }))
     expect(screen.getByRole('radio', { name: /^Factory New/ })).toBeDisabled()
-    expect(screen.getByText(/^Minimal Wear: Float 0,10 bis 0,15$/)).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: /^Zustand und Muster/ }))
+    const facts = screen.getByRole('dialog', { name: 'Zustand und Muster' })
+    expect(within(facts).getByText(/^Minimal Wear: Float 0,10 bis 0,15$/)).toBeVisible()
+    await userEvent.click(within(facts).getByRole('button', { name: 'Schließen' }))
     await userEvent.click(screen.getByRole('radio', { name: 'StatTrak™' }))
     await waitFor(() => expect(calls).toHaveBeenCalledWith('open_item', { name: expect.stringMatching(/^StatTrak™ AK-47 \| Redline/) }))
   })
@@ -229,7 +233,7 @@ describe('SkinPage', () => {
     await userEvent.click(await screen.findByRole('radio', { name: 'Phase 4' }))
     await waitFor(() => expect(calls).toHaveBeenCalledWith('compare_item', { name: '★ Karambit | Doppler Phase 4 (Factory New)', quantity: 1 }))
     expect(screen.getByRole('heading', { name: 'Doppler' })).toBeVisible()
-    expect(screen.getByText('Zählt für den Preis')).toBeVisible()
+    expect(screen.getByRole('button', { name: /^Zustand und Muster.*Muster zählt für den Preis/ })).toBeVisible()
   })
 
   it('falls back to the picture without 3D, zooms and walks through the wears', async () => {
@@ -250,7 +254,7 @@ describe('SkinPage', () => {
 
   it('turns the own copy in 3D with its real float and pattern until another one is chosen', async () => {
     const calls = show(REDLINE, withViewer)
-    await screen.findAllByRole('button', { name: 'In 3D ansehen' })
+    await screen.findAllByRole('button', { name: /^Ansehen:\s?Float/ })
     const pattern = patternOf(/^Field-Tested · Muster \d+$/)
     await userEvent.click(screen.getByRole('button', { name: 'In 3D drehen' }))
     const { lastLoad } = await findViewer()
@@ -264,12 +268,15 @@ describe('SkinPage', () => {
   })
 
   it('opens exactly the chosen copy', async () => {
-    show(REDLINE, withViewer)
-    expect(await screen.findAllByText(/^Float 0,\d{4}$/)).toHaveLength(2)
-    const pattern = patternOf(/^StatTrak™ · Field-Tested · Muster \d+$/)
-    await userEvent.click(screen.getAllByRole('button', { name: 'In 3D ansehen' })[1]!)
-    const { lastLoad } = await findViewer()
-    expect(lastLoad()).toMatchObject({ name: `StatTrak™ ${REDLINE}`, options: { seed: pattern } })
+    show(REDLINE)
+    const copies = await screen.findAllByRole('button', { name: /^Ansehen:\s?Float 0,\d{4}/ })
+    expect(copies).toHaveLength(2)
+    const float = copies[1]!.textContent!.match(/0,\d{4}/)![0]
+    await userEvent.click(copies[1]!)
+    const dialog = await screen.findByRole('dialog', { name: `Dein StatTrak™ ${REDLINE}` })
+    expect(within(dialog).getByRole('group', { name: 'Float' })).toHaveTextContent(float)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vorheriger Skin' }))
+    expect(await screen.findByRole('dialog', { name: `Dein ${REDLINE}` })).toBeVisible()
   })
 
   it('changes the wear with the arrow keys in the 3D view, but not on the slider', async () => {

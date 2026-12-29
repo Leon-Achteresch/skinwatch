@@ -112,7 +112,7 @@ export function DepotHeader({ inventory, reloading, onReload, onImport, openItem
         <Reveal show={hiddenCount > 0}>
           <Strip icon={<LockOpen className="text-soft size-4 shrink-0" aria-hidden />} text={hiddenText(hiddenCount)}>
             {desktop ? (
-              <OwnInventoryButton variant="secondary" className="px-3!" />
+              <OwnInventoryButton look="short" variant="secondary" className="px-3!" />
             ) : (
               <Button className="px-3!" aria-label="Gesperrte Skins holen" onClick={onImport}>
                 <span className="max-md:hidden">Gesperrte Skins</span> holen

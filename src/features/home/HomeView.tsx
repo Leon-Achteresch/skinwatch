@@ -1,4 +1,4 @@
-import { ArrowRight, Bot, Hammer, Search, Sparkles, Tag } from 'lucide-react'
+import { Bot, Hammer, Search, Sparkles, Tag } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ComponentType, useMemo, useState } from 'react'
 import type { ViewProps } from '@/App'
@@ -9,13 +9,13 @@ import { happeningsOf } from '@/features/alerts/logic'
 import { NewsDialog, useNews } from '@/features/news/News'
 import { Avatar } from '@/features/profile/Avatar'
 import { useMe } from '@/features/profile/useMe'
-import { useAlerts, useNotices } from '@/lib/queries'
-import { AiCard } from './AiCard'
+import { useAccount, useAlerts, useNotices } from '@/lib/queries'
 import { DepotCard } from './DepotCard'
 import { FirstSteps } from './FirstSteps'
 import { ForYou } from './ForYou'
 import { greeting } from './greeting'
 import { Heading } from './Heading'
+import { Nudge } from './Nudge'
 import { Positions } from './Positions'
 import { TradeUpsCard } from './TradeUpsCard'
 import { Watchlist } from './Watchlist'
@@ -27,7 +27,7 @@ export function HomeView(props: ViewProps) {
   const { goTo, openItem } = props
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-6 p-5 max-md:gap-5 max-md:p-4">
-      <Greeting goTo={goTo} />
+      <Greeting {...props} />
       <div className="desk:grid desk:grid-cols-[minmax(0,1fr)_22rem] desk:items-start flex flex-col gap-5">
         <div className={`${COLUMN} desk:gap-6`}>
           <DepotCard goTo={goTo} />
@@ -36,11 +36,9 @@ export function HomeView(props: ViewProps) {
           <Positions openItem={openItem} goTo={goTo} />
         </div>
         <div className={`${COLUMN} desk:gap-5`}>
-          <FirstSteps {...props} />
-          <News />
+          <FirstSteps {...props} place="card" />
           <Watchlist openItem={openItem} goTo={goTo} />
           <TradeUpsCard goTo={goTo} />
-          <AiCard goTo={goTo} />
           <Latest openItem={openItem} goTo={goTo} />
         </div>
       </div>
@@ -50,27 +48,42 @@ export function HomeView(props: ViewProps) {
 
 const today = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })
 
-function Greeting({ goTo }: Pick<ViewProps, 'goTo'>) {
+function Greeting(props: ViewProps) {
   const me = useMe()
   return (
-    <Rise className="flex items-center gap-4 pt-2 max-md:hidden">
+    <Rise className="flex flex-wrap items-center gap-x-4 gap-y-3 pt-2 max-md:pt-0 max-md:not-has-[[data-nudge]]:hidden">
       <motion.button
         type="button"
         aria-label="Dein Profil"
-        onClick={() => goTo('profile')}
+        onClick={() => props.goTo('profile')}
         whileHover={{ rotate: -6, scale: 1.06 }}
         whileTap={{ scale: 0.94 }}
-        className="rounded-full"
+        className="rounded-full max-md:hidden"
       >
         <Avatar name={me.name} picture={me.picture} isSkin={me.isSkin} glow={me.profile?.favorite?.rarityColor} className="size-13" />
       </motion.button>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1 max-md:hidden">
         <p className="label-mono">{today.format(new Date())}</p>
         <h2 className="truncate text-2xl leading-8 font-semibold tracking-tight">
           {greeting()}, {me.name}
         </h2>
       </div>
+      <div role="group" aria-label="Hinweise" className="max-md:scroll-row flex items-center gap-2 max-md:-mx-4 max-md:px-4">
+        <FirstSteps {...props} place="pill" />
+        <News />
+        <AiNudge goTo={props.goTo} />
+      </div>
     </Rise>
+  )
+}
+
+function AiNudge({ goTo }: Pick<ViewProps, 'goTo'>) {
+  const account = useAccount().data
+  if (!account || account.devices.some(({ ai }) => ai)) return null
+  return (
+    <Nudge icon={<Bot aria-hidden />} onClick={() => goTo('settings', 'ai')}>
+      KI verbinden
+    </Nudge>
   )
 }
 
@@ -102,28 +115,9 @@ function News() {
   return (
     <>
       {fresh && (
-        <Rise index={2} className="max-desk:order-1">
-          <motion.button
-            type="button"
-            onClick={() => setOpen(true)}
-            whileHover="hover"
-            whileTap={{ scale: 0.98 }}
-            className="border-line from-accent/15 to-surface relative flex w-full items-center gap-3 overflow-hidden rounded-2xl border bg-linear-to-r p-3.5 text-left"
-          >
-            <motion.span
-              aria-hidden
-              variants={{ hover: { rotate: 18, scale: 1.12 } }}
-              className="bg-accent flex size-9 shrink-0 items-center justify-center rounded-xl text-on-accent"
-            >
-              <Sparkles className="size-4.5" />
-            </motion.span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-semibold">Neu in Skinwatch</span>
-              <span className="text-soft block text-xs">Schau, was dazugekommen ist</span>
-            </span>
-            <ArrowRight className="text-dim size-4" aria-hidden />
-          </motion.button>
-        </Rise>
+        <Nudge icon={<Sparkles aria-hidden />} onClick={() => setOpen(true)}>
+          Neu in Skinwatch
+        </Nudge>
       )}
       <NewsDialog open={open} onClose={() => setOpen(false)} />
     </>
