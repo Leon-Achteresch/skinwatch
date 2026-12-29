@@ -44,8 +44,9 @@ export const Dots = ({ className }: { className: string }) => (
 )
 
 const SPARKS = 18
+export const CONFETTI = ['#b8f03c', '#ffffff', '#f5a524']
 
-export function Burst({ colors, reach = 90 }: { colors: string[]; reach?: number }) {
+export function Burst({ colors = CONFETTI, reach = 90 }: { colors?: string[]; reach?: number }) {
   const reduced = useReducedMotion()
   const [sparks] = useState(() =>
     Array.from({ length: SPARKS }, (_, index) => {

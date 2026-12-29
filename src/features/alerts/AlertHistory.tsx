@@ -13,7 +13,7 @@ import { formatMoney } from '@/lib/format'
 import { useCommand, useMarketIds } from '@/lib/queries'
 import { dayLabel, groupByDay, type Happening, ROW_BUTTON } from './logic'
 
-const PAGE = 50
+const PAGE = 12
 const SEEN_AFTER_MS = 1_000
 const timeFormat = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' })
 

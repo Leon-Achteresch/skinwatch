@@ -12,7 +12,7 @@ import { PriceBar } from '@/components/ui/PriceBar'
 import { ROW_BUTTON } from '@/features/alerts/logic'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
-import { formatCount, formatMoney, formatShare, formatTrend } from '@/lib/format'
+import { formatCount, formatMoney, formatTrend } from '@/lib/format'
 import { useCases } from '@/lib/insights'
 import { type Order, ordered, roiOf } from './model'
 import { ReturnBar } from './ReturnBar'
@@ -24,15 +24,17 @@ const ORDERS: { value: Order; label: string }[] = [
 ]
 const EXAMPLE_CENTS = 1_000
 const GRID = 'grid gap-3 md:grid-cols-2 min-[75rem]:grid-cols-3'
-const PILLS = 'border-line inline-flex shrink-0 rounded-full border'
 
 export function CasesView({ openItem }: ViewProps) {
   const { data, isPlaceholderData, isError, error, refetch } = useCases()
   const [order, setOrder] = useState<Order>('roi')
   const [mine, setMine] = useState(false)
   const owned = data?.filter(({ quantity }) => quantity > 0) ?? []
-  const shown = useMemo(() => ordered((data ?? []).filter(({ quantity }) => !mine || quantity > 0), order), [data, mine, order])
   const best = useMemo(() => ordered(data ?? [], 'roi')[0], [data])
+  const shown = useMemo(
+    () => ordered((data ?? []).filter((value) => (mine ? value.quantity > 0 : order !== 'roi' || value !== best)), order),
+    [data, mine, order, best],
+  )
   if (data?.length === 0 || (isError && !data)) {
     return (
       <div className="mx-auto flex max-w-7xl flex-col gap-5 p-5 max-md:p-4">
@@ -50,18 +52,17 @@ export function CasesView({ openItem }: ViewProps) {
   }
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-5 p-5 max-md:p-4">
-      <PriceBar />
-      {best ? <Best value={best} onOpen={() => openItem(best.item.name)} /> : <Skeleton className="h-40 rounded-2xl!" />}
-      <section aria-labelledby="cases-title" aria-busy={isPlaceholderData}>
-        <h2 id="cases-title" className="sr-only">
-          Alle Kisten
-        </h2>
-        <div className="scroll-row -mx-4 mb-3 flex gap-2 px-4 md:mx-0 md:px-0">
-          <span className={PILLS}>
+      <Rise className="relative z-20 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <PriceBar>
+          <p>Rendite: was der Inhalt im Schnitt bringt, gemessen an Kiste und Schlüssel.</p>
+          <p>Gerechnet mit den bekannten Chancen, Valve veröffentlicht sie nur für China. Fehlt ein Steam-Preis oder ist er unglaubwürdig, zählt der beste andere Marktplatz.</p>
+        </PriceBar>
+        <div className="max-md:scroll-row flex flex-1 justify-end gap-2 max-md:-mx-4 max-md:basis-full max-md:justify-start max-md:px-4">
+          <span className="shrink-0">
             <Segmented label="Sortierung" value={order} onChange={setOrder} options={ORDERS} />
           </span>
           {owned.length > 0 && (
-            <span className={PILLS}>
+            <span className="shrink-0">
               <Segmented
                 label="Welche Kisten"
                 value={mine ? 'mine' : 'all'}
@@ -74,6 +75,12 @@ export function CasesView({ openItem }: ViewProps) {
             </span>
           )}
         </div>
+      </Rise>
+      {best ? <Best value={best} onOpen={() => openItem(best.item.name)} /> : <Skeleton className="h-40 rounded-2xl!" />}
+      <section aria-labelledby="cases-title" aria-busy={isPlaceholderData}>
+        <h2 id="cases-title" className="sr-only">
+          Alle Kisten
+        </h2>
         {data ? (
           <ul className={cx(GRID, 'transition-opacity', isPlaceholderData && 'opacity-50')}>
             {shown.map((value, index) => (
@@ -88,9 +95,6 @@ export function CasesView({ openItem }: ViewProps) {
           </div>
         )}
       </section>
-      <p className="text-dim text-[11px] leading-4">
-        Rendite: was der Inhalt im Schnitt bringt, gemessen an Kiste und Schlüssel. Gerechnet mit den bekannten Chancen, Valve veröffentlicht sie nur für China. Fehlt ein Steam-Preis oder ist er unglaubwürdig, zählt der beste andere Marktplatz.
-      </p>
     </div>
   )
 }
@@ -113,7 +117,7 @@ function Best({ value, onOpen }: { value: CaseReturn; onOpen: () => void }) {
           </h2>
           <p className="text-soft money mt-0.5">
             Von {formatMoney(EXAMPLE_CENTS)} {roi < 0 ? 'bleiben' : 'werden'} im Schnitt {formatMoney(EXAMPLE_CENTS * (1 + roi))}.
-            {roi < 0 && ' Öffnen kostet also auf Dauer Geld, bei jeder Kiste.'}
+            {roi < 0 && ' Öffnen kostet also auf Dauer Geld.'}
           </p>
         </div>
         <div className="max-md:hidden">
@@ -132,7 +136,7 @@ const Roi = ({ value, className }: { value: number; className: string }) => (
 )
 
 function Tile({ value, index, onOpen }: { value: CaseReturn; index: number; onOpen: () => void }) {
-  const { item, quantity, caseCents, keyCents, contentsCents, winChance, trendBps } = value
+  const { item, quantity, caseCents, keyCents, contentsCents, trendBps } = value
   return (
     <OrderedRow index={index} className="flex min-w-0">
       <motion.article
@@ -159,33 +163,24 @@ function Tile({ value, index, onOpen }: { value: CaseReturn; index: number; onOp
           <Roi value={roiOf(value)} className="text-xl leading-6" />
         </div>
         <ReturnBar value={value} className="mt-4 h-2" />
-        <p className="money text-dim mt-1.5 flex justify-between gap-3 text-[11px] leading-4">
+        <p className="money text-dim mt-2.5 flex items-center justify-between gap-3 text-xs">
           <span>
-            <span className="text-ink font-medium">{formatMoney(contentsCents)}</span> kommen zurück
+            <span className="text-ink font-medium">{formatMoney(contentsCents)}</span> zurück von {formatMoney(caseCents + keyCents)}
           </span>
-          <span>
-            von <span className="text-ink font-medium">{formatMoney(caseCents + keyCents)}</span>
-          </span>
+          {!!trendBps && <Trend bps={trendBps} />}
         </p>
-        <dl className="money border-line mt-3 grid grid-cols-3 gap-3 border-t pt-3">
-          <Fact label="Kiste" value={formatMoney(caseCents)} />
-          <Fact label="Gewinnchance" value={formatShare(winChance)} />
-          <Fact label="90 Tage" value={trendBps === null ? '–' : formatTrend(trendBps)} trend={trendBps ?? 0} />
-        </dl>
       </motion.article>
     </OrderedRow>
   )
 }
 
-function Fact({ label, value, trend = 0 }: { label: string; value: string; trend?: number }) {
-  const Icon = trend > 0 ? TrendingUp : TrendingDown
+function Trend({ bps }: { bps: number }) {
+  const Icon = bps > 0 ? TrendingUp : TrendingDown
   return (
-    <div className="flex min-w-0 flex-col-reverse">
-      <dt className="text-dim truncate text-[11px] leading-4">{label}</dt>
-      <dd className={cx('flex items-center gap-1 leading-6 font-medium', trend > 0 ? 'text-accent' : trend < 0 && 'text-warn')}>
-        {trend !== 0 && <Icon className="size-3.5 shrink-0" aria-hidden />}
-        {value}
-      </dd>
-    </div>
+    <span title="Preis der Kiste in 90 Tagen" className={cx('flex items-center gap-1 font-medium', bps > 0 ? 'text-accent' : 'text-warn')}>
+      <Icon className="size-3.5 shrink-0" aria-hidden />
+      <span className="sr-only">Preis in 90 Tagen: </span>
+      {formatTrend(bps)}
+    </span>
   )
 }

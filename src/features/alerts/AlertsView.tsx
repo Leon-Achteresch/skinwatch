@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Controls'
 import { Card, EmptyState, Skeleton } from '@/components/ui/Display'
 import { Rise, Swap } from '@/components/ui/Motion'
+import { InfoPopup } from '@/components/ui/Popup'
 import { errorMessage } from '@/lib/api'
 import { useBargains } from '@/lib/insights'
 import { useAlerts, useEntries, useNotices, useStoredInventory } from '@/lib/queries'
@@ -79,15 +80,12 @@ function Goals({ openItem, openSearch, goTo }: ViewProps) {
   return (
     <div className="flex flex-col gap-8 max-md:gap-6">
       <Rise role="region" aria-labelledby="goals-title">
-        <div className="mb-3 flex items-end gap-4">
-          <div className="min-w-0 flex-1">
-            <h2 id="goals-title" className="text-sm font-semibold">
-              Aktive Ziele
-            </h2>
-            <p className="text-soft">
-              Ein Alarm pro Treffer: wenn der beste Betrag nach Gebühren dein Ziel erreicht.
-            </p>
-          </div>
+        <div className="relative z-20 mb-3 flex items-center gap-2">
+          <h2 id="goals-title" className="text-sm font-semibold">
+            Aktive Ziele
+          </h2>
+          <InfoPopup label="Wann kommt ein Alarm?">Wenn der beste Betrag nach Gebühren dein Ziel erreicht. Pro Treffer genau einer.</InfoPopup>
+          <span className="flex-1" />
           {!!goals?.length && (
             <Button onClick={openSearch}>
               <Plus className="size-3.5" aria-hidden />

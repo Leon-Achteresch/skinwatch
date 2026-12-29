@@ -13,7 +13,7 @@ export function BadgeGem({ badge, earnedAt, reached }: { badge: Badge; earnedAt:
   const tilt = useTilt(16)
   const share = Math.min(1, reached / target)
   return (
-    <li className="min-w-0 max-md:w-36 max-md:shrink-0 max-md:snap-start">
+    <motion.li layout="position" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} className="min-w-0">
       <motion.div
         {...tilt}
         initial="rest"
@@ -69,6 +69,6 @@ export function BadgeGem({ badge, earnedAt, reached }: { badge: Badge; earnedAt:
           </span>
         )}
       </motion.div>
-    </li>
+    </motion.li>
   )
 }

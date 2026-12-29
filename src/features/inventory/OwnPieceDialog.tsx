@@ -27,7 +27,6 @@ import { Gain, PaidInput } from './PaidInput'
 import { useAddToSell } from './useAddToSell'
 
 const EVERY_FLOAT = { minFloat: 0, maxFloat: 1 }
-const SPARKS = ['#b8f03c', '#ffffff', '#f5a524']
 const STAGE_DELAY_MS = 650
 const exact = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 4, maximumFractionDigits: 8 })
 
@@ -326,7 +325,7 @@ function Paid({ owned }: { owned: InventoryItem }) {
       </div>
       <span className="relative text-[15px]">
         <Gain owned={owned} />
-        {cheers > 0 && <Burst key={cheers} colors={SPARKS} reach={48} />}
+        {cheers > 0 && <Burst key={cheers} reach={48} />}
       </span>
       {gain === null && <span className="text-dim text-xs">Dann siehst du deinen Gewinn.</span>}
     </div>
@@ -377,7 +376,7 @@ function Actions({ owned, stock, onShowPlan, onCompare }: { owned: InventoryItem
             <Tag className="size-3.5" aria-hidden /> Verkaufen
           </>
         )}
-        {add.isSuccess && listed && <Burst colors={SPARKS} reach={70} />}
+        {add.isSuccess && listed && <Burst reach={70} />}
       </Button>
       <Button className="h-10! flex-1 touch:h-12!" onClick={onCompare}>
         Alle Preise <ArrowRight className="size-3.5" aria-hidden />

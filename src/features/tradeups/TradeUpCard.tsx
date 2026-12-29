@@ -29,7 +29,7 @@ export function TradeUpCard({ name, note, byAi, contract, index, onOpen, onRemov
         <motion.article
           initial="rest"
           whileHover="hover"
-          className="border-line bg-surface hover:border-idle relative isolate flex w-full min-w-0 flex-col overflow-hidden rounded-2xl border"
+          className="group/card border-line bg-surface hover:border-idle relative isolate flex w-full min-w-0 flex-col overflow-hidden rounded-2xl border"
         >
           <div
             aria-hidden
@@ -47,9 +47,9 @@ export function TradeUpCard({ name, note, byAi, contract, index, onOpen, onRemov
             </motion.span>
             <span className="flex min-w-0 -space-x-6">
               {(contract ? outcomesOf(contract).slice(0, SHOWN) : []).map((item, place) => (
-                <span key={item.name} className={cx('border-line bg-raised h-14 w-16 shrink-0 overflow-hidden rounded-xl border shadow-lg shadow-black/20', TILT[place])}>
+                <motion.span key={item.name} variants={{ rest: { x: 0, y: 0 }, hover: { x: (place - 1) * 6, y: -3 } }} className={cx('border-line bg-raised h-14 w-16 shrink-0 overflow-hidden rounded-xl border shadow-lg shadow-black/20', TILT[place])}>
                   <ItemImage src={item.imageUrl} glow={item.rarityColor} className="size-full rounded-none!" />
-                </span>
+                </motion.span>
               ))}
             </span>
           </div>
@@ -61,18 +61,22 @@ export function TradeUpCard({ name, note, byAi, contract, index, onOpen, onRemov
                     <span className="truncate">{name}</span>
                   </button>
                 </h3>
+                {onRemove && (
+                  <IconButton label={`${name} löschen`} className="relative z-10 -my-1 opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100 touch:opacity-100" onClick={onRemove}>
+                    <Trash2 />
+                  </IconButton>
+                )}
                 {byAi && (
                   <Badge tone="accent">
                     <Bot className="size-3" aria-hidden /> KI
                   </Badge>
                 )}
-                {onRemove && (
-                  <IconButton label={`${name} löschen`} className="relative z-10 -my-1 -mr-1.5" onClick={onRemove}>
-                    <Trash2 />
-                  </IconButton>
-                )}
               </div>
-              {note && <p className="text-soft mt-1 line-clamp-2 text-xs">{note}</p>}
+              {note && (
+                <p className="text-dim mt-0.5 truncate text-xs" title={note}>
+                  {note}
+                </p>
+              )}
             </div>
             {contract ? <Numbers contract={contract} /> : <p className="text-dim mt-auto">Lässt sich gerade nicht berechnen</p>}
           </div>

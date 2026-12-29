@@ -33,8 +33,9 @@ test('a case without a trend comes last', () => {
 test('shows the best return first and sorts by trend, price and own cases', async () => {
   const { openItem } = show()
   await screen.findAllByRole('article')
-  expect(names().slice(0, 2)).toEqual(['Chroma 3 Case', 'Spectrum 2 Case'])
-  expect(plain(screen.getAllByRole('article')[0]!)).toMatch(/-26,\d % ?Rendite.*zurück.*von 5,60 €/)
+  expect(screen.getByRole('heading', { name: 'Chroma 3 Case' })).toBeInTheDocument()
+  expect(names().slice(0, 2)).toEqual(['Spectrum 2 Case', 'Prisma Case'])
+  expect(plain(screen.getAllByRole('article')[0]!)).toMatch(/-34,\d % ?Rendite.*zurück von 5,21 €/)
   await userEvent.click(screen.getByRole('radio', { name: 'Steigt' }))
   expect(names()[0]).toBe('Snakebite Case')
   await userEvent.click(screen.getByRole('radio', { name: 'Billigste' }))

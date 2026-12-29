@@ -23,7 +23,6 @@ import { type Money, planMoney } from './money'
 import { bidText } from './tips'
 import { stepKey, useDoneSteps } from './useDoneSteps'
 
-const SPARKS = ['#b8f03c', '#ffffff', '#f5a524']
 
 function instruction({ side, quantity, offer }: PlanStep, { cents, creditCents }: Money): string {
   const together = quantity > 1 ? 'zusammen ' : ''
@@ -90,7 +89,7 @@ function StepMark({ number, name, done, onToggle }: { number: number; name: stri
       )}
     >
       {done ? <Tick className="size-3.5" /> : number}
-      {done && cheers > 0 && <Burst key={cheers} colors={SPARKS} reach={36} />}
+      {done && cheers > 0 && <Burst key={cheers} reach={36} />}
     </motion.button>
   )
 }
@@ -115,7 +114,7 @@ export function StepList({ plan, insights, headingRef }: { plan: Plan; insights:
             <motion.p role="status" initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} className="text-soft money relative flex items-center gap-2 text-xs">
               {done.length === plan.steps.length ? 'Alles erledigt' : `${done.length} von ${plan.steps.length} erledigt`}
               <Ring value={done.length / plan.steps.length} className="size-5">{null}</Ring>
-              {done.length === plan.steps.length && <Burst colors={SPARKS} reach={80} />}
+              {done.length === plan.steps.length && <Burst reach={80} />}
             </motion.p>
           )}
         </AnimatePresence>

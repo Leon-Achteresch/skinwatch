@@ -101,5 +101,6 @@ test('claims neither an empty inventory nor zero goals while both are unknown, a
   for (const label of ['Skins', 'Ziele gesetzt']) expect((await screen.findByText(label)).nextSibling).toHaveTextContent('offen')
   cleanup()
   renderWithBackend(view, { get_inventory: async () => ({ ...inventory, items: inventory.items.slice(0, 1) }) })
+  await userEvent.click(await screen.findByRole('button', { name: 'Alle' }))
   expect((await screen.findByText(/ von 1\.000 €$/)).closest('.own-money')).toBeInTheDocument()
 })

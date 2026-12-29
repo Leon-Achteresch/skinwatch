@@ -6,12 +6,13 @@ import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import { Button } from '@/components/ui/Button'
 import { Card, ItemImage, MarketMark, Skeleton } from '@/components/ui/Display'
-import { Dots, useTilt } from '@/components/ui/Effects'
+import { Shine, useTilt } from '@/components/ui/Effects'
 import { AnimatedMoney, Rise } from '@/components/ui/Motion'
 import { Heading } from '@/features/home/Heading'
 import { OwnImage } from '@/features/inventory/OwnImage'
 import { balanceOf } from '@/features/inventory/depot'
 import { countPieces, stackValue } from '@/features/inventory/model'
+import { OwnPieceDialog } from '@/features/inventory/OwnPieceDialog'
 import { NewsDialog, useNews } from '@/features/news/News'
 import { SignOutDialog } from '@/features/settings/SignOutDialog'
 import { cx } from '@/lib/cx'
@@ -25,6 +26,7 @@ import { useKnown } from './useEarnBadges'
 import { type Me, useMe } from './useMe'
 
 const SHOWN_SKINS = 5
+const SHOWN_BADGES = 4
 const monthFormat = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' })
 
 const showcaseOf = (items: InventoryItem[]) => {
@@ -56,7 +58,7 @@ export function ProfileView({ openItem, goTo }: ViewProps) {
         </Card>
       </Rise>
       <More goTo={goTo} />
-      {showcase.length > 0 && <Showcase skins={showcase} openItem={openItem} onAll={() => goTo('inventory')} />}
+      {showcase.length > 0 && <Showcase skins={showcase} stock={items ?? []} openItem={openItem} goTo={goTo} />}
       <Badges />
       <ProfileEditor open={editing} onClose={() => setEditing(false)} />
     </div>
@@ -66,9 +68,14 @@ export function ProfileView({ openItem, goTo }: ViewProps) {
 function Cover({ item, onOpen }: { item: CatalogItem | null; onOpen: (name: string) => void }) {
   const tilt = useTilt(9)
   return (
-    <div className="bg-raised relative isolate h-44 overflow-hidden max-md:h-36" style={{ color: item?.rarityColor ?? 'var(--color-accent)' }}>
-      <span aria-hidden className="absolute inset-0 -z-10 opacity-70 [background:radial-gradient(90%_140%_at_78%_20%,currentColor,transparent_70%)] light:opacity-50" />
-      <Dots className="-z-10 opacity-40 [mask-image:linear-gradient(100deg,transparent_20%,#000)]" />
+    <div className="relative isolate h-40 overflow-hidden max-md:h-32" style={{ color: item?.rarityColor ?? 'var(--color-accent)' }}>
+      <motion.span
+        aria-hidden
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 0.24 }}
+        transition={{ duration: 0.8 }}
+        className="absolute inset-0 -z-10 [background:radial-gradient(60%_120%_at_82%_45%,currentColor,transparent_75%)]"
+      />
       {item && (
         <motion.button
           type="button"
@@ -79,7 +86,7 @@ function Cover({ item, onOpen }: { item: CatalogItem | null; onOpen: (name: stri
           animate={{ opacity: 1, x: 0, rotate: -5 }}
           transition={{ type: 'spring', visualDuration: 0.6, bounce: 0.25 }}
           whileTap={{ scale: 0.97 }}
-          className="absolute top-1/2 right-[6%] -mt-22 h-44 w-60 max-md:-right-2 max-md:-mt-17 max-md:h-34 max-md:w-48"
+          className="absolute top-1/2 right-[6%] -mt-18 h-36 w-50 max-md:-right-1 max-md:-mt-14 max-md:h-28 max-md:w-38"
         >
           <OwnImage name={item.name} src={item.imageUrl} size="large" className="size-full bg-transparent! drop-shadow-[0_14px_18px_rgb(0_0_0/0.45)]" />
         </motion.button>
@@ -128,7 +135,7 @@ function Numbers({ items }: { items: InventoryItem[] | undefined }) {
   const pieces = items && countPieces(items)
   return (
     <dl className="border-line divide-line grid grid-cols-4 divide-x border-t max-md:grid-cols-2 max-md:[&>*:nth-child(-n+2)]:border-b max-md:[&>*:nth-child(2)]:border-r-0">
-      <Figure label="Depotwert" tone="own-money">{totalCents ? <AnimatedMoney cents={totalCents} format={formatRoundMoney} /> : 'offen'}</Figure>
+      <Figure label="Depotwert" tone="own-money">{totalCents ? <AnimatedMoney cents={totalCents} format={formatRoundMoney} rolls /> : 'offen'}</Figure>
       <Figure label={pieces === 1 ? 'Skin' : 'Skins'}>{pieces === undefined ? 'offen' : formatCount(pieces)}</Figure>
       <Figure label="Gewinn" tone={gainCents === null ? undefined : cx('own-money', gainCents < 0 ? 'text-warn' : 'text-accent')}>
         {gainCents === null ? 'offen' : formatSignedMoney(gainCents)}
@@ -145,15 +152,17 @@ const Figure = ({ label, tone, children }: { label: string; tone?: string; child
   </div>
 )
 
-function Showcase({ skins, openItem, onAll }: { skins: InventoryItem[]; openItem: (name: string) => void; onAll: () => void }) {
+function Showcase({ skins, stock, openItem, goTo }: { skins: InventoryItem[]; stock: InventoryItem[] } & Pick<ViewProps, 'openItem' | 'goTo'>) {
+  const [viewing, setViewing] = useState<string | null>(null)
   return (
     <section aria-labelledby="showcase-title">
-      <Heading id="showcase-title" title="Deine Vitrine" action="Inventar" onAction={onAll} />
+      <Heading id="showcase-title" title="Deine Vitrine" action="Inventar" onAction={() => goTo('inventory')} />
       <ul className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
         {skins.map((owned, index) => (
-          <Showpiece key={owned.assetId} owned={owned} index={index} onOpen={() => openItem(owned.item.name)} />
+          <Showpiece key={owned.assetId} owned={owned} index={index} onOpen={() => setViewing(owned.assetId)} />
         ))}
       </ul>
+      <OwnPieceDialog items={skins} stock={stock} assetId={viewing} onChange={setViewing} openItem={openItem} onShowPlan={() => goTo('plan')} />
     </section>
   )
 }
@@ -164,6 +173,7 @@ function Showpiece({ owned, index, onOpen }: { owned: InventoryItem; index: numb
   const { title, subtitle, wear } = splitName(item.name)
   return (
     <motion.li
+      data-piece={owned.assetId}
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0, transition: { delay: index * 0.05 } }}
       className={cx('flex', !index && 'col-span-2 md:row-span-2')}
@@ -175,7 +185,7 @@ function Showpiece({ owned, index, onOpen }: { owned: InventoryItem; index: numb
         onClick={onOpen}
         whileTap={{ scale: 0.98 }}
         style={{ ...tilt.style, color: item.rarityColor ?? undefined }}
-        className="border-line bg-surface hover:border-idle relative isolate flex w-full flex-col overflow-hidden rounded-2xl border p-3 text-left"
+        className="group/shine border-line bg-surface hover:border-idle relative isolate flex w-full flex-col overflow-hidden rounded-2xl border p-3 text-left"
       >
         <span aria-hidden className="absolute inset-0 -z-10 opacity-20 [background:radial-gradient(80%_70%_at_50%_100%,currentColor,transparent)]" />
         <ItemImage src={item.imageUrl} size="large" decor={owned} className={cx('w-full bg-transparent!', index ? 'h-24' : 'h-24 md:h-auto md:min-h-52 md:flex-1')} />
@@ -184,6 +194,7 @@ function Showpiece({ owned, index, onOpen }: { owned: InventoryItem; index: numb
           <span className="text-dim min-w-0 flex-1 truncate">{[subtitle, wear].filter(Boolean).join(' ')}</span>
           <span className="text-ink money font-medium">{formatMoney(bestSellCents!)}</span>
         </span>
+        <Shine />
       </motion.button>
     </motion.li>
   )
@@ -192,13 +203,16 @@ function Showpiece({ owned, index, onOpen }: { owned: InventoryItem; index: numb
 function Badges() {
   const known = useKnown()
   const earned = useMe().profile?.badges ?? {}
-  const sorted = BADGES.toSorted((a, b) => Number(b.id in earned) - Number(a.id in earned))
+  const nearness = ({ id, reach, target }: (typeof BADGES)[number]) => (id in earned ? 2 : Math.min(1, reach(known) / target))
+  const sorted = BADGES.toSorted((a, b) => nearness(b) - nearness(a))
   const count = BADGES.filter(({ id }) => id in earned).length
+  const [showsAll, setShowsAll] = useState(false)
+  const shown = showsAll ? sorted : sorted.slice(0, SHOWN_BADGES)
   return (
     <section aria-labelledby="badges-title" className="min-w-0">
-      <Heading id="badges-title" title={`Abzeichen, ${count} von ${BADGES.length}`} />
-      <ul className="max-md:scroll-row grid grid-cols-4 gap-3 max-md:-mx-4 max-md:flex max-md:snap-x max-md:scroll-px-4 max-md:px-4">
-        {sorted.map((badge) => (
+      <Heading id="badges-title" title={`Abzeichen, ${count} von ${BADGES.length}`} action={showsAll ? undefined : 'Alle'} onAction={() => setShowsAll(true)} />
+      <ul className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
+        {shown.map((badge) => (
           <BadgeGem key={badge.id} badge={badge} earnedAt={earned[badge.id]} reached={badge.reach(known)} />
         ))}
       </ul>

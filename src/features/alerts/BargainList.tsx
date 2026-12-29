@@ -8,6 +8,7 @@ import { Card, EmptyState, ItemImage, ItemName, MarketMark, MarketName, Skeleton
 import { Burst } from '@/components/ui/Effects'
 import { Rise } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
+import { InfoPopup } from '@/components/ui/Popup'
 import { errorMessage } from '@/lib/api'
 import { formatAgo, formatCount, formatMoney } from '@/lib/format'
 import { useBargains } from '@/lib/insights'
@@ -53,11 +54,12 @@ export function BargainList({ openItem }: { openItem: (name: string) => void }) 
   )
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <p className="text-soft min-w-0 flex-1 basis-72">
-          Gerade mindestens 5 % unter dem üblichen Preis. Schau dir den Float vor dem Kauf an.
-        </p>
-        <span className="border-line inline-flex max-w-full overflow-x-auto rounded-full border">
+      <div className="relative z-20 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <h2 className="flex flex-1 items-center gap-2 text-sm font-semibold whitespace-nowrap">
+          Gerade günstig
+          <InfoPopup label="Was ist ein Schnäppchen?">Mindestens 5 % unter dem üblichen Preis. Schau dir den Float vor dem Kauf an.</InfoPopup>
+        </h2>
+        <span className="scroll-row max-w-full">
           <Segmented label="Budget" value={budget} onChange={setBudget} options={BUDGETS.map(({ value, label }) => ({ value, label }))} />
         </span>
       </div>
@@ -141,7 +143,7 @@ function Deal({ bargain, index, openItem, onOffer, onAdd }: {
         </button>
       </div>
       <div className="mt-2.5 flex items-end gap-2">
-        <p className="money min-w-0 flex-1">
+        <p title={`${formatCount(weekSales)} Verkäufe pro Woche, Preis ${formatAgo(offer.fetchedAt)}`} className="money min-w-0 flex-1">
           <span className="text-lg leading-6 font-semibold">{formatMoney(offer.totalCents)}</span>{' '}
           <s className="text-dim text-xs">
             <span className="sr-only">statt </span>
@@ -154,10 +156,7 @@ function Deal({ bargain, index, openItem, onOffer, onAdd }: {
           <ArrowUpRight className="size-3.5" aria-hidden />
         </Button>
       </div>
-      <p className="border-line text-dim money mt-2.5 border-t pt-2 text-[11px] leading-4">
-        {offer.marketName}, {formatAgo(offer.fetchedAt)} · {formatCount(weekSales)} Verkäufe pro Woche
-        {gain !== null && <> · Weiterverkauf nach 7 Tagen: +{formatMoney(gain)}</>}
-      </p>
+      {gain !== null && <p className="text-dim money mt-1.5 text-[11px] leading-4">Weiterverkauf nach 7 Tagen: +{formatMoney(gain)}</p>}
     </motion.li>
   )
 }
@@ -167,7 +166,7 @@ const Doubtful = ({ bargains, openItem }: { bargains: Bargain[]; openItem: (name
     <h3 className="mb-1 flex items-center gap-1.5 font-semibold">
       <CircleHelp className="text-warn size-4" aria-hidden /> Bitte prüfen
     </h3>
-    <p className="text-soft mb-2.5">Diese Preise sind so niedrig, dass oft etwas nicht stimmt.</p>
+    <p className="text-dim mb-2.5 text-xs">Diese Preise sind so niedrig, dass oft etwas nicht stimmt.</p>
     <Card>
       <ul className="divide-line divide-y">
         {bargains.slice(0, PAGE).map(({ item, offer, referenceCents }) => (

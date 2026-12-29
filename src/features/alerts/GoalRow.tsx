@@ -1,23 +1,20 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Flag, PartyPopper, RotateCw, ShoppingCart, Tag } from 'lucide-react'
+import { PartyPopper, RotateCw, ShoppingCart, Tag } from 'lucide-react'
 import { motion } from 'motion/react'
 import type { WatchEntry } from '@/bindings/WatchEntry'
 import { IconButton } from '@/components/ui/Button'
 import { MoneyInput, Toggle } from '@/components/ui/Controls'
-import { Badge, ItemName, MarketName, PriceRange, Skeleton } from '@/components/ui/Display'
+import { Badge, ItemName, MarketName, Skeleton } from '@/components/ui/Display'
 import { Burst } from '@/components/ui/Effects'
 import { AnimatedMoney, Independent, ListRow } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
 import { OwnImage } from '@/features/inventory/OwnImage'
 import { errorMessage } from '@/lib/api'
-import { rangeOf } from '@/features/compare/ranking'
 import { cx } from '@/lib/cx'
 import { formatMoney } from '@/lib/format'
 import { isSerious, WARNING_TEXT } from '@/lib/labels'
 import { useCommand, useComparison } from '@/lib/queries'
 import { goalProgress, hasGoal, ROW_BUTTON } from './logic'
-
-const SPARKS = ['#b8f03c', '#ffffff', '#f5a524']
 
 export function GoalRow({ entry, onOpen }: { entry: WatchEntry; onOpen: () => void }) {
   const update = useCommand('update_entry')
@@ -26,7 +23,6 @@ export function GoalRow({ entry, onOpen }: { entry: WatchEntry; onOpen: () => vo
   const { item, side } = entry
   const comparison = useComparison(item.name, entry.quantity)
   const best = comparison.data?.[side === 'sell' ? 'bestSell' : 'bestBuy']
-  const range = comparison.data && rangeOf(comparison.data, side, entry.quantity)
 
   const save = async (change: Partial<WatchEntry>) => {
     const entries = client.getQueryData<WatchEntry[]>(['entries']) ?? []
@@ -56,12 +52,12 @@ export function GoalRow({ entry, onOpen }: { entry: WatchEntry; onOpen: () => vo
             <button type="button" onClick={onOpen} className={ROW_BUTTON}>
               <ItemName item={item} />
             </button>
-            <div className="mt-1 flex flex-wrap gap-1.5">
-              <Badge>
-                {side === 'sell' ? <Tag className="size-3" aria-hidden /> : <ShoppingCart className="size-3" aria-hidden />}
-                {side === 'sell' ? 'Verkaufen' : 'Kaufen'}
-                {entry.quantity > 1 && `, ${entry.quantity} Stück`}
-              </Badge>
+            <p className="text-dim mt-0.5 flex items-center gap-1.5 text-[11px] leading-4">
+              {side === 'sell' ? <Tag className="size-3" aria-hidden /> : <ShoppingCart className="size-3" aria-hidden />}
+              {side === 'sell' ? 'Verkaufen' : 'Kaufen'}
+              {entry.quantity > 1 && `, ${entry.quantity} Stück`}
+            </p>
+            <div className="mt-1 flex flex-wrap gap-1.5 empty:hidden">
               {best?.warnings.filter(isSerious).map((warning) => (
                 <Badge key={warning} tone="warn">
                   {WARNING_TEXT[warning]}
@@ -88,11 +84,6 @@ export function GoalRow({ entry, onOpen }: { entry: WatchEntry; onOpen: () => vo
                 'Kein Angebot'
               )}
             </p>
-            {range && range.sites > 1 && (
-              <p className="money text-dim text-[11px] leading-4">
-                <PriceRange lowCents={range.lowCents} highCents={range.highCents} />
-              </p>
-            )}
           </div>
         ) : (
           <div className="relative z-10 flex items-center justify-end gap-1 max-desk:row-start-2 max-desk:justify-start">
@@ -141,44 +132,42 @@ function Goal({ entry, bestCents, loading }: { entry: WatchEntry; bestCents: num
   const { reached, share, missingCents } = goalProgress(side, bestCents, targetCents)
   const state = reached ? 'Ziel erreicht' : `noch ${formatMoney(missingCents)} ${side === 'sell' ? 'zu wenig' : 'zu teuer'}`
   const words = alertEnabled ? state : `${state}, Alarm aus`
+  if (reached) {
+    return (
+      <p className="text-accent flex items-center gap-1.5 text-xs font-medium max-desk:col-span-full">
+        <span className="relative flex">
+          <Burst reach={24} />
+          <Independent>
+            <motion.span
+              className="flex"
+              initial={{ scale: 0, rotate: -50 }}
+              animate={{ scale: 1, rotate: 0 }}
+              transition={{ type: 'spring', visualDuration: 0.4, bounce: 0.6 }}
+            >
+              <PartyPopper className="size-4" aria-hidden />
+            </motion.span>
+          </Independent>
+        </span>
+        {words}
+      </p>
+    )
+  }
   return (
     <div className="max-desk:col-span-full">
-      <div className="flex items-center gap-1.5">
-        <div
-          role="progressbar"
-          aria-label={`Fortschritt zum Ziel für ${item.name}`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.floor(share * 100)}
-          aria-valuetext={words}
-          className="bg-active h-2 flex-1 overflow-hidden rounded-full"
-        >
-          <Independent>
-            <motion.div
-              className={cx('h-full rounded-full', reached ? 'bg-accent' : 'bg-dim')}
-              initial={{ width: 0 }}
-              animate={{ width: `${share * 100}%` }}
-            />
-          </Independent>
-        </div>
-        {!reached && <Flag className="text-dim size-3.5" aria-hidden />}
-        {reached && (
-          <span className="text-accent relative flex">
-            <Burst colors={SPARKS} reach={24} />
-            <Independent>
-              <motion.span
-                className="flex"
-                initial={{ scale: 0, rotate: -50 }}
-                animate={{ scale: 1, rotate: 0 }}
-                transition={{ type: 'spring', visualDuration: 0.4, bounce: 0.6 }}
-              >
-                <PartyPopper className="size-3.5" aria-hidden />
-              </motion.span>
-            </Independent>
-          </span>
-        )}
+      <p className="money text-soft mb-1.5 text-xs">{words}</p>
+      <div
+        role="progressbar"
+        aria-label={`Fortschritt zum Ziel für ${item.name}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.floor(share * 100)}
+        aria-valuetext={words}
+        className="bg-active h-1 overflow-hidden rounded-full"
+      >
+        <Independent>
+          <motion.div className="bg-soft h-full rounded-full" initial={{ width: 0 }} animate={{ width: `${share * 100}%` }} />
+        </Independent>
       </div>
-      <p className={cx('money mt-1 text-xs', reached ? 'text-accent font-medium' : 'text-soft')}>{words}</p>
     </div>
   )
 }

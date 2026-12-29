@@ -1,4 +1,5 @@
 import { Bot, CircleAlert, Hammer, Plus } from 'lucide-react'
+import { motion } from 'motion/react'
 import { type ReactNode, useState } from 'react'
 import type { ViewProps } from '@/App'
 import type { ContractPick } from '@/bindings/ContractPick'
@@ -45,10 +46,22 @@ export function TradeUpsView({ goTo }: ViewProps) {
   }
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-7 p-5 max-md:gap-6 max-md:p-4">
-      <div className="flex flex-col gap-3">
-        <Workshop onNew={() => open({})} onAi={() => goTo('settings', 'ai')} />
-        <PriceBar />
-      </div>
+      <Rise className="relative z-20 -mb-2 flex flex-wrap items-center gap-2">
+        <PriceBar>
+          <p>Gesucht wird unter Trade-Ups aus zehn gleichen Skins mit mittlerem Float, die oft verkauft werden.</p>
+          <p>Fehlt ein Steam-Preis oder ist er unglaubwürdig, zählt der beste andere Marktplatz.</p>
+          <p>Alles ist ein Durchschnitt, kein Versprechen.</p>
+        </PriceBar>
+        <span className="flex flex-1 justify-end gap-2 max-md:basis-full">
+          <Button className="max-md:flex-1" onClick={() => goTo('settings', 'ai')}>
+            <Bot className="size-3.5" aria-hidden /> KI bauen lassen
+          </Button>
+          <Button variant="primary" className="max-md:flex-1" onClick={() => open({})}>
+            <Plus className="size-3.5" aria-hidden /> Neuer Trade-Up
+          </Button>
+        </span>
+      </Rise>
+      {saved.data?.length === 0 && <Workshop />}
       {saved.isError ? (
         <ErrorText className="text-warn flex items-center gap-2">
           <CircleAlert className="size-4 shrink-0" aria-hidden /> {errorMessage(saved.error)}
@@ -63,24 +76,22 @@ export function TradeUpsView({ goTo }: ViewProps) {
   )
 }
 
-const Workshop = ({ onNew, onAi }: { onNew: () => void; onAi: () => void }) => (
-  <Rise>
-    <Card className="relative isolate flex items-center gap-6 overflow-hidden px-6 py-5 max-md:flex-col max-md:items-stretch max-md:gap-4 max-md:p-4">
+const Workshop = () => (
+  <Rise index={1}>
+    <Card className="relative isolate flex items-center gap-5 overflow-hidden px-6 py-5 max-md:gap-4 max-md:p-4">
       <Dots className="text-accent -z-10 opacity-30 [mask-image:radial-gradient(60%_140%_at_100%_0%,#000,transparent)]" />
-      <span aria-hidden className="bg-accent text-on-accent flex size-12 shrink-0 -rotate-6 items-center justify-center rounded-2xl max-md:hidden">
+      <motion.span
+        aria-hidden
+        initial={{ rotate: 30 }}
+        animate={{ rotate: -6 }}
+        transition={{ type: 'spring', visualDuration: 0.45, bounce: 0.6 }}
+        className="bg-accent text-on-accent flex size-12 shrink-0 items-center justify-center rounded-2xl"
+      >
         <Hammer className="size-6" />
-      </span>
+      </motion.span>
       <div className="min-w-0 flex-1">
-        <h2 className="text-xl leading-7 font-semibold tracking-tight">Zehn Skins rein, ein besserer raus</h2>
-        <p className="text-soft mt-0.5">Rechne vorher durch, ob sich der Tausch lohnt. Nach allen Gebühren.</p>
-      </div>
-      <div className="flex gap-2 max-[359px]:flex-col">
-        <Button className="max-md:flex-1" onClick={onAi}>
-          <Bot className="size-3.5" aria-hidden /> KI bauen lassen
-        </Button>
-        <Button variant="primary" className="max-md:flex-1" onClick={onNew}>
-          <Plus className="size-3.5" aria-hidden /> Neuer Trade-Up
-        </Button>
+        <h2 className="text-lg leading-6 font-semibold tracking-tight">Zehn Skins rein, ein besserer raus</h2>
+        <p className="text-soft mt-0.5">Rechne vorher durch, ob sich der Tausch lohnt.</p>
       </div>
     </Card>
   </Rise>
@@ -126,11 +137,11 @@ function Ideas({ onOpen }: { onOpen: (start: ContractPick[]) => void }) {
   const ideas = useTradeUpIdeas(budget ? Number(budget) : null)
   return (
     <section aria-labelledby="ideas-title">
-      <Heading id="ideas-title" title="Lohnt sich gerade" />
-      <div className="scroll-row -mx-4 mb-3 px-4 md:mx-0 md:px-0">
-        <div className="border-line inline-flex rounded-full border">
-          <Segmented label="Höchster Einsatz" value={budget} onChange={setBudget} options={BUDGETS} />
-        </div>
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-0.5">
+        <h2 id="ideas-title" className="text-sm font-semibold">
+          Lohnt sich gerade
+        </h2>
+        <Segmented label="Höchster Einsatz" value={budget} onChange={setBudget} options={BUDGETS} />
       </div>
       {ideas.isError ? (
         <ErrorText className="text-warn">{errorMessage(ideas.error)}</ErrorText>
@@ -151,9 +162,6 @@ function Ideas({ onOpen }: { onOpen: (start: ContractPick[]) => void }) {
           ))}
         </Cards>
       )}
-      <p className="text-dim mt-3 text-[11px] leading-4">
-        Gesucht unter Trade-Ups aus lauter gleichen Skins mit mittlerem Float, die oft verkauft werden. Fehlt ein Steam-Preis oder ist er unglaubwürdig, zählt der beste andere Marktplatz. Durchschnitt, kein Versprechen.
-      </p>
     </section>
   )
 }

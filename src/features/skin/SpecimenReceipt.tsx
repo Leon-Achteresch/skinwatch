@@ -12,8 +12,6 @@ import { isAtLeast, receiptOf, specimenQuery } from './specimen'
 
 const BLUE_LIST = 'https://csdb.gg/blue-gem/'
 const NEEDS_AN_EXPERT = /^(Case Hardened|Heat Treated|Marble Fade)$/
-const SPARKS = ['#b8f03c', '#ffffff', '#f5a524']
-
 export function SpecimenReceipt({ owned, onOpen }: { owned: InventoryItem; onOpen: (url: string) => void }) {
   const specimen = useSpecimen(specimenQuery(owned, true))
   const { data } = specimen
@@ -52,7 +50,7 @@ export function SpecimenReceipt({ owned, onOpen }: { owned: InventoryItem; onOpe
             <dd className={data.worthMore ? 'text-accent money text-[17px] font-semibold' : 'money text-[17px] font-semibold'}>
               <AnimatedMoney cents={data.valueCents} />
             </dd>
-            {data.worthMore && <Burst colors={SPARKS} reach={70} />}
+            {data.worthMore && <Burst reach={70} />}
           </div>
         )}
       </dl>
