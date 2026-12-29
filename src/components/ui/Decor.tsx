@@ -44,7 +44,7 @@ export function Decor({ on: { stickers = [], charm, charmImageUrl = null, nameTa
   const hasPictures = stickers.some(({ imageUrl }) => imageUrl) || (charm && charmImageUrl)
   return (
     <span aria-hidden className="[container-type:size] pointer-events-none absolute inset-x-0 top-0 bottom-(--decor-bottom,0px)">
-      {hasPictures && <span className="absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t from-black/45 to-transparent light:from-black/25" />}
+      {hasPictures && <span className="absolute inset-x-0 bottom-0 h-[min(50%,7rem)] bg-linear-to-t from-black/45 to-transparent light:from-black/15" />}
       <span className="relative flex size-full flex-col items-start justify-end gap-[2cqw] overflow-hidden p-[clamp(1px,2.5cqw,14px)]">
         {nameTag && (
           <>
