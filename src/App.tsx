@@ -354,10 +354,10 @@ export function App() {
           </nav>
         )}
         {!unreachable && <OfflineBar />}
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="relative grid min-h-0 flex-1 grid-cols-1 grid-rows-1 overflow-hidden">
           <PullArea busy={refreshing} onPull={refreshPrices}>
             {(handlers) => (
-              <AnimatePresence mode="popLayout" initial={false} custom={direction}>
+              <AnimatePresence initial={false} custom={direction}>
                 <motion.main
                   ref={keepMain}
                   key={typeof spot === 'string' ? `${viewId}-${place.visit}` : viewId}
@@ -368,7 +368,7 @@ export function App() {
                   initial="from"
                   animate="here"
                   exit="gone"
-                  className="isolate min-h-0 flex-1 overflow-y-auto overscroll-none"
+                  className="isolate min-h-0 overflow-y-auto overscroll-none [grid-area:1/1]"
                   {...handlers}
                 >
                   {unreachable && viewId !== 'settings' ? (

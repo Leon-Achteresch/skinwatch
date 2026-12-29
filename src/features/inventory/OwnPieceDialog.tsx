@@ -100,8 +100,8 @@ function Details({ owned, items, stock, onChange, openItem, onShowPlan }: Omit<P
       </DialogHeader>
       <div className="grid min-h-0 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <Exhibit owned={owned} step={step} />
-        <AnimatePresence mode="popLayout" initial={false} custom={step}>
-          <motion.div key={assetId} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.1 } }} className="border-line flex min-h-0 flex-col max-md:border-t md:h-[min(70vh,560px)] md:border-l">
+        <AnimatePresence initial={false} custom={step}>
+          <motion.div key={assetId} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.1 } }} className="border-line flex min-h-0 flex-col [grid-area:2/1] max-md:border-t md:h-[min(70vh,560px)] md:border-l md:[grid-area:1/2]">
             <Facts owned={owned} />
             <Actions
               owned={owned}
@@ -165,8 +165,8 @@ function Exhibit({ owned, step }: { owned: InventoryItem; step: number }) {
         className="absolute inset-0 -z-10 [background:radial-gradient(70%_60%_at_50%_65%,currentColor,transparent)]"
       />
       <Landing home={home} className="size-full">
-        <AnimatePresence mode="popLayout" initial={false} custom={step}>
-          <motion.div key={assetId} custom={step} variants={SLIDE} initial="from" animate="here" exit="gone" className="size-full">
+        <AnimatePresence initial={false} custom={step}>
+          <motion.div key={assetId} custom={step} variants={SLIDE} initial="from" animate="here" exit="gone" className="absolute inset-0">
             {isSolid && settled && view === 'solid' ? (
               <SkinStage
                 name={item.name}
