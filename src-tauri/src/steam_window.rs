@@ -27,11 +27,46 @@ const MAX_PAGES: usize = 10;
 const REMOVE_TRIES: usize = 10;
 const WHOLE_TEXT: &str = "text";
 const ONLY_STEAM_ID: &str = "JSON.parse(text).steamid";
+const MATCH_TABS: [&str; 5] = [
+    "premier",
+    "competitive",
+    "competitivepermap",
+    "wingman",
+    "scrimmage",
+];
+const MATCH_ROWS: &str = r#"JSON.stringify(await (async () => {
+    const token = text.match(/g_sGcContinueToken = '(\d+)'/)?.[1]
+    const session = text.match(/g_sessionID = "([0-9a-f]{24})"/)?.[1]
+    const parts = [text]
+    let next = token
+    for (let page = 0; page < 3 && next && session; page++) {
+      const more = await fetch(answer.url + '&ajax=1&continue_token=' + next + '&sessionid=' + session)
+        .then((answer) => answer.json())
+        .catch(() => null)
+      if (!more?.success || !more.html) break
+      parts.push('<table>' + more.html + '</table>')
+      next = more.continue_token
+    }
+    return parts.flatMap((part) => {
+      const page = new DOMParser().parseFromString(part, 'text/html')
+      return [...page.querySelectorAll('.csgo_scoreboard_inner_left')].flatMap((match) => {
+        const url = match.querySelector('a[href*=".dem.bz2"]')?.getAttribute('href')
+        const played = match.textContent.match(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/)?.[0]
+        return url ? [{ url, played: played ?? '' }] : []
+      })
+    })
+  })())"#;
 const WHERE: &str = "document.readyState === 'complete' ? location.origin + location.pathname : ''";
 const ANSWER: &str = "window.skinwatchAnswer ?? null";
 
 #[derive(Default)]
 pub struct SteamWindow(Mutex<()>);
+
+#[derive(serde::Deserialize)]
+pub struct SteamMatch {
+    pub url: String,
+    pub played: String,
+}
 
 struct Export {
     json: String,
@@ -64,7 +99,11 @@ pub fn knows_login(app: &AppHandle) -> bool {
     marker(app).exists()
 }
 
-pub async fn load(app: &AppHandle, may_ask: bool) -> Result<Value, ClientError> {
+async fn visit<T>(
+    app: &AppHandle,
+    may_ask: bool,
+    read: impl AsyncFnOnce(&WebviewWindow, &Url) -> Result<T, ClientError>,
+) -> Result<T, ClientError> {
     let state = app.state::<SteamWindow>();
     let Ok(_only) = state.0.try_lock() else {
         if let Some(window) = app.get_webview_window(windows::STEAM).filter(|_| may_ask) {
@@ -72,7 +111,7 @@ pub async fn load(app: &AppHandle, may_ask: bool) -> Result<Value, ClientError> 
         }
         return Err(ClientError::new(
             "busy",
-            "Das Inventar wird gerade geladen.",
+            "Skinwatch lädt gerade schon etwas von Steam.",
         ));
     };
     let client = app.state::<Shell>().client()?;
@@ -90,28 +129,49 @@ pub async fn load(app: &AppHandle, may_ask: bool) -> Result<Value, ClientError> 
     let start = if is_test { "/my/profile" } else { RENEW_LOGIN };
     let window = open(app, start)
         .map_err(|_| ClientError::new("window", "Das Steam-Fenster ließ sich nicht öffnen."))?;
-    let result = read(app, &window, &page, may_ask).await;
+    let result = match sign_in(app, &window, may_ask).await {
+        Ok(()) => read(&window, &page).await,
+        Err(error) => Err(error),
+    };
     let _ = window.destroy();
-    match result {
-        Ok(export) => {
-            let args = json!({ "json": export.json, "complete": export.complete });
-            let inventory = client.call("import_inventory", args).await?;
-            if may_ask && !export.complete {
-                return Err(ClientError::new(
-                    "incomplete",
-                    "Steam hat nicht alle gesperrten Skins geliefert. Versuch es in ein paar Minuten noch einmal.",
-                ));
-            }
-            Ok(inventory)
-        }
-        Err(error) => {
-            let is_over = may_ask && ["login_cancelled", "signed_out"].contains(&&*error.code);
-            if is_over || error.code == "other_account" {
-                remove_login(app).await;
-            }
-            Err(error)
+    if let Err(error) = &result {
+        let is_over = may_ask && ["login_cancelled", "signed_out"].contains(&&*error.code);
+        if is_over || error.code == "other_account" {
+            remove_login(app).await;
         }
     }
+    result
+}
+
+pub async fn load(app: &AppHandle, may_ask: bool) -> Result<Value, ClientError> {
+    let export = visit(app, may_ask, async |window, page| {
+        read(app, window, page).await
+    })
+    .await?;
+    let args = json!({ "json": export.json, "complete": export.complete });
+    let client = app.state::<Shell>().client()?;
+    let inventory = client.call("import_inventory", args).await?;
+    if may_ask && !export.complete {
+        return Err(ClientError::new(
+            "incomplete",
+            "Steam hat nicht alle gesperrten Skins geliefert. Versuch es in ein paar Minuten noch einmal.",
+        ));
+    }
+    Ok(inventory)
+}
+
+pub async fn match_pages(app: &AppHandle) -> Result<Vec<SteamMatch>, ClientError> {
+    visit(app, true, async |window, page| {
+        let steam_id = owner(app, window, page).await?;
+        let mut found = Vec::new();
+        for tab in MATCH_TABS {
+            let path = format!("/profiles/{steam_id}/gcpd/730?tab=matchhistory{tab}&l=english");
+            let text = fetch(app, window, &path, MATCH_ROWS).await?;
+            found.extend(serde_json::from_str::<Vec<SteamMatch>>(&text).map_err(|_| silent())?);
+        }
+        Ok(found)
+    })
+    .await
 }
 
 pub async fn forget(app: &AppHandle) -> bool {
@@ -206,13 +266,20 @@ fn belongs_to_steam(url: &Url, steam: &Url) -> bool {
     url.scheme() == "https" && (is_steam || is_captcha)
 }
 
-async fn read(
-    app: &AppHandle,
-    window: &WebviewWindow,
-    page: &Url,
-    may_ask: bool,
-) -> Result<Export, ClientError> {
-    sign_in(app, window, may_ask).await?;
+async fn read(app: &AppHandle, window: &WebviewWindow, page: &Url) -> Result<Export, ClientError> {
+    let steam_id = owner(app, window, page).await?;
+    let query = page.query().unwrap_or_default();
+    let open = format!("{}?{query}", page.path());
+    let locked = format!("/inventory/{steam_id}{PROTECTED}?{query}");
+    let mut json = fetch_all(app, window, &open).await?;
+    let locked = fetch_all(app, window, &locked).await;
+    let complete = locked.is_ok();
+    json.push('\n');
+    json.push_str(&locked.unwrap_or_default());
+    Ok(Export { json, complete })
+}
+
+async fn owner(app: &AppHandle, window: &WebviewWindow, page: &Url) -> Result<String, ClientError> {
     let steam_id = fetch(app, window, "/chat/clientjstoken", ONLY_STEAM_ID).await?;
     let is_owner = page
         .path_segments()
@@ -229,15 +296,7 @@ async fn read(
             "Das ist ein anderes Steam-Konto als das verbundene. Melde dich mit dem richtigen an.",
         ));
     }
-    let query = page.query().unwrap_or_default();
-    let open = format!("{}?{query}", page.path());
-    let locked = format!("/inventory/{steam_id}{PROTECTED}?{query}");
-    let mut json = fetch_all(app, window, &open).await?;
-    let locked = fetch_all(app, window, &locked).await;
-    let complete = locked.is_ok();
-    json.push('\n');
-    json.push_str(&locked.unwrap_or_default());
-    Ok(Export { json, complete })
+    Ok(steam_id)
 }
 
 async fn sign_in(

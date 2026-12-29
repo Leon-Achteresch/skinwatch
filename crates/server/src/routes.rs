@@ -34,7 +34,12 @@ use crate::{Peer, Shared, mcp, self_service, viewer};
 const COOKIE_NAME: &str = "skinwatch_session";
 const MOST_COOKIES: usize = 4;
 const FORWARDED_FOR: &str = "x-forwarded-for";
-const LARGE_COMMANDS: [&str; 3] = ["import_inventory", "import_account", "save_look_picture"];
+const LARGE_COMMANDS: [&str; 4] = [
+    "import_inventory",
+    "import_account",
+    "save_look_picture",
+    "save_match",
+];
 const LARGE_BODY: usize = 6 * 1024 * 1024;
 const LARGE_UNPACKED: usize = 150_000_000;
 pub const SMALL_BODY: usize = 64 * 1024;
@@ -46,7 +51,7 @@ const FINISH_LOGIN: &str = "steam_finish_login";
 const STEAM_RETURN: &str = "/steam/return";
 pub const BODY_TIMEOUT: Duration = Duration::from_secs(60);
 const HEARTBEAT: Duration = Duration::from_secs(20);
-pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; \
+pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; \
     connect-src 'self'; manifest-src 'self'; worker-src 'self'; img-src 'self' data: https://community.akamai.steamstatic.com \
     https://community.cloudflare.steamstatic.com https://community.fastly.steamstatic.com \
     https://avatars.akamai.steamstatic.com https://avatars.fastly.steamstatic.com \

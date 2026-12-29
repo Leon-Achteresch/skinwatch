@@ -24,6 +24,7 @@ const PopoverLogin = lazy(() => import('./features/popover/Popover').then(({ Pop
 const LegalPage = lazy(() => import('./features/legal/LegalPage'))
 
 followTheme()
+for (const type of ['dragover', 'drop']) window.addEventListener(type, (event) => (event as DragEvent).dataTransfer?.types.includes('Files') && event.preventDefault())
 window.addEventListener('vite:preloadError', () => {
   if (performance.now() > OLD_PAGE_MS) location.reload()
 })

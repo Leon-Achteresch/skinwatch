@@ -8,3 +8,4 @@ widget/build
 test-results
 playwright-report
 mobile/gen/schemas
+src/features/matches/reader/*.wasm

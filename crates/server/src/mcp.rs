@@ -1,4 +1,5 @@
 mod looks;
+mod matches;
 mod tools;
 
 use std::sync::Arc;
@@ -28,7 +29,8 @@ const TOOLS_AGE_MS: u32 = 3_600_000;
 const TOO_MANY_WAITS: &str =
     "Du wartest schon dreimal gleichzeitig. Warte, bis eine Abfrage fertig ist.";
 const INSTRUCTIONS: &str = "Skinwatch vergleicht CS2-Skin-Preise auf vielen Marktplätzen und \
-    verwaltet Inventar, Beobachtungsliste, Loadouts, Vorschläge und Trade-Ups dieses Kontos. Felder mit \
+    verwaltet Inventar, Beobachtungsliste, Loadouts, Vorschläge und Trade-Ups dieses Kontos. Dazu \
+    wertet es CS2-Matches aus den Demos des Nutzers aus und vergleicht sie mit echten Profi-Matches. Felder mit \
     „Cents“ sind Euro-Cent. Verkaufspreise sind nach allen Gebühren. \
     Trade-Ups und Kisten rechnen mit Steam-Preisen, außer du setzt prices auf markets. Zeiten sind Unix-Millisekunden. \
     Skinwatch kauft und verkauft nie selbst, alles hier ist Planung. Skins heißen wie auf dem \
@@ -42,7 +44,13 @@ const INSTRUCTIONS: &str = "Skinwatch vergleicht CS2-Skin-Preise auf vielen Mark
     5. Hol mit wait_for_answer seine Bewertung und ändere den Look mit id, bis er ihm gefällt. \
     So bleibt der Kauf bequem: Nimm zuerst Seiten, auf denen er angemeldet ist (sites), und such mit \
     one_site eine Seite, auf der er alles verkaufen, kaufen und den Rest auszahlen kann. \
-    Prüf teure Skins mit prices bei allen Anbietern.";
+    Prüf teure Skins mit prices bei allen Anbietern. \
+    So hilfst du als Trainer: 1. Lies matches und match_report. 2. Sieh dir mit match_moments und \
+    match_round die Szenen an, die Runden gekostet haben, und such mit match_kills nach Mustern. \
+    3. Vergleich mit compare_with_pros und grenades, was Profis auf der Karte anders machen. \
+    4. Nutz cs_knowledge für Zahlen und Regeln, statt zu raten. \
+    5. Speicher mit save_match_review wenige klare Notizen mit Runde und Sekunde. Bleib freundlich, \
+    nenn auch Gutes und gib ihm genau einen Vorsatz fürs nächste Match.";
 
 #[derive(Deserialize)]
 struct Request {

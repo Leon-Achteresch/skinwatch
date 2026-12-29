@@ -19,6 +19,7 @@ Ausprobieren: [skinwatch.leon-achteresch.de](https://skinwatch.leon-achteresch.d
 | Marktplätze | welche Seiten gerade Preise liefern und welche Gebühren gelten |
 | Loadout, Anprobe | Ausrüstung für beide Seiten planen und in 3D ansehen, passende Farben zuerst |
 | Vorschläge | deine KI zieht dir Looks an, du bewertest jedes Teil und sie bekommt deine Antwort |
+| Matches | Demos deiner Spiele: alle Werte, jeder Fehler als Szene in 3D, Trainingsplan, Vergleich mit Profis und Notizen deiner KI |
 | Profil | Name, Bild, Lieblingsskin, Zahlen und Abzeichen |
 | Einstellungen | Konto, Geräte, Sicherheit, KI-Zugang, Mitteilungen, hell oder dunkel, Datenexport |
 
@@ -31,6 +32,7 @@ Ausprobieren: [skinwatch.leon-achteresch.de](https://skinwatch.leon-achteresch.d
 | iPhone-App | `mobile/` | zeigt dieselbe Oberfläche, holt alles vom Server |
 | Oberfläche | `src/` | einmal für alle Geräte (React, TypeScript) |
 | Server einrichten | `deploy/` | ein Skript für einen gemieteten Linux-Server |
+| Demos auswerten | `demo/`, `crates/matches/` | liest CS2-Demos im Browser (als WebAssembly) und in der Mac-App, rechnet Werte und Trainingsplan |
 | 3D-Ansicht | `viewer3d/` | baut aus den Spieldateien die drehbare Ansicht, siehe `viewer3d/README.md` |
 
 Getestet ist nur auf dem Mac, das iPhone im Simulator. Windows und Linux sind vorbereitet, aber ungeprüft.
@@ -193,6 +195,21 @@ Eine KI kann über das Model Context Protocol (MCP) dein Inventar, deine Listen 
 ## 3D-Ansicht
 
 Die Dateien dafür baust du selbst, sie gehören Valve und liegen nicht im Repo. So geht es: `viewer3d/README.md`. Der fertige Ordner kommt in das Volume `viewer`, die Variable `SKINWATCH_VIEWER_DIR` zeigt darauf. Der Server gibt sie nur an angemeldete Geräte heraus, über Adressen, die beim Abmelden und spätestens nach 60 Tagen ablaufen. Fehlt der Ordner, zeigt die App weiter die Bilder von Steam.
+
+## Matches auswerten
+
+1. In der Mac-App unter „Matches“ auf „Von Steam holen“ klicken oder eine Demo (`.dem`, `.dem.bz2`) in das Fenster ziehen.
+2. Auswählen, wer du bist. Mit verbundenem Steam-Konto weiß Skinwatch das selbst.
+3. Unter „Szenen“ einen Fehler antippen, dann läuft die Stelle in 3D. „Üben“ hält vor jedem Fehler an und fragt, was besser wäre.
+
+- Die Demo wird auf deinem Gerät ausgewertet. Zum Server gehen nur Werte und eine kleine Aufzeichnung, zusammen meist unter 3 MB. Darin stehen auch Namen und Steam-IDs der Mitspieler.
+- Steam behält Demos etwa 30 Tage. Pro Klick lädt die Mac-App höchstens 12 neue. Gelöschte Matches kommen dabei wieder, solange Steam sie noch anbietet.
+- Gespeichert werden 300 Matches, für die 60 neuesten auch die 3D-Aufzeichnung. Weitere Konten haben 60 und 15.
+- Matches liegen als Dateien im Ordner `matches` des Kontos im Volume `data`. Sie stehen nicht in der täglichen Kopie, nicht in Postgres und nicht im Datenexport.
+- Karten und Wände für 3D und Sichtlinien holt `viewer3d/pipeline/maps.mjs`, siehe `viewer3d/README.md`. Ohne sie fehlen Karte und Wände, und die Sichtlinien kommen ungenauer aus der Demo selbst.
+- Die Profiwerte in `crates/matches/src/pros.json` sind Durchschnitte aus 35 Karten. Neu bauen: Demos mit `cargo run --release -p skinwatch-demo --example read` lesen, dann `cargo run --release -p skinwatch-matches --example pros`.
+- Deine KI kann alles davon lesen (`matches`, `match_report`, `match_round`, `match_kills`, `training`, `compare_with_pros`, `grenades`, `cs_knowledge` und mehr) und mit `save_match_review` Notizen an genaue Stellen im Match hängen.
+- `bun run build` baut den Demo-Leser mit. Einmal vorher: `rustup target add wasm32-wasip1`.
 
 ## API-Schlüssel
 

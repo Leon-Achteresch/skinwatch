@@ -769,6 +769,29 @@ async fn dispatch_knows_every_command_of_the_interface() {
             json!({ "id": 99, "version": 1, "weapon": REDLINE, "picture": "data:image/jpeg;base64,/9j/4AAQ" }),
             Some("not_found"),
         ),
+        ("list_matches", Value::Null, None),
+        (
+            "save_match",
+            json!({ "match": { "report": super::matches::sample(), "replay": null, "playedAt": null, "reference": false, "title": null } }),
+            None,
+        ),
+        ("get_match", json!({ "id": "5a3b1e00" }), None),
+        ("get_replay", json!({ "id": "5a3b1e00" }), Some("not_found")),
+        (
+            "set_match_player",
+            json!({ "id": "5a3b1e00", "player": 0 }),
+            None,
+        ),
+        ("get_training", json!({ "map": null }), None),
+        (
+            "save_match_review",
+            json!({ "id": "5a3b1e00", "review": { "summary": "Gut", "notes": [], "drills": [], "author": null, "at": 0 } }),
+            None,
+        ),
+        ("study_map", json!({ "map": "de_mirage" }), None),
+        ("pro_values", Value::Null, None),
+        ("match_knowledge", Value::Null, None),
+        ("remove_match", json!({ "id": "5a3b1e00" }), None),
         ("look_picture", json!({ "id": 99, "weapon": REDLINE }), None),
         (
             "match_skins",
@@ -802,6 +825,7 @@ async fn dispatch_knows_every_command_of_the_interface() {
         "open_url",
         "open_inventory_page",
         "load_own_inventory",
+        "load_steam_matches",
         "show_main_window",
         "set_theme",
     ];
@@ -879,6 +903,7 @@ async fn dispatch_knows_every_command_of_the_interface() {
         EngineEvent::ProfileUpdated,
         EngineEvent::TradeUpsUpdated,
         EngineEvent::LooksUpdated,
+        EngineEvent::MatchesUpdated,
     ] {
         assert!(interface.contains(&format!("'{}': null", event.name().unwrap())));
         assert_eq!(event.payload(), Value::Null);

@@ -7,7 +7,7 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 use crate::session::{self, Shell};
-use crate::{autostart, export, links, popover, steam_window, updates, windows};
+use crate::{autostart, export, links, popover, steam_matches, steam_window, updates, windows};
 
 const POPOVER_COMMANDS: [&str; 17] = [
     "get_state",
@@ -146,6 +146,7 @@ async fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, ClientEr
             Ok(result)
         }
         "load_own_inventory" => steam_window::load(app, true).await,
+        "load_steam_matches" => steam_matches::load(app).await,
         "refresh_inventory" => {
             if steam_window::knows_login(app) {
                 match steam_window::load(app, false).await {
@@ -221,6 +222,17 @@ mod tests {
             "update_entry",
             "remove_entry",
             "list_loadouts",
+            "list_matches",
+            "save_match",
+            "get_match",
+            "get_replay",
+            "remove_match",
+            "set_match_player",
+            "get_training",
+            "save_match_review",
+            "study_map",
+            "pro_values",
+            "match_knowledge",
             "loadout_options",
             "save_loadout",
             "build_loadout",
@@ -228,6 +240,7 @@ mod tests {
             "refresh_inventory",
             "import_inventory",
             "load_own_inventory",
+            "load_steam_matches",
             "open_item",
             "steam_login",
             "steam_cancel_login",

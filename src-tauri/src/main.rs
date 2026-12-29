@@ -11,6 +11,7 @@ mod menu;
 mod popover;
 mod secrets;
 mod session;
+mod steam_matches;
 mod steam_window;
 mod text;
 mod tray;

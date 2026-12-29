@@ -37,12 +37,12 @@ const GRADES: [(&str, &str); 7] = [
 ];
 
 #[derive(Clone, Copy)]
-enum Kind {
+pub enum Kind {
     Reads,
     Writes,
 }
 
-type Tool = (
+pub type Tool = (
     &'static str,
     &'static str,
     &'static str,
@@ -51,11 +51,11 @@ type Tool = (
     &'static [&'static str],
 );
 
-fn text(about: &str) -> Value {
+pub fn text(about: &str) -> Value {
     json!({ "type": "string", "description": about })
 }
 
-fn number(about: &str) -> Value {
+pub fn number(about: &str) -> Value {
     json!({ "type": "integer", "minimum": 1, "description": about })
 }
 
@@ -91,7 +91,7 @@ fn trade_up_skins() -> Value {
 }
 
 fn all() -> Vec<Tool> {
-    vec![
+    let mut all: Vec<Tool> = vec![
         (
             "overview",
             "Überblick",
@@ -446,7 +446,9 @@ fn all() -> Vec<Tool> {
             json!({ "id": number("id aus trade_ups") }),
             &["id"],
         ),
-    ]
+    ];
+    all.extend(super::matches::tools());
+    all
 }
 
 pub fn list() -> Vec<Value> {
@@ -1092,6 +1094,9 @@ pub async fn call(caller: Caller<'_>, name: &str, args: Value) -> Option<Result<
     }
     if let Some(found) = Box::pin(caller.run_look(name, args.clone())).await {
         return Some(found);
+    }
+    if let Some(found) = Box::pin(caller.run_match(name, args.clone())).await {
+        return Some(found.map(Found::from));
     }
     Some(caller.run(name, args).await.map(Found::from))
 }

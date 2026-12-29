@@ -20,6 +20,10 @@ Voraussetzung: macOS, 45 GB frei, `node` ab 24, `git`, `curl` und `cwebp` (`brew
 
 Alles landet in `viewer3d/work`. Mit `CS2_DIR=/anderer/ordner` liegt es woanders. `EXTRACT_JOBS` und `PACK_JOBS` sagen, wie viele Prozesse gleichzeitig rechnen (sonst 3).
 
+## Nur die Karten für Matches
+
+`cd viewer3d/pipeline && node maps.mjs` lädt etwa 100 MB und schreibt Wände und Übersichtsbilder nach `delivery/maps`. Das dauert wenige Minuten und braucht nur `node` und `cwebp`. Der Server gibt die Karten erst heraus, wenn im selben Ordner auch die `index.html` aus dem ganzen Bau liegt.
+
 ## Auf den Server bringen
 
 1. Inhalt von `delivery` in das Volume `viewer` des Servers kopieren, zum Beispiel mit `rsync -a --delete-after --delay-updates viewer3d/work/delivery/ root@SERVER:/var/lib/docker/volumes/NAME/_data/`

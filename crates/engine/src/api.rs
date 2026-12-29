@@ -71,6 +71,17 @@ pub const COMMANDS: &[&str] = &[
     "get_depot",
     "set_purchase",
     "settle_purchase",
+    "list_matches",
+    "save_match",
+    "get_match",
+    "get_replay",
+    "remove_match",
+    "set_match_player",
+    "get_training",
+    "save_match_review",
+    "study_map",
+    "pro_values",
+    "match_knowledge",
     "list_notices",
     "get_profile",
     "save_profile",
@@ -267,6 +278,38 @@ impl Engine {
                 let name: String = arg(args, "name")?;
                 reply(self.float_sales(&name).await?)
             }
+            "list_matches" => reply(self.list_matches().await?),
+            "save_match" => reply(self.save_match(arg(args, "match")?).await?),
+            "get_match" => {
+                let id: String = arg(args, "id")?;
+                reply(self.get_match(&id).await?)
+            }
+            "get_replay" => {
+                let id: String = arg(args, "id")?;
+                reply(self.get_replay(&id).await?)
+            }
+            "remove_match" => {
+                let id: String = arg(args, "id")?;
+                reply(self.remove_match(&id).await?)
+            }
+            "set_match_player" => {
+                let id: String = arg(args, "id")?;
+                reply(self.set_match_player(&id, arg(args, "player")?).await?)
+            }
+            "get_training" => {
+                let map = match args.get("map") {
+                    Some(_) => arg(args, "map")?,
+                    None => None,
+                };
+                reply(self.get_training(map).await?)
+            }
+            "save_match_review" => {
+                let id: String = arg(args, "id")?;
+                reply(self.save_match_review(&id, arg(args, "review")?).await?)
+            }
+            "study_map" => reply(self.study_map(arg(args, "map")?).await?),
+            "pro_values" => reply(self.pro_values()),
+            "match_knowledge" => reply(self.match_knowledge()),
             _ => Err(EngineError::new(
                 "unsupported",
                 "Das geht nur in der Desktop-App.",
@@ -286,6 +329,7 @@ impl EngineEvent {
             Self::ProfileUpdated => Some("profile-updated"),
             Self::TradeUpsUpdated => Some("trade-ups-updated"),
             Self::LooksUpdated => Some("looks-updated"),
+            Self::MatchesUpdated => Some("matches-updated"),
             Self::Alert(_) => Some("alert"),
             Self::Notice(_) => Some("notice"),
             Self::Widget(_) => Some("widget"),
@@ -304,7 +348,8 @@ impl EngineEvent {
             | Self::LoadoutsUpdated
             | Self::ProfileUpdated
             | Self::TradeUpsUpdated
-            | Self::LooksUpdated => Ok(Value::Null),
+            | Self::LooksUpdated
+            | Self::MatchesUpdated => Ok(Value::Null),
         }
         .unwrap_or_default()
     }

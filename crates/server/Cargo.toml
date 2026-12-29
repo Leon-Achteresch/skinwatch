@@ -5,7 +5,7 @@ edition.workspace = true
 
 [features]
 default = ["database"]
-database = ["dep:async-trait", "dep:chrono", "dep:tokio-postgres"]
+database = ["dep:async-trait", "dep:tokio-postgres"]
 
 [[bin]]
 name = "skinwatch-server"
@@ -14,7 +14,7 @@ required-features = ["database"]
 
 [dependencies]
 async-trait = { workspace = true, optional = true }
-chrono = { workspace = true, optional = true }
+chrono.workspace = true
 tokio-postgres = { version = "0.7", features = ["with-chrono-0_4"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
@@ -33,6 +33,7 @@ sha2 = "0.11"
 subtle = "2"
 skinwatch-core.workspace = true
 skinwatch-engine.workspace = true
+skinwatch-matches.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true

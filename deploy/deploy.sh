@@ -10,6 +10,8 @@ fail() {
 target=$1
 domain=${2:-}
 command -v bun >/dev/null || fail "Installiere zuerst Bun: https://bun.sh"
+rustup target list --installed 2>/dev/null | grep -qx wasm32-wasip1 ||
+  fail "Installiere zuerst Rust (https://rustup.rs), dann: rustup target add wasm32-wasip1"
 [[ $domain =~ ^[A-Za-z0-9.-]*$ ]] || fail "Gib die Domain ohne https:// an, zum Beispiel skins.example.org."
 cd "$(dirname "$0")/.."
 
@@ -35,6 +37,7 @@ host=$(on_server bash -s -- "$domain" <deploy/prepare.sh)
 
 echo "2/4 Baue Skinwatch. Das dauert beim ersten Mal 5 bis 20 Minuten …"
 bun install --frozen-lockfile --silent
+bun run demo
 bun run vite build --logLevel error
 COPYFILE_DISABLE=1 tar -cz --no-xattrs --exclude .DS_Store -f - Cargo.toml Cargo.lock crates \
   dist deploy/Dockerfile deploy/backup.sh |

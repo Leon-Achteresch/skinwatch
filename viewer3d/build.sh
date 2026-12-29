@@ -44,3 +44,4 @@ node agentposes.mjs
 npm ci --prefix ../viewer --no-audit --no-fund
 npm run build --prefix ../viewer
 node pack.mjs
+node maps.mjs
