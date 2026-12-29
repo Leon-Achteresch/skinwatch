@@ -171,7 +171,8 @@ test('imports pasted inventory text when Steam refuses the first load', async ()
   expect(call.mock.calls.map(([name]) => name)).toEqual(['import_inventory'])
   await userEvent.paste('{"assets":[]}')
   await waitFor(() => expect(shownItems()).toHaveLength(14))
-  expect(await screen.findByText('Inventar importiert')).toBeInTheDocument()
+  expect(await screen.findByRole('dialog', { name: 'Gesperrte Skins (2 von 2)' })).toBeInTheDocument()
+  expect(screen.queryByText('Inventar importiert')).not.toBeInTheDocument()
 })
 
 test('imports from the dialog and clears the refresh problem', async () => {
@@ -180,8 +181,24 @@ test('imports from the dialog and clears the refresh problem', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Selbst importieren' }))
   await userEvent.click(screen.getByRole('textbox', { name: 'Kopierten Text einfügen' }))
   await userEvent.paste('{"assets":[]}')
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await screen.findByRole('dialog', { name: 'Gesperrte Skins (2 von 2)' })
   expect(screen.queryByText('Steam bremst gerade.')).not.toBeInTheDocument()
+})
+
+test('closing before the second page says what is missing and leads back to it', async () => {
+  const mock = createMockBackend()
+  const nothingHidden = async () => ({ ...(await mock.call('get_inventory')), hiddenCount: 0 })
+  setConnection({ device: 'browser', mode: 'remote', online: true })
+  renderWithBackend(<InventoryView {...props} />, { get_inventory: nothingHidden, import_inventory: nothingHidden })
+  await userEvent.click(await screen.findByRole('button', { name: 'Gesperrte Skins holen' }))
+  await userEvent.click(screen.getByRole('textbox', { name: 'Kopierten Text einfügen' }))
+  await userEvent.paste('{"assets":[]}')
+  await screen.findByRole('dialog', { name: 'Gesperrte Skins (2 von 2)' })
+  await userEvent.click(screen.getByRole('button', { name: 'Schließen' }))
+  expect(await screen.findByText('Die Seite mit den gesperrten Skins fehlt noch')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Weiter' }))
+  expect(await screen.findByRole('dialog', { name: 'Gesperrte Skins (2 von 2)' })).toBeInTheDocument()
+  act(() => setConnection({ device: 'mac', mode: 'remote', online: true }))
 })
 
 test('fetches locked skins through the Steam window', async () => {

@@ -4,7 +4,7 @@ import { useToast } from '@/components/ui/Overlay'
 import { errorCode, errorMessage } from '@/lib/api'
 import { useCommand } from '@/lib/queries'
 
-export function OwnInventoryButton({ className, onDone }: { className?: string; onDone?: () => void }) {
+export function OwnInventoryButton({ variant = 'primary', className, onDone }: { variant?: 'primary' | 'secondary'; className?: string; onDone?: () => void }) {
   const load = useCommand('load_own_inventory')
   const toast = useToast()
   const start = () =>
@@ -15,7 +15,7 @@ export function OwnInventoryButton({ className, onDone }: { className?: string; 
       },
     )
   return (
-    <Button variant="primary" className={className} busy={load.isPending} onClick={start}>
+    <Button variant={variant} className={className} busy={load.isPending} onClick={start}>
       <LockOpen className="size-3.5" aria-hidden />
       {load.isPending ? 'Warte auf Steam' : 'Gesperrte Skins holen'}
     </Button>

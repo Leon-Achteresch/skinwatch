@@ -49,7 +49,7 @@ export function InventoryImport({ first, onDone }: { first?: FirstPage | null; o
 
   return (
     <div className="w-full">
-      {desktop && (
+      {desktop && !isProtected && (
         <div className="mb-4">
           <OwnInventoryButton className="w-full" onDone={onDone} />
           <p className="text-soft mt-2 text-center text-xs">Du meldest dich einmal bei Steam an. Skinwatch liest dein Passwort nicht aus.</p>
@@ -58,7 +58,7 @@ export function InventoryImport({ first, onDone }: { first?: FirstPage | null; o
           </div>
         </div>
       )}
-      {!desktop && (
+      {(!desktop || isProtected) && (
         <p className="text-soft mb-4 text-left">
           {isProtected
             ? 'Diese Skins stehen bei Steam auf einer eigenen Seite. Steht dort nur „null“, hast du keine. Kopier es trotzdem.'

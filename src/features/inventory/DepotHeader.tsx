@@ -70,20 +70,14 @@ export function DepotHeader({ inventory, reloading, onReload, onImport, openItem
               <Movements point={point} isToday={!picked} started={recordedDays > 1} />
             </p>
             <p className="text-dim money mt-2 text-[11px] leading-4">Nach Gebühren · {facts.join(' · ')}</p>
-            {hiddenCount > 0 && (
-              <>
-                <p className="text-warn money text-[11px] leading-4">
-                  {hiddenText(hiddenCount)}
-                </p>
-                {desktop ? (
-                  <OwnInventoryButton className="mt-2 self-start" />
-                ) : (
-                  <Button variant="primary" className="mt-2 self-start" onClick={onImport}>
-                    <LockOpen className="size-3.5" aria-hidden />
-                    Gesperrte Skins holen
-                  </Button>
-                )}
-              </>
+            {hiddenCount > 0 && <p className="text-warn money text-[11px] leading-4">{hiddenText(hiddenCount)}</p>}
+            {desktop ? (
+              <OwnInventoryButton variant={hiddenCount ? 'primary' : 'secondary'} className="mt-2 self-start" />
+            ) : (
+              <Button variant={hiddenCount ? 'primary' : 'secondary'} className="mt-2 self-start" onClick={onImport}>
+                <LockOpen className="size-3.5" aria-hidden />
+                Gesperrte Skins holen
+              </Button>
             )}
           </div>
           <div className="relative min-w-0 flex-1">

@@ -13,7 +13,6 @@ import { ownedPicks } from '@/features/contract/model'
 import { SteamConnect } from '@/features/settings/SteamConnect'
 import { errorCode, errorMessage } from '@/lib/api'
 import { formatCount } from '@/lib/format'
-import { usePlatform } from '@/lib/platform'
 import { useAppState, useCommand, useDepot, useEntries, useInventory } from '@/lib/queries'
 import { DepotHeader } from './DepotHeader'
 import { type FirstPage, InventoryImport } from './InventoryImport'
@@ -31,7 +30,6 @@ export function InventoryView({ openItem, goTo }: ViewProps) {
   const depot = useDepot(!!account).data
   const hasSales = !!depot && (depot.gone.length > 0 || depot.settledCents !== null)
   const refresh = useCommand('refresh_inventory')
-  const { desktop } = usePlatform()
   const [importing, setImporting] = useState(false)
   const [first, setFirst] = useState<FirstPage | null>(null)
   const toast = useToast()
@@ -40,15 +38,24 @@ export function InventoryView({ openItem, goTo }: ViewProps) {
     setFirst(null)
     setImporting(true)
   }
-  const closeImport = () => setImporting(false)
+  const closeImport = () => {
+    setImporting(false)
+    if (first) {
+      toast({
+        tone: 'error',
+        text: 'Die Seite mit den gesperrten Skins fehlt noch',
+        action: { label: 'Weiter', run: () => setImporting(true) },
+      })
+    }
+  }
   const finishImport = (page?: FirstPage) => {
     refresh.reset()
-    if (!desktop && page && !(importing && first)) {
+    if (page && !(importing && first)) {
       setFirst(page)
       setImporting(true)
       return
     }
-    closeImport()
+    setImporting(false)
     toast({ tone: 'info', text: 'Inventar importiert' })
   }
 
@@ -70,7 +77,7 @@ export function InventoryView({ openItem, goTo }: ViewProps) {
       </EmptyState>
     )
   }
-  const importTitle = desktop ? 'Inventar selbst importieren' : !first ? 'Dein Inventar (1 von 2)' : 'Gesperrte Skins (2 von 2)'
+  const importTitle = !first ? 'Dein Inventar (1 von 2)' : 'Gesperrte Skins (2 von 2)'
   const importDialog = (
     <Dialog open={importing} onClose={closeImport} label={importTitle} className="w-[420px]">
       <DialogHeader title={importTitle} onClose={closeImport} />
