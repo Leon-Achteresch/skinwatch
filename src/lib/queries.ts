@@ -73,6 +73,8 @@ export const useMatches = (wish: MatchWish, enabled: boolean) =>
   useQuery({ queryKey: ['matches', wish], queryFn: () => call('match_skins', { wish }), placeholderData: (previous) => previous, enabled })
 const GAMES = ['games', 'game', 'training', 'map-study']
 export const useGames = () => useQuery({ queryKey: ['games'], queryFn: () => call('list_matches') })
+export const useSteamGames = () =>
+  useQuery({ queryKey: ['steam-games'], queryFn: () => call('load_steam_matches', { ask: false }), enabled: getPlatform().desktop, staleTime: 6 * 60 * 60_000, gcTime: Infinity, retryOnMount: false })
 export const useGame = (id: string) => useQuery({ queryKey: ['game', id], queryFn: () => call('get_match', { id }) })
 export const useReplay = (id: string) =>
   useQuery({ queryKey: ['replay', id], queryFn: () => call('get_replay', { id }), staleTime: Infinity, gcTime: 60_000 })

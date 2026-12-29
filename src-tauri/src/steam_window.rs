@@ -160,14 +160,26 @@ pub async fn load(app: &AppHandle, may_ask: bool) -> Result<Value, ClientError> 
     Ok(inventory)
 }
 
-pub async fn match_pages(app: &AppHandle) -> Result<Vec<SteamMatch>, ClientError> {
-    visit(app, true, async |window, page| {
+pub async fn match_pages(app: &AppHandle, may_ask: bool) -> Result<Vec<SteamMatch>, ClientError> {
+    visit(app, may_ask, async |window, page| {
         let steam_id = owner(app, window, page).await?;
         let mut found = Vec::new();
+        let mut missing = 0;
         for tab in MATCH_TABS {
             let path = format!("/profiles/{steam_id}/gcpd/730?tab=matchhistory{tab}&l=english");
-            let text = fetch(app, window, &path, MATCH_ROWS).await?;
+            let text = match fetch(app, window, &path, MATCH_ROWS).await {
+                Ok(text) => text,
+                Err(error) if error.code == "steam_unavailable" => {
+                    eprintln!("Steam does not show the matches of {tab}");
+                    missing += 1;
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             found.extend(serde_json::from_str::<Vec<SteamMatch>>(&text).map_err(|_| silent())?);
+        }
+        if missing == MATCH_TABS.len() {
+            return Err(silent());
         }
         Ok(found)
     })

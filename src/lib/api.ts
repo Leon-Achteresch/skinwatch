@@ -177,7 +177,7 @@ export interface Commands {
   study_map: { args: { map: string }; result: MapStudy }
   pro_values: { args: undefined; result: Pros }
   match_knowledge: { args: undefined; result: Topic[] }
-  load_steam_matches: { args: undefined; result: SteamMatches }
+  load_steam_matches: { args: { ask: boolean }; result: SteamMatches }
   list_looks: { args: undefined; result: Look[] }
   save_look: { args: { look: LookDraft }; result: Look }
   answer_look: { args: { answer: LookAnswer }; result: Look }

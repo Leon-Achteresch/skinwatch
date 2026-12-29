@@ -198,12 +198,12 @@ Die Dateien dafür baust du selbst, sie gehören Valve und liegen nicht im Repo.
 
 ## Matches auswerten
 
-1. In der Mac-App unter „Matches“ auf „Von Steam holen“ klicken oder eine Demo (`.dem`, `.dem.bz2`) in das Fenster ziehen.
+1. In der Mac-App unter „Matches“ auf „Von Steam holen“ klicken und einmal bei Steam anmelden, oder eine Demo (`.dem`, `.dem.bz2`) in das Fenster ziehen.
 2. Auswählen, wer du bist. Mit verbundenem Steam-Konto weiß Skinwatch das selbst.
 3. Unter „Szenen“ einen Fehler antippen, dann läuft die Stelle in 3D. „Üben“ hält vor jedem Fehler an und fragt, was besser wäre.
 
 - Die Demo wird auf deinem Gerät ausgewertet. Zum Server gehen nur Werte und eine kleine Aufzeichnung, zusammen meist unter 3 MB. Darin stehen auch Namen und Steam-IDs der Mitspieler.
-- Steam behält Demos etwa 30 Tage. Pro Klick lädt die Mac-App höchstens 12 neue. Gelöschte Matches kommen dabei wieder, solange Steam sie noch anbietet.
+- Steam behält Demos etwa 30 Tage. Die Mac-App lädt pro Abruf höchstens 12 neue. Nach der ersten Anmeldung holt sie neue Matches beim Öffnen von „Matches“ selbst, höchstens alle 6 Stunden. Gelöschte Matches kommen nur mit „Von Steam holen“ wieder, solange Steam sie noch anbietet.
 - Gespeichert werden 300 Matches, für die 60 neuesten auch die 3D-Aufzeichnung. Weitere Konten haben 60 und 15.
 - Matches liegen als Dateien im Ordner `matches` des Kontos im Volume `data`. Sie stehen nicht in der täglichen Kopie, nicht in Postgres und nicht im Datenexport.
 - Karten und Wände für 3D und Sichtlinien holt `viewer3d/pipeline/maps.mjs`, siehe `viewer3d/README.md`. Ohne sie fehlen Karte und Wände, und die Sichtlinien kommen ungenauer aus der Demo selbst.
@@ -218,8 +218,8 @@ Die meisten Seiten brauchen keinen Schlüssel. Für echte Preise von CS.Money, B
 ## Grenzen
 
 - Preise beim Verkaufen sind Schätzungen: eigener Angebotspreis, gedeckelt durch echte Verkäufe oder das billigste Angebot.
-- Steam wird nur abgefragt, wenn du die App oder einen Skin öffnest oder selbst aktualisierst, dein Inventar beim Öffnen höchstens alle 6 Stunden. Automatische Abfragen verbieten die Steam-Regeln.
-- Skins mit Handelssperre zeigt Steam nur dem angemeldeten Besitzer, ein Profil-Link reicht dafür nicht. „Gesperrte Skins holen“ im Inventar öffnet dafür in der Mac-App die Anmeldeseite von Steam. Die Anmeldung bleibt auf diesem Mac und lädt nur das Inventar. „Trennen“ löscht sie. Handy und Webseite sehen die Skins danach auch. Im Browser geht es ohne Mac-App: Dort führt derselbe Knopf durch zwei Steam-Seiten, deren Text du kopierst und einfügst. Direkt lesen darf eine Webseite dein Steam-Inventar nicht.
+- Steam wird nur abgefragt, wenn du die App oder einen Skin öffnest oder selbst aktualisierst, dein Inventar und deine Matches beim Öffnen höchstens alle 6 Stunden. Automatische Abfragen verbieten die Steam-Regeln.
+- Skins mit Handelssperre zeigt Steam nur dem angemeldeten Besitzer, ein Profil-Link reicht dafür nicht. „Gesperrte Skins holen“ im Inventar öffnet dafür in der Mac-App die Anmeldeseite von Steam. Die Anmeldung bleibt auf diesem Mac und lädt nur das Inventar und deine Matches. „Trennen“ löscht sie. Handy und Webseite sehen die Skins danach auch. Im Browser geht es ohne Mac-App: Dort führt derselbe Knopf durch zwei Steam-Seiten, deren Text du kopierst und einfügst. Direkt lesen darf eine Webseite dein Steam-Inventar nicht.
 - Im Tauschplan zählt Steam-Guthaben nicht als Geld.
 - Trade-Ups und Kisten rechnen zuerst mit Durchschnitten der Steam-Verkäufe. Sie kommen einmal am Tag von csgotrader.app, der Erlös wäre Steam-Guthaben. Liegt ein Durchschnitt mehr als doppelt so hoch wie das billigste Angebot anderswo, zählt der beste andere Marktplatz.
 - Gebühren ohne offizielle Quelle sind in der App markiert und lassen sich dort ändern.

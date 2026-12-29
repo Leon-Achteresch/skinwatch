@@ -146,7 +146,7 @@ async fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, ClientEr
             Ok(result)
         }
         "load_own_inventory" => steam_window::load(app, true).await,
-        "load_steam_matches" => steam_matches::load(app).await,
+        "load_steam_matches" => steam_matches::load(app, arg(&args, "ask")?).await,
         "refresh_inventory" => {
             if steam_window::knows_login(app) {
                 match steam_window::load(app, false).await {

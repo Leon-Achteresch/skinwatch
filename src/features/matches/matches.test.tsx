@@ -72,3 +72,11 @@ test('training names what to work on and the pros show their grenades', async ()
 test('place names of the game are readable', () => {
   expect(['TopofMid', 'SnipersNest', 'CTSpawn', 'TSpawn', 'BombsiteA', 'Ladder', ''].map(placeName)).toEqual(['Top Of Mid', 'Snipers Nest', 'CT Spawn', 'T Spawn', 'Bombsite A', 'Ladder', ''])
 })
+
+test('a computer loads new matches of Steam without a click', async () => {
+  const { call } = renderWithBackend(<MatchesView {...props} />)
+  await screen.findByRole('button', { name: 'Von Steam holen' })
+  expect(call).toHaveBeenCalledWith('load_steam_matches', { ask: false })
+  await userEvent.click(screen.getByRole('button', { name: 'Von Steam holen' }))
+  expect(call).toHaveBeenCalledWith('load_steam_matches', { ask: true })
+})

@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use skinwatch_client::{Client, ClientError};
 use skinwatch_core::http::Http;
 use tauri::{AppHandle, Manager, async_runtime};
+use tokio::sync::Mutex;
 use url::Url;
 
 use crate::session::Shell;
@@ -20,14 +21,25 @@ const DOWNLOAD_LIMIT: Duration = Duration::from_secs(10 * 60);
 const LARGEST_DEMO: usize = 1_000_000_000;
 const AT_ONCE: usize = 12;
 
-pub async fn load(app: &AppHandle) -> Result<Value, ClientError> {
+static ONLY: Mutex<()> = Mutex::const_new(());
+
+pub async fn load(app: &AppHandle, may_ask: bool) -> Result<Value, ClientError> {
+    if !may_ask && !steam_window::knows_login(app) {
+        return Ok(json!({ "found": 0, "loaded": 0, "failed": 0 }));
+    }
+    let Ok(_only) = ONLY.try_lock() else {
+        return Err(ClientError::new(
+            "busy",
+            "Skinwatch lädt deine Matches gerade schon.",
+        ));
+    };
     let shell = app.state::<Shell>();
     let client = shell.client()?;
     let file = shell.data_dir.join(DONE);
     let known = fs::read(&file).ok();
     let known = known.and_then(|text| serde_json::from_slice(&text).ok());
     let mut done: BTreeMap<String, String> = known.unwrap_or_default();
-    let mut found = steam_window::match_pages(app).await?;
+    let mut found = steam_window::match_pages(app, may_ask).await?;
     found.retain(|one| is_demo(&one.url));
     found.sort_by(|one, other| (&other.played, &other.url).cmp(&(&one.played, &one.url)));
     found.dedup_by(|one, other| one.url == other.url);
@@ -35,7 +47,7 @@ pub async fn load(app: &AppHandle) -> Result<Value, ClientError> {
     let cards = client.call("list_matches", Value::Null).await?;
     let ids: Vec<_> = cards.as_array().into_iter().flatten().collect();
     let ids: Vec<_> = ids.iter().filter_map(|card| card["id"].as_str()).collect();
-    found.retain(|one| done.get(&one.url).is_none_or(|id| !ids.contains(&&**id)));
+    found.retain(|one| is_wanted(done.get(&one.url), &ids, may_ask));
     let http = Http::new(DOWNLOAD_LIMIT, LARGEST_DEMO);
     let (mut loaded, mut failed) = (0, 0);
     for one in found.iter().take(AT_ONCE) {
@@ -60,6 +72,10 @@ pub async fn load(app: &AppHandle) -> Result<Value, ClientError> {
         }
     }
     Ok(json!({ "found": total, "loaded": loaded, "failed": failed }))
+}
+
+fn is_wanted(loaded: Option<&String>, ids: &[&str], may_ask: bool) -> bool {
+    loaded.is_none_or(|id| may_ask && !ids.contains(&&**id))
 }
 
 async fn read_one(client: &Client, http: &Http, one: &SteamMatch) -> Result<Value, ClientError> {
@@ -137,6 +153,19 @@ mod tests {
             ("http://replay1.valve.net/730/1.exe", false),
         ] {
             assert_eq!(is_demo(address), allowed, "{address}");
+        }
+    }
+
+    #[test]
+    fn a_deleted_match_only_comes_back_when_asked() {
+        let id = "a".to_owned();
+        for (loaded, ids, may_ask, expected) in [
+            (None, vec![], false, true),
+            (Some(&id), vec!["a"], true, false),
+            (Some(&id), vec![], true, true),
+            (Some(&id), vec![], false, false),
+        ] {
+            assert_eq!(is_wanted(loaded, &ids, may_ask), expected);
         }
     }
 

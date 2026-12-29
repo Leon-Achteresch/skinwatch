@@ -8,6 +8,10 @@ import { cx } from '@/lib/cx'
 
 const RELEASES: { version: string; news: { icon: LucideIcon; title: string; text: string }[] }[] = [
   {
+    version: '0.8.1',
+    news: [{ icon: Download, title: 'Matches kommen von selbst', text: 'Hol sie in der Mac-App einmal von Steam. Danach lädt Skinwatch neue Matches, sobald du die Seite öffnest.' }],
+  },
+  {
     version: '0.8.0',
     news: [
       { icon: Swords, title: 'Deine Matches in 3D', text: 'Zieh eine Demo hinein. Du siehst jeden Fehler als Szene, von oben oder aus den Augen jedes Spielers.' },

@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { type DragEvent, useRef, useState } from 'react'
 import type { ViewProps } from '@/App'
 import type { MatchCard } from '@/bindings/MatchCard'
-import { Button, IconButton } from '@/components/ui/Button'
+import { Button, buttonClass, IconButton } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Controls'
 import { Badge, Card, EmptyState, Skeleton } from '@/components/ui/Display'
 import { Dots } from '@/components/ui/Effects'
@@ -13,7 +13,7 @@ import { dayLabel, ROW_BUTTON } from '@/features/alerts/logic'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { usePlatform } from '@/lib/platform'
-import { useCommand, useGames } from '@/lib/queries'
+import { useCommand, useGames, useSteamGames } from '@/lib/queries'
 import { Grades } from './Grades'
 import { mapName } from './maps'
 import { MatchPage } from './MatchPage'
@@ -37,13 +37,14 @@ export function MatchesView({ goTo }: ViewProps) {
   const asReference = useRef(false)
   const toast = useToast()
   const steam = useCommand('load_steam_matches')
+  const loading = useSteamGames().isFetching || steam.isPending
   const { uploads, add, dismiss } = useUpload((card) => setOpen({ id: card.id }))
   const pick = (reference: boolean) => {
     asReference.current = reference
     file.current?.click()
   }
   const fromSteam = () =>
-    steam.mutate(undefined, {
+    steam.mutate({ ask: true }, {
       onSuccess: ({ found, loaded, failed }) =>
         toast({
           tone: failed ? 'error' : 'info',
@@ -59,8 +60,8 @@ export function MatchesView({ goTo }: ViewProps) {
   const buttons = (
     <div className="flex flex-wrap gap-2">
       {desktop && (
-        <Button variant={tab === 'matches' ? 'accent' : 'secondary'} busy={steam.isPending} onClick={fromSteam}>
-          <Download className="size-4" aria-hidden /> Von Steam holen
+        <Button variant={tab === 'matches' ? 'accent' : 'secondary'} busy={loading} onClick={fromSteam}>
+          <Download className="size-4" aria-hidden /> {loading ? 'Lädt von Steam' : 'Von Steam holen'}
         </Button>
       )}
       <Button variant={desktop || tab !== 'matches' ? 'secondary' : 'accent'} onClick={() => pick(false)}>
@@ -145,9 +146,16 @@ export function MatchesView({ goTo }: ViewProps) {
         <EmptyState
           icon={<Film />}
           title="Schau dir dein letztes Match in 3D an"
-          text={desktop ? 'Hol deine Matches direkt von Steam oder zieh eine Demo hierher. Skinwatch zeigt dir jeden Fehler und wie es besser geht.' : 'Zieh eine Demo hierher. In CS2 lädst du sie unter Ansehen, Deine Matches herunter. Skinwatch zeigt dir jeden Fehler und wie es besser geht.'}
+          text={desktop ? 'Melde dich einmal bei Steam an. Danach kommen neue Matches von selbst, sobald du diese Seite öffnest. CS2 muss dafür nicht auf diesem Computer laufen.' : 'Die Mac-App lädt deine Matches direkt von Steam, danach siehst du sie auch hier. Oder zieh eine Demo hierher, in CS2 lädst du sie unter Ansehen, Deine Matches herunter.'}
         >
-          <div className="mt-4 flex justify-center">{buttons}</div>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {!desktop && (
+              <a href="https://github.com/Leon-Achteresch/skinwatch/releases/latest" target="_blank" rel="noopener" className={buttonClass('secondary')}>
+                <Download className="size-4" aria-hidden /> Mac-App laden
+              </a>
+            )}
+            {buttons}
+          </div>
         </EmptyState>
       ) : (
         <MatchList cards={data} onOpen={(id) => setOpen({ id })} />
