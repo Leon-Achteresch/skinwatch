@@ -16,7 +16,7 @@ import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { formatMoney, formatPayout } from '@/lib/format'
 import { useCommand, useSiteDeals, useStoredInventory } from '@/lib/queries'
-import { actionOf, canSell, factsOf, reasonOf, wishesOf } from './model'
+import { actionOf, canSell, factsOf, headlineOf, reasonOf, wishesOf } from './model'
 
 const SHOWN = 4
 
@@ -165,7 +165,7 @@ function SiteCard({ deal, best, selling, buying }: { deal: SiteDeal; best: boole
   const toast = useToast()
   const browse = useCommand('open_url')
   const { plan, marketId, marketName, registered } = deal
-  const gets = plan.netCents >= 0
+  const headline = headlineOf(deal, selling)
   return (
     <section aria-label={marketName} className={cx('rounded-2xl border', best ? 'border-accent/50 bg-accent/[0.03]' : 'border-line bg-canvas')}>
       <motion.button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="w-full p-3.5 text-left">
@@ -176,10 +176,10 @@ function SiteCard({ deal, best, selling, buying }: { deal: SiteDeal; best: boole
               <span className="truncate text-sm font-semibold">{marketName}</span>
               {registered && <HasAccount />}
             </span>
-            <span className="text-dim block text-[11px] leading-4">{gets ? (selling ? 'Du bekommst raus' : 'Kostet nichts') : selling ? 'Du zahlst noch dazu' : 'Du zahlst'}</span>
+            <span className="text-dim block text-[11px] leading-4">{headline.text}</span>
           </span>
-          <span className={cx('money text-xl font-semibold tracking-tight', gets && selling && 'text-good')}>
-            <AnimatedMoney cents={Math.abs(plan.netCents)} />
+          <span className={cx('money text-xl font-semibold tracking-tight', selling && !deal.trades && plan.netCents >= 0 && 'text-good')}>
+            <AnimatedMoney cents={headline.cents} />
           </span>
           <motion.span aria-hidden animate={{ rotate: open ? 180 : 0 }} className="text-dim flex">
             <ChevronDown className="size-4" />

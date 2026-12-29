@@ -71,6 +71,13 @@ impl Color {
         })
     }
 
+    pub fn shared_by(&self, skins: usize) -> Self {
+        Self {
+            share: self.share / skins as f64,
+            ..*self
+        }
+    }
+
     fn vividness(&self) -> f64 {
         match self.light > BLACK {
             true => self.tone[0].hypot(self.tone[1]),
@@ -169,6 +176,24 @@ mod tests {
             let loud = fit(loud, to);
             assert!(calm > 90 && loud < 40, "{calm} {loud}");
         }
+    }
+
+    #[test]
+    fn many_calm_skins_do_not_add_up_to_a_loud_one() {
+        let calm = [
+            "AK-47 | Redline (Field-Tested)",
+            "AK-47 | Elite Build (Field-Tested)",
+            "P2000 | Lifted Spirits (Field-Tested)",
+            "SSG 08 | Memorial (Field-Tested)",
+        ];
+        let colors = calm.iter().flat_map(|name| of(name).unwrap());
+        let wanted: Vec<_> = colors.map(|color| color.shared_by(calm.len())).collect();
+        let fit = |name| score(of(name).unwrap(), &wanted);
+        let (slate, rush) = (
+            fit("AK-47 | Slate (Field-Tested)"),
+            fit("P90 | Randy Rush (Field-Tested)"),
+        );
+        assert!(slate > 70 && rush < slate, "{slate} > {rush}");
     }
 
     #[test]

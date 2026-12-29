@@ -1,8 +1,9 @@
+use skinwatch_core::names::is_plain_doppler;
 use skinwatch_core::types::{
     Cents, MarketCashFlow, Offer, Plan, PlanOptions, PlanStep, PriceWarning, Side, SiteDeal,
     SiteWish, UnixMs, UnplacedEntry, UnplacedReason,
 };
-use skinwatch_planner::{MarketTerms, Settlement, settle};
+use skinwatch_planner::{MarketTerms, Settlement, fees_confirmed, settle};
 
 use crate::commands::{unknown_item, valid_quantity};
 use crate::state::{Entry, View};
@@ -51,8 +52,9 @@ impl View {
             (
                 missing(Side::Buy),
                 missing(Side::Sell),
-                deal.plan.stuck_cents > 0,
+                !deal.trades && deal.plan.stuck_cents > 0,
                 -(deal.plan.net_cents + account),
+                -deal.plan.stuck_cents,
             )
         });
         deals
@@ -63,7 +65,9 @@ impl View {
     fn trade_deal(&self, entries: &[Entry], terms: &MarketTerms, now: UnixMs) -> Option<SiteDeal> {
         let (mut steps, mut unplaced) = (Vec::new(), Vec::new());
         let (mut proceeds, mut purchases, mut fees) = (0, 0, 0);
-        for entry in entries {
+        let given = entries.iter().filter(|entry| entry.side == Side::Sell);
+        let wanted = entries.iter().filter(|entry| entry.side == Side::Buy);
+        for entry in given.chain(wanted) {
             let found = match entry.side {
                 Side::Sell => self
                     .trade_credit(&entry.name, terms, now)
@@ -97,6 +101,13 @@ impl View {
                 Side::Sell => proceeds += amount,
                 Side::Buy => purchases += amount,
             }
+            let mut warnings = vec![PriceWarning::TradeValue];
+            if !fees_confirmed(&terms.fees) {
+                warnings.push(PriceWarning::FeesUnconfirmed);
+            }
+            if is_plain_doppler(&entry.name) {
+                warnings.push(PriceWarning::AnyPhase);
+            }
             steps.push(PlanStep {
                 side: entry.side,
                 entry_id: entry.id,
@@ -114,7 +125,7 @@ impl View {
                     instant: true,
                     url: offer.url,
                     fetched_at: offer.fetched_at,
-                    warnings: vec![PriceWarning::TradeValue],
+                    warnings,
                 },
             });
         }

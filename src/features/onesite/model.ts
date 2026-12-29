@@ -19,14 +19,16 @@ export interface Fact {
 export function factsOf({ plan, payoutPossible, balanceReusable, trades }: SiteDeal, selling: boolean, buying: boolean): Fact[] {
   const missing = plan.unplaced.length
   const facts: Fact[] = [{ good: !missing, text: missing ? `${missing} ${missing === 1 ? 'Skin fehlt' : 'Skins fehlen'} hier` : 'Alles auf dieser Seite' }]
-  if (trades) {
-    facts.push({ good: true, text: 'Direkt tauschen' })
-    if (plan.stuckCents > 0) facts.push({ good: false, text: 'Rest bleibt als Guthaben' })
-    return facts
-  }
+  if (trades) return [...facts, { good: true, text: 'Direkt tauschen' }]
   if (selling && buying) facts.push({ good: balanceReusable, text: balanceReusable ? 'Erlös zahlt den Kauf' : 'Erlös erst auszahlen' })
   if (selling) facts.push({ good: payoutPossible, text: payoutPossible ? 'Auszahlung aufs Konto' : 'Nur Guthaben' })
   return facts
+}
+
+export function headlineOf({ plan, trades }: SiteDeal, selling: boolean): { cents: number; text: string } {
+  if (plan.netCents < 0) return { cents: -plan.netCents, text: selling ? 'Du zahlst noch dazu' : 'Du zahlst' }
+  if (trades) return { cents: plan.stuckCents, text: 'Bleibt dir als Guthaben' }
+  return { cents: plan.netCents, text: selling ? 'Du bekommst raus' : 'Kostet nichts' }
 }
 
 export const reasonOf = ({ side, reason }: UnplacedEntry) => (side === 'sell' && reason === 'noOffer' ? 'kauft diese Seite gerade nicht' : REASONS[reason])

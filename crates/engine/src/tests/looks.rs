@@ -408,6 +408,15 @@ async fn everything_on_one_site_knows_direct_swaps() {
     assert_eq!((plan.fees_cents, plan.net_cents), (850, 0));
     let unplaced: Vec<_> = plan.unplaced.iter().map(|entry| entry.reason).collect();
     assert_eq!(unplaced, [UnplacedReason::NotEnoughSupply]);
+    let sides: Vec<_> = plan.steps.iter().map(|step| step.side).collect();
+    assert_eq!(sides, [Side::Sell, Side::Buy]);
+    let deals = app
+        .engine
+        .one_site_deals(vec![wish(ASIIMOV, 1)], vec![wish(REDLINE, 5)], false)
+        .await
+        .unwrap();
+    let first = &deals[0];
+    assert_eq!((&*first.market_id, first.plan.stuck_cents), ("trade", 150));
     let short = swap(vec![wish(ASIIMOV, 1)], vec![wish(REDLINE, 1)])
         .await
         .unwrap();

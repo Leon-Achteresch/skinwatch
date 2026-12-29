@@ -487,7 +487,7 @@ impl Engine {
             let known = colors::of(name).ok_or_else(|| {
                 EngineError::invalid(&format!("Von {name} sind keine Farben bekannt."))
             })?;
-            wanted.extend_from_slice(known);
+            wanted.extend(known.iter().map(|color| color.shared_by(wish.to.len())));
         }
         for hex in &wish.colors {
             let color = Color::new(hex, 20.0).ok_or_else(|| {
