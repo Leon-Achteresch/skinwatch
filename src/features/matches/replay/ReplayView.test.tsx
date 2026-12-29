@@ -66,6 +66,18 @@ test('the digits belong to the places of each team and work without focus', asyn
   expect(screen.getByLabelText('60 Leben')).toBeInTheDocument()
 })
 
+test('typing in another window on top does not steer the match', async () => {
+  const onClose = open()
+  await screen.findByLabelText('100 Leben')
+  const search = document.body.appendChild(document.createElement('input'))
+  await userEvent.type(search, 'm4v{Escape}')
+  expect(search).toHaveValue('m4v')
+  expect(screen.getByRole('button', { name: 'Ton aus (M)' })).toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: 'Augen' })).toBeChecked()
+  expect(onClose).not.toHaveBeenCalled()
+  search.remove()
+})
+
 test('the camera, sound and rounds follow the keys', async () => {
   const onClose = open()
   await screen.findByLabelText('100 Leben')

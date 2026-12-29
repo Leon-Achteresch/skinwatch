@@ -330,7 +330,9 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const press = useRef(onKeyDown)
   press.current = onKeyDown
   useEffect(() => {
-    const listen = (event: KeyboardEvent) => press.current(event)
+    const listen = (event: KeyboardEvent) => {
+      if (event.target === document.body || frame.current?.contains(event.target as Node)) press.current(event)
+    }
     document.addEventListener('keydown', listen)
     return () => document.removeEventListener('keydown', listen)
   }, [])

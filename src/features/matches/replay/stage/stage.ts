@@ -255,7 +255,7 @@ export class Stage {
     return fall
   }
 
-  private figure(player: number, tick: number, { mode, focus, seesThrough }: Wish, pace: number) {
+  private figure(player: number, tick: number, { mode, focus, seesThrough }: Wish, isAbove: boolean, pace: number) {
     const figure = this.figures[player]!
     const pose = this.poses[player] ?? null
     this.postures[player] = null
@@ -271,7 +271,7 @@ export class Stage {
     const isOwn = mode === 'eyes' && player === focus
     const weapon = fall ? (poseAt(this.recording, this.round, player, end)?.weapon ?? '') : pose.weapon
     figure.show(posture, { side: this.sideOf(player), helmet: pose.helmet }, weapon, {
-      isAlive, hasLabel: mode !== 'eyes', hasRing: mode === 'above', isFocused: player === focus, isGhost: (seesThrough || mode === 'above') && !isOwn,
+      isAlive, hasLabel: isAbove || mode !== 'eyes', hasRing: isAbove, isFocused: player === focus, isGhost: (seesThrough || isAbove) && !isOwn,
       unit: this.unit, away: this.camera.position.distanceTo(posture.at.pelvis), yaw: pose.yaw * RADIANS,
     })
     figure.material.colorWrite = figure.material.depthWrite = !(isOwn && isAlive)
@@ -390,7 +390,7 @@ export class Stage {
     const seat = body.clone().addScaledVector(away, this.limited(body.clone().setZ(body.z + 6), away, 118)).lerp(eyes, 1 - part)
     const look = (killer ? killer.clone().lerp(body, 0.12) : body).sub(seat).normalize()
     const way = start.clone().lerp(look, smooth(10, 70, since)).normalize()
-    this.aim(seat, Math.atan2(way.y, way.x) / RADIANS, -Math.asin(way.z) / RADIANS, (1 - part) * smooth(0, 14, since) * 9)
+    this.aim(seat, Math.atan2(way.y, way.x) / RADIANS, -Math.asin(way.z) / RADIANS, this.isStill ? 0 : (1 - part) * smooth(0, 14, since) * 9)
     this.lens(FOV)
   }
 
@@ -474,12 +474,12 @@ export class Stage {
     const pace = (rate: number) => (hasJumped || isNew ? 1 : 1 - Math.exp(-seconds * rate))
     this.poses = this.figures.map((_, player) => this.story.poseOf(round, player, tick))
     this.world.time.value = tick / 64
-    for (let player = 0; player < this.figures.length; player++) this.figure(player, tick, wish, pace(5))
-
     const pose = focus === null ? null : (this.poses[focus] ?? null)
+    const isAbove = mode === 'above' || (mode !== 'fly' && !pose)
+    for (let player = 0; player < this.figures.length; player++) this.figure(player, tick, wish, isAbove, pace(5))
+
     const end = focus === null ? NEVER : this.story.spanOf(round, focus)[1]
     const isInside = mode === 'eyes' && !!pose && focus !== null && (pose.alive || tick <= end)
-    const isAbove = mode === 'above' || (mode !== 'fly' && !pose)
     const isRising = isAbove && (isNew || !this.isRaised)
     this.isRaised = this.above.enabled = isAbove
     this.around.enabled = !isAbove && mode !== 'eyes'
