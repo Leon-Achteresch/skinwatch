@@ -183,7 +183,7 @@ fn all() -> Vec<Tool> {
         (
             "loadout_options",
             "Skins für einen Platz",
-            "Welche Skins es für eine Waffe oder für Messer, Handschuhe, Agent und Musik-Kit gibt, die teuersten zuerst.",
+            "Welche Skins es für eine Waffe oder für Messer, Handschuhe, Agent und Musik-Kit gibt, die teuersten zuerst. lowCents ist der Preis von lowName, der billigsten Abnutzung.",
             Kind::Reads,
             json!({
                 "place": text("Waffe wie „AK-47“ oder knife, gloves, agent, musicKit"),
@@ -236,7 +236,7 @@ fn all() -> Vec<Tool> {
         (
             "matching_skins",
             "Farblich passende Skins",
-            "Sortiert alle Skins eines Platzes danach, wie gut ihre Farben zu anderen Skins oder zu Wunschfarben passen. score 100 passt perfekt, unter 40 beißt es sich eher. Neutrale Skins in Schwarz, Weiß oder Grau liegen bei 50.",
+            "Sortiert alle Skins eines Platzes danach, wie gut ihre Farben zu anderen Skins oder zu Wunschfarben passen. score 100 passt perfekt, unter 40 beißt es sich eher. Neutrale Skins in Schwarz, Weiß oder Grau liegen bei 50, außer das Ziel ist selbst neutral. lowCents ist der Preis von lowName, der billigsten Abnutzung. Sieh dir die besten danach mit skin_pictures an.",
             Kind::Reads,
             json!({
                 "place": text("Waffe wie „AK-47“ oder knife, gloves, agent"),
@@ -337,7 +337,7 @@ fn all() -> Vec<Tool> {
         (
             "one_site",
             "Alles auf einer Seite",
-            "Vergleicht je Marktplatz, ob sich dort alles auf einmal erledigen lässt: verkaufen, vom Erlös kaufen und den Rest auszahlen. Die beste Seite zuerst, Seiten mit Konto werden bevorzugt. netCents ist, was am Ende übrig bleibt oder fehlt. Ohne Angaben gilt die Beobachtungsliste.",
+            "Vergleicht je Marktplatz, ob sich dort alles auf einmal erledigen lässt: verkaufen, vom Erlös kaufen und den Rest auszahlen. Die beste Seite zuerst, Seiten mit Konto werden bevorzugt. netCents ist, was am Ende übrig bleibt oder fehlt, alle Gebühren sind schon abgezogen. feesCents zeigt nur, wie viel davon Gebühren waren. swap heißt: Dort tauschst du Skins direkt gegen Skins, solche Seiten kommen nur, wenn du auch etwas abgibst. Ohne Angaben gilt die Beobachtungsliste.",
             Kind::Reads,
             json!({
                 "buy": { "type": "array", "items": { "type": "string" }, "description": "Genaue Namen zum Kaufen" },

@@ -933,6 +933,8 @@ pub(crate) struct TradeOffer {
     pub price: Option<Cents>,
     pub accepted: Option<Cents>,
     pub accepts: u32,
+    pub offered: Option<u32>,
+    pub fetched_at: UnixMs,
 }
 
 impl ViewMarket {
@@ -1059,6 +1061,8 @@ impl View {
             price: price.ask_cents.filter(|_| price.ask_count != Some(0)),
             accepted: price.bid_cents,
             accepts: price.bid_count.unwrap_or_default(),
+            offered: price.ask_count,
+            fetched_at: price.fetched_at,
         })
     }
 
@@ -1120,6 +1124,10 @@ impl View {
         for variant in &mut variants {
             variant.buy = self.buy_range(&variant.item.name, now);
         }
+        let priced = variants
+            .iter()
+            .filter_map(|variant| Some((variant.buy.as_ref()?.low_cents, &variant.item.name)));
+        let lowest = priced.min();
         let ranges = variants.iter().filter_map(|variant| variant.buy.as_ref());
         let highest = ranges.clone().map(|range| match variants.len() {
             1 => range.high_cents,
@@ -1137,7 +1145,8 @@ impl View {
                 .clone(),
             variants: wears,
             any_phase,
-            low_cents: ranges.clone().map(|range| range.low_cents).min(),
+            low_cents: lowest.map(|(cents, _)| cents),
+            low_name: lowest.map(|(_, name)| name.clone()),
             high_cents: highest.max(),
         }
     }

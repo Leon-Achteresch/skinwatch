@@ -13,7 +13,7 @@ pub fn code<T: std::fmt::Debug>(result: Result<T, EngineError>) -> &'static str 
     result.unwrap_err().code
 }
 
-fn account(steam_id: &str) -> SteamAccount {
+pub(super) fn account(steam_id: &str) -> SteamAccount {
     SteamAccount {
         steam_id: steam_id.into(),
         name: "Beispielspieler".into(),
@@ -22,7 +22,7 @@ fn account(steam_id: &str) -> SteamAccount {
     }
 }
 
-fn owned(asset_id: &str, name: &str, quantity: u32, marketable: bool) -> OwnedItem {
+pub(super) fn owned(asset_id: &str, name: &str, quantity: u32, marketable: bool) -> OwnedItem {
     OwnedItem {
         asset_id: asset_id.into(),
         name: name.into(),

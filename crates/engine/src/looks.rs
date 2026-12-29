@@ -7,6 +7,7 @@ use skinwatch_core::types::{
     AppliedSticker, CatalogItem, Look, LookAnswer, LookDraft, LookPick, LookPiece, PieceAnswer,
     Team, UnixMs,
 };
+use skinwatch_steam::inventory::OwnedItem;
 
 use crate::contribute::is_name;
 use crate::db::{self, json};
@@ -205,6 +206,31 @@ impl View {
         Ok(())
     }
 
+    fn own_piece(&self, pick: LookPick, owned: &[OwnedItem]) -> LookPick {
+        let is_plain =
+            pick.float_value.is_none() && pick.paint_seed.is_none() && pick.stickers.is_empty();
+        let mut owned = owned.iter().filter(|own| own.float_value.is_some());
+        let own = owned.find(|own| is_plain && own.name == pick.name);
+        let (Some(own), Some(item)) = (own, self.catalog.get(&pick.name)) else {
+            return pick;
+        };
+        let stickers = own.stickers.iter().map(|sticker| sticker.name.clone());
+        let known = |name: &String| {
+            let found = self.catalog.get(name);
+            found.is_some_and(|item| item.category.as_deref() == Some("Sticker"))
+        };
+        let exact = LookPick {
+            float_value: own.float_value,
+            paint_seed: own.paint_seed,
+            stickers: stickers.filter(known).take(MOST_STICKERS).collect(),
+            ..pick.clone()
+        };
+        match self.check_piece(&exact, &item) {
+            Ok(()) => exact,
+            Err(_) => pick,
+        }
+    }
+
     fn check_piece(&self, pick: &LookPick, item: &CatalogItem) -> Result<(), EngineError> {
         let name = &pick.name;
         if let Some(float) = pick.float_value {
@@ -328,10 +354,20 @@ impl Engine {
             ));
         }
         let note = cleaned(draft.note)?;
-        let view = self.state().view();
-        view.check_look(&draft.skins)?;
+        let (view, inventory) = {
+            let state = self.state();
+            let inventory = state.inventory.as_ref();
+            (state.view(), inventory.map(|stored| stored.owned.clone()))
+        };
+        let owned = inventory.as_ref().map_or(&[][..], |owned| &owned.items);
+        let skins: Vec<_> = draft
+            .skins
+            .into_iter()
+            .map(|pick| view.own_piece(pick, owned))
+            .collect();
+        view.check_look(&skins)?;
         let now = self.now();
-        let (id, author, skins) = (draft.id, draft.author, draft.skins);
+        let (id, author) = (draft.id, draft.author);
         let saved = self.db.call(move |connection| {
             let mut all = stored(connection)?;
             let known = match id {

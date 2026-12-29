@@ -249,6 +249,10 @@ async fn the_choice_for_a_place_has_every_skin_of_the_weapon_once() {
         ]
     );
     assert!(options(SlotGroup::Rifle, Some("AK")).await.is_empty());
+    let ak = Some("AK-47".to_owned());
+    let hits = app.engine.loadout_options(SlotGroup::Rifle, ak).await;
+    let cheapest = hits.unwrap().into_iter().map(|option| option.skin.low_name);
+    assert_eq!(cheapest.collect::<Vec<_>>(), [None, Some(WORN.into())]);
     let every_weapon = options(SlotGroup::Rifle, None).await;
     assert!(every_weapon.iter().any(|(name, ..)| name == REDLINE));
     assert!(every_weapon.iter().all(|(name, ..)| !name.starts_with('★')));

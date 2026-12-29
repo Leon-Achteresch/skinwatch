@@ -13,14 +13,14 @@ use skinwatch_planner::contracts::{
     wear_at,
 };
 use skinwatch_planner::{
-    Tradable, alternatives, bargain, bid_tip, cheapest_swap, market_trend_bps, sale_signal,
-    sells_often, trustworthy_offers,
+    MarketTerms, Tradable, alternatives, bargain, bid_tip, cheapest_swap, market_trend_bps,
+    sale_signal, sells_often, trustworthy_offers,
 };
 use skinwatch_steam::catalog::{CASE_COLORS, Family};
 
 use crate::pricing::Book;
 use crate::schedule::MINUTE;
-use crate::state::{Entry, View, best_offer};
+use crate::state::{Entry, TradeOffer, View, best_offer};
 use crate::{Engine, EngineError};
 
 const MOST_NAMES: usize = 300;
@@ -30,6 +30,21 @@ const MOST_SWAP_SKINS: usize = 200;
 const BARGAINS_AGE: i64 = 2 * MINUTE;
 const LOCK_FREE_SURCHARGE_BPS: Cents = 300;
 const LARGEST_TRADE_VALUE: Cents = 2;
+
+pub(crate) struct TradeCredit {
+    pub value: Cents,
+    pub credit: Cents,
+    pub loss: Cents,
+    pub accepts: u32,
+    pub offer: TradeOffer,
+}
+
+pub(crate) struct TradePrice {
+    pub price: Cents,
+    pub need: Cents,
+    pub buy: Cents,
+    pub offer: TradeOffer,
+}
 const KEY_PRICE_USD_CENTS: f64 = 249.0;
 
 #[derive(Default)]
@@ -123,38 +138,70 @@ impl View {
         each.take(pieces as usize).collect()
     }
 
+    pub(crate) fn trade_credit(
+        &self,
+        name: &str,
+        terms: &MarketTerms,
+        now: UnixMs,
+    ) -> Option<TradeCredit> {
+        let offer = self.trade_offer(name, &terms.id, now)?;
+        let (value, loss) = (offer.accepted?, self.cash_for(name, now)?);
+        (value <= loss * LARGEST_TRADE_VALUE).then(|| TradeCredit {
+            value,
+            credit: value - value * Cents::from(terms.fees.sell_bps) / 10_000,
+            loss,
+            accepts: offer.accepts,
+            offer,
+        })
+    }
+
+    pub(crate) fn trade_price(
+        &self,
+        name: &str,
+        terms: &MarketTerms,
+        now: UnixMs,
+    ) -> Option<TradePrice> {
+        let offer = self.trade_offer(name, &terms.id, now)?;
+        let (price, buy) = (offer.price?, self.cost_of(name, now)?);
+        let is_plausible = price <= buy * LARGEST_TRADE_VALUE && buy <= price * LARGEST_TRADE_VALUE;
+        is_plausible.then(|| TradePrice {
+            price,
+            need: price + (price * LOCK_FREE_SURCHARGE_BPS + 9_999) / 10_000,
+            buy,
+            offer,
+        })
+    }
+
     fn swaps(&self, given: &[(String, u32)], wishes: &[String], now: UnixMs) -> Vec<Swap> {
         let mut found: Vec<Swap> = Vec::new();
         for terms in self.terms.iter().filter(|terms| terms.trade_value) {
             let mut skins = Vec::new();
             for (name, quantity) in given {
-                let Some(offer) = self.trade_offer(name, &terms.id, now) else {
+                let Some(TradeCredit {
+                    credit,
+                    loss,
+                    accepts,
+                    ..
+                }) = self.trade_credit(name, terms, now)
+                else {
                     continue;
                 };
-                let (Some(value), Some(loss)) = (offer.accepted, self.cash_for(name, now)) else {
-                    continue;
-                };
-                if value > loss * LARGEST_TRADE_VALUE {
-                    continue;
-                }
-                let credit = value - value * Cents::from(terms.fees.sell_bps) / 10_000;
-                let units = (*quantity).min(offer.accepts);
+                let units = (*quantity).min(accepts);
                 skins.extend((0..units).map(|_| (name, Tradable { credit, loss })));
             }
             skins.truncate(MOST_SWAP_SKINS);
             let tradable: Vec<Tradable> = skins.iter().map(|(_, skin)| *skin).collect();
             for wish in wishes {
-                let Some(offer) = self.trade_offer(wish, &terms.id, now) else {
-                    continue;
-                };
-                let (Some(price), Some(buy_cents)) = (offer.price, self.cost_of(wish, now)) else {
-                    continue;
-                };
-                let is_plausible = price <= buy_cents * LARGEST_TRADE_VALUE
-                    && buy_cents <= price * LARGEST_TRADE_VALUE;
-                let need_cents = price + (price * LOCK_FREE_SURCHARGE_BPS + 9_999) / 10_000;
-                let Some(chosen) = cheapest_swap(&tradable, need_cents).filter(|_| is_plausible)
+                let Some(TradePrice {
+                    need: need_cents,
+                    buy: buy_cents,
+                    offer,
+                    ..
+                }) = self.trade_price(wish, terms, now)
                 else {
+                    continue;
+                };
+                let Some(chosen) = cheapest_swap(&tradable, need_cents) else {
                     continue;
                 };
                 let mut given: Vec<SwapSkin> = Vec::new();

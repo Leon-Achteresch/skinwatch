@@ -3,10 +3,15 @@ use std::sync::LazyLock;
 
 use skinwatch_core::names::{split_name, with_phase};
 
-const VIVID: f64 = 0.07;
+const VIVID: f64 = 0.055;
+const STRONG: f64 = 0.12;
+const BLACK: f64 = 0.18;
 const NEAR: f64 = 0.11;
-const LIGHTNESS: f64 = 0.35;
+const LIGHTNESS: f64 = 0.15;
+const PALENESS: f64 = 0.5;
 const CALM_SCORE: f64 = 0.5;
+const COLORFUL: f64 = 10.0;
+const LOUD: f64 = 25.0;
 
 static KNOWN: LazyLock<HashMap<String, Vec<Color>>> = LazyLock::new(|| {
     let raw: HashMap<String, String> =
@@ -29,7 +34,8 @@ static KNOWN: LazyLock<HashMap<String, Vec<Color>>> = LazyLock::new(|| {
 pub struct Color {
     pub rgb: u32,
     pub share: f64,
-    lab: [f64; 3],
+    light: f64,
+    tone: [f64; 2],
 }
 
 fn linear(channel: u32) -> f64 {
@@ -52,17 +58,24 @@ impl Color {
         let long = cone([0.412_221_470_8, 0.536_332_536_3, 0.051_445_992_9]);
         let middle = cone([0.211_903_498_2, 0.680_699_545_1, 0.107_396_956_6]);
         let short = cone([0.088_302_461_9, 0.281_718_837_6, 0.629_978_700_5]);
-        let lab = [
-            0.210_454_255_3 * long + 0.793_617_785 * middle - 0.004_072_046_8 * short,
+        let light = 0.210_454_255_3 * long + 0.793_617_785 * middle - 0.004_072_046_8 * short;
+        let tone = [
             1.977_998_495_1 * long - 2.428_592_205 * middle + 0.450_593_709_9 * short,
             0.025_904_037_1 * long + 0.782_771_766_2 * middle - 0.808_675_766 * short,
         ];
-        Some(Self { rgb, share, lab })
+        Some(Self {
+            rgb,
+            share,
+            light,
+            tone: tone.map(|part| part * 0.8 / (light + 0.1)),
+        })
     }
 
     fn vividness(&self) -> f64 {
-        let [_, a, b] = self.lab;
-        a.hypot(b)
+        match self.light > BLACK {
+            true => self.tone[0].hypot(self.tone[1]),
+            false => 0.0,
+        }
     }
 
     fn weight(&self) -> f64 {
@@ -70,9 +83,12 @@ impl Color {
     }
 
     fn likeness(&self, other: &Self) -> f64 {
-        let [light, a, b] = [0, 1, 2].map(|part| self.lab[part] - other.lab[part]);
-        let distance = (light * LIGHTNESS).powi(2) + a.powi(2) + b.powi(2);
-        (-distance / NEAR.powi(2)).exp()
+        let [red, yellow] = [0, 1].map(|part| self.tone[part] - other.tone[part]);
+        let strength = |color: &Self| color.tone[0].hypot(color.tone[1]);
+        let paler = (strength(self) - strength(other)).powi(2);
+        let hue = (red.powi(2) + yellow.powi(2) - paler).max(0.0);
+        let light = ((self.light - other.light) * LIGHTNESS).powi(2);
+        (-(light + hue + paler * PALENESS.powi(2)) / NEAR.powi(2)).exp()
     }
 }
 
@@ -99,19 +115,27 @@ fn covered(colors: &[Color], by: &[Color]) -> f64 {
     matched / total
 }
 
+fn colorfulness(colors: &[Color]) -> f64 {
+    let colors = colors.iter();
+    colors
+        .map(|color| color.share * (color.vividness() / STRONG).min(1.0))
+        .sum()
+}
+
 pub fn score(colors: &[Color], wanted: &[Color]) -> u32 {
     let (own, wanted) = (vivid(colors), vivid(wanted));
-    let share = |colors: &[Color]| colors.iter().map(|color| color.share).sum::<f64>();
-    let fit = match (own.is_empty(), wanted.is_empty()) {
-        (true, true) => 1.0,
-        (true, false) => CALM_SCORE,
-        (false, true) => (1.0 - share(&own) / 40.0).max(0.0),
-        (false, false) => {
-            let fit = 0.75 * covered(&own, &wanted) + 0.25 * covered(&wanted, &own);
-            fit * (0.7 + 0.3 * (share(&own) / 25.0).min(1.0))
-        }
+    let (loud, asked) = (colorfulness(&own), colorfulness(&wanted));
+    let calm = (1.0 - loud / LOUD).max(0.0);
+    if wanted.is_empty() {
+        return (calm * 100.0).round() as u32;
+    }
+    let shared = match own.is_empty() {
+        true => 0.0,
+        false => 0.75 * covered(&own, &wanted) + 0.25 * covered(&wanted, &own),
     };
-    (fit * 100.0).round() as u32
+    let blend = |part: f64, one: f64, other: f64| part * one + (1.0 - part) * other;
+    let matched = blend((loud / COLORFUL).min(1.0), shared, CALM_SCORE);
+    (blend((asked / COLORFUL).min(1.0), matched, calm) * 100.0).round() as u32
 }
 
 #[cfg(test)]
@@ -134,8 +158,32 @@ mod tests {
     }
 
     #[test]
+    fn black_and_white_wants_calm_skins() {
+        let to = "USP-S | Printstream (Factory New)";
+        let calm = fit("AWP | The End (Factory New)", to);
+        for loud in [
+            "AK-47 | Wintergreen (Factory New)",
+            "M4A1-S | Black Lotus (Factory New)",
+            "AWP | Electric Hive (Factory New)",
+        ] {
+            let loud = fit(loud, to);
+            assert!(calm > 90 && loud < 40, "{calm} {loud}");
+        }
+    }
+
+    #[test]
+    fn a_dark_green_is_still_green() {
+        let green = [Color::new("#1fae6a", 20.0).unwrap()];
+        let rifle = |name| score(of(name).unwrap(), &green);
+        let dark = rifle("AK-47 | Wintergreen (Factory New)");
+        let grey = rifle("AK-47 | Slate (Factory New)");
+        let red = rifle("AK-47 | Bloodsport (Factory New)");
+        assert!(dark > 65 && grey == 50 && red < 20, "{dark} {grey} {red}");
+    }
+
+    #[test]
     fn a_wished_color_is_a_target_too() {
-        let turquoise = [Color::new("#40d0c8", 1.0).unwrap()];
+        let turquoise = [Color::new("#40d0c8", 20.0).unwrap()];
         let gloves = |name| score(of(name).unwrap(), &turquoise);
         let blue = gloves("★ Hand Wraps | Overprint (Field-Tested)");
         let red = gloves("★ Driver Gloves | Crimson Weave (Field-Tested)");

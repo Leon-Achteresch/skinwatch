@@ -1,5 +1,6 @@
 import io
 import json
+import math
 import re
 import sys
 import urllib.request
@@ -12,8 +13,10 @@ KINDS = {"Gewehr", "Pistole", "Messer", "Maschinenpistole", "Schwere Waffe", "Ha
 WEAR = re.compile(r" \((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)\)$")
 ORDER = ["Factory New", "Minimal Wear", "Field-Tested", "Well-Worn", "Battle-Scarred", None]
 TARGET = Path(__file__).parent / "src" / "colors.json"
-VIVID = 0.07
-SAME = 0.08
+VIVID = 0.055
+SAME = 0.07
+BLACK = 0.18
+LIGHTNESS = 0.15
 
 
 def oklab(rgb):
@@ -28,9 +31,20 @@ def oklab(rgb):
     )
 
 
+def tone(rgb):
+    light, green_red, blue_yellow = oklab(rgb)
+    strength = 0.8 / (light + 0.1)
+    return light, green_red * strength, blue_yellow * strength
+
+
 def is_vivid(rgb):
-    _, green_red, blue_yellow = oklab(rgb)
-    return green_red ** 2 + blue_yellow ** 2 > VIVID ** 2
+    light, green_red, blue_yellow = tone(rgb)
+    return light > BLACK and math.hypot(green_red, blue_yellow) > VIVID
+
+
+def difference(one, other):
+    light, green_red, blue_yellow = (a - b for a, b in zip(one, other))
+    return LIGHTNESS * light ** 2 + green_red ** 2 + blue_yellow ** 2
 
 
 def groups_of(pixels, total, least):
@@ -43,13 +57,13 @@ def groups_of(pixels, total, least):
     groups = []
     for count, index in sorted(small.getcolors(), reverse=True):
         rgb = palette[index * 3:index * 3 + 3]
-        lab = oklab(rgb)
-        distance = lambda group: sum((a - b) ** 2 for a, b in zip(group[2], lab))
+        own = tone(rgb)
+        distance = lambda group: difference(group[2], own)
         near = min(groups, key=distance, default=None)
         if near and distance(near) < SAME ** 2:
             near[0] += count
         else:
-            groups.append([count, rgb, lab])
+            groups.append([count, rgb, own])
     groups.sort(key=lambda group: -group[0])
     return [(rgb, round(100 * count / total)) for count, rgb, _ in groups if count / total >= least]
 

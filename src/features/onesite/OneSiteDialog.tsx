@@ -16,7 +16,7 @@ import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { formatMoney, formatPayout } from '@/lib/format'
 import { useCommand, useSiteDeals, useStoredInventory } from '@/lib/queries'
-import { canSell, factsOf, REASONS, wishesOf } from './model'
+import { actionOf, canSell, factsOf, reasonOf, wishesOf } from './model'
 
 const SHOWN = 4
 
@@ -200,9 +200,7 @@ function SiteCard({ deal, best, selling, buying }: { deal: SiteDeal; best: boole
               <ItemImage src={step.item.imageUrl} glow={step.item.rarityColor} className="h-8 w-11" />
               <SkinLine name={step.item.name} />
               <span className="ml-auto shrink-0 text-right">
-                <span className="text-dim block text-[11px] leading-4">
-                  {step.side === 'buy' ? 'Kaufen' : step.offer.instant ? 'Sofort verkaufen' : 'Einstellen'}
-                </span>
+                <span className="text-dim block text-[11px] leading-4">{actionOf(step, deal.trades)}</span>
                 <span className="money block font-medium">
                   {step.side === 'buy' ? '−' : '+'}
                   {formatMoney(step.amountCents)}
@@ -220,11 +218,11 @@ function SiteCard({ deal, best, selling, buying }: { deal: SiteDeal; best: boole
               </motion.button>
             </li>
           ))}
-          {plan.unplaced.map(({ entryId, item, reason }) => (
-            <li key={entryId} className="flex items-center gap-2.5 opacity-60">
-              <ItemImage src={item.imageUrl} className="h-8 w-11 grayscale" />
-              <SkinLine name={item.name} />
-              <span className="text-warn ml-auto shrink-0 text-xs">{REASONS[reason]}</span>
+          {plan.unplaced.map((entry) => (
+            <li key={entry.entryId} className="flex items-center gap-2.5 opacity-60">
+              <ItemImage src={entry.item.imageUrl} className="h-8 w-11 grayscale" />
+              <SkinLine name={entry.item.name} />
+              <span className="text-warn ml-auto shrink-0 text-xs">{reasonOf(entry)}</span>
             </li>
           ))}
         </ul>

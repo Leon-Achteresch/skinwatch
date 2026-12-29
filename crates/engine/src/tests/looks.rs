@@ -1,8 +1,13 @@
 use serde_json::json;
 use skinwatch_core::types::{
-    Look, LookAnswer, LookDraft, LookPick, PieceAnswer, SiteWish, SlotGroup,
+    AppliedSticker, Look, LookAnswer, LookDraft, LookPick, PieceAnswer, SiteWish, SlotGroup,
+    UnplacedReason,
 };
 
+use skinwatch_steam::inventory::{OwnedItem, OwnedItems};
+
+use super::commands::{account, owned};
+use super::insight::with_bid;
 use super::*;
 use crate::loadouts::MatchWish;
 
@@ -315,4 +320,98 @@ async fn everything_on_one_site_prefers_the_site_with_an_account() {
 
     let app = open(dir.path(), &[&cheap, &known, &half]);
     assert!(app.market("known").await.registered && !app.market("cheap").await.registered);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_owned_skin_is_worn_as_it_really_is() {
+    let dir = tempfile::tempdir().unwrap();
+    write_catalog(dir.path());
+    let app = open(dir.path(), &[]);
+    let sticker = |name: &str| AppliedSticker {
+        name: name.into(),
+        scraped: false,
+    };
+    let mine = OwnedItem {
+        float_value: Some(0.21),
+        paint_seed: Some(42),
+        stickers: vec![sticker(CROWN), sticker("Sticker | Unbekannt")],
+        ..owned("1", REDLINE, 1, true)
+    };
+    let impossible = OwnedItem {
+        float_value: Some(0.9),
+        ..owned("2", VICE, 1, true)
+    };
+    let items = OwnedItems {
+        items: vec![mine, impossible],
+        hidden_count: 0,
+    };
+    app.engine
+        .set_account(account("76561190000000001"))
+        .await
+        .unwrap();
+    app.engine
+        .store_inventory("76561190000000001".into(), items)
+        .await
+        .unwrap();
+    let worn = async |skins| {
+        let look = app.engine.save_look(draft(None, skins)).await.unwrap();
+        let pieces = look.pieces.into_iter();
+        let worn = pieces.map(|piece| (piece.float_value, piece.paint_seed, piece.stickers.len()));
+        worn.collect::<Vec<_>>()
+    };
+    assert_eq!(
+        worn(vec![pick(REDLINE), pick(VICE)]).await,
+        [(Some(0.21), Some(42), 1), (None, None, 0)]
+    );
+    let wished = LookPick {
+        float_value: Some(0.3),
+        ..pick(REDLINE)
+    };
+    assert_eq!(worn(vec![wished]).await, [(Some(0.3), None, 0)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn everything_on_one_site_knows_direct_swaps() {
+    let dir = tempfile::tempdir().unwrap();
+    write_catalog(dir.path());
+    let mut trade = fake("trade", &[]);
+    trade.info.trade_value = true;
+    trade.info.can_sell = false;
+    trade.fees.sell_bps = 500;
+    trade.fees.balance_reusable = true;
+    trade.fees.payout_possible = false;
+    *trade.default.lock().unwrap() = vec![
+        MarketQuote::ask(ASIIMOV, 10_000, Some(3)),
+        with_bid(REDLINE, 2_300, 2_200, 5),
+    ];
+    let trade = Arc::new(trade);
+    let cash = Arc::new(fake("cash", &[(ASIIMOV, 10_500), (REDLINE, 2_001)]));
+    let app = running(dir.path(), &[&trade, &cash]);
+    app.settle().await;
+    let wish = |name: &str, quantity| SiteWish {
+        name: name.into(),
+        quantity,
+    };
+    let swap = async |buy, sell| {
+        let deals = app.engine.one_site_deals(buy, sell, false).await.unwrap();
+        deals.into_iter().find(|deal| deal.trades)
+    };
+    let deal = swap(vec![wish(ASIIMOV, 1)], vec![wish(REDLINE, 6)])
+        .await
+        .unwrap();
+    let plan = deal.plan;
+    assert_eq!(
+        (plan.proceeds_cents, plan.purchases_cents),
+        (10_450, 10_300)
+    );
+    assert_eq!((plan.stuck_cents, plan.upfront_cents), (150, 0));
+    assert_eq!((plan.fees_cents, plan.net_cents), (850, 0));
+    let unplaced: Vec<_> = plan.unplaced.iter().map(|entry| entry.reason).collect();
+    assert_eq!(unplaced, [UnplacedReason::NotEnoughSupply]);
+    let short = swap(vec![wish(ASIIMOV, 1)], vec![wish(REDLINE, 1)])
+        .await
+        .unwrap();
+    assert_eq!(short.plan.upfront_cents, 10_300 - 2_090);
+    assert!(swap(vec![wish(ASIIMOV, 1)], Vec::new()).await.is_none());
+    assert!(swap(Vec::new(), vec![wish(REDLINE, 1)]).await.is_none());
 }

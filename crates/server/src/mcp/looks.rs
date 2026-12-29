@@ -19,7 +19,7 @@ use crate::viewer;
 const LONGEST_WAIT: u64 = 45;
 const RENDER_WAIT: u64 = 40;
 const RENDER_PATIENCE: Duration = Duration::from_secs(15);
-const MOST_VIEWS: usize = 4;
+const MOST_VIEWS: usize = 8;
 const MOST_PICTURES: usize = 8;
 const AGENT: &str = "Agent";
 const KNIFE: &str = "Messer";
@@ -406,8 +406,10 @@ impl Caller<'_> {
         }
         let about = if is_real {
             "So sieht es im Spiel aus der Hand aus. Steht ein Handschuh dabei, siehst du die erste Waffe mit genau diesen Handschuhen."
+        } else if self.is_watched() {
+            "Noch kein 3D-Bild: Die App des Nutzers ist offen, macht aber gerade keins. Vielleicht ist sie nur auf dem Handy offen oder eine alte Version. Das sind die Vorschaubilder der Teile. Mit einem Browser kannst du views öffnen."
         } else {
-            "Noch kein 3D-Bild, weil die App des Nutzers gerade nicht offen ist oder noch lädt. Das sind die Vorschaubilder der Teile. Mit einem Browser kannst du views öffnen."
+            "Noch kein 3D-Bild, weil die App des Nutzers gerade nicht offen ist. Das sind die Vorschaubilder der Teile. Mit einem Browser kannst du views öffnen."
         };
         Ok(Found {
             text: json!({ "rendered": is_real, "about": about, "views": self.views(&look) }),
@@ -500,7 +502,13 @@ impl Caller<'_> {
                         .collect()
                 };
                 let unplaced: Vec<_> = rows(&plan["unplaced"])
-                    .map(|entry| json!({ "name": entry["item"]["name"], "side": entry["side"], "reason": entry["reason"] }))
+                    .map(|entry| {
+                        let reason = match (&entry["side"], &entry["reason"]) {
+                            (side, reason) if side == "sell" && reason == "noOffer" => &json!("nobodyBuysItHere"),
+                            (_, reason) => reason,
+                        };
+                        json!({ "name": entry["item"]["name"], "side": entry["side"], "reason": reason })
+                    })
                     .collect();
                 json!({
                     "site": deal["marketName"],
@@ -509,6 +517,7 @@ impl Caller<'_> {
                     "everythingHere": unplaced.is_empty(),
                     "payoutPossible": deal["payoutPossible"],
                     "saleMoneyBuysDirectly": deal["balanceReusable"],
+                    "swap": deal["trades"],
                     "netCents": plan["netCents"],
                     "payInCents": plan["upfrontCents"],
                     "stuckAsBalanceCents": plan["stuckCents"],

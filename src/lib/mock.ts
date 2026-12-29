@@ -587,6 +587,7 @@ export function createMockBackend(): Backend {
           registered,
           payoutPossible: fees.payoutPossible,
           balanceReusable: fees.balanceReusable,
+          trades: info.tradeValue,
           plan: planOf(wanted, info.id),
         }))
         .filter(({ plan }) => plan.steps.length > 0)

@@ -284,6 +284,9 @@ pub struct SkinHit {
     pub any_phase: bool,
     #[ts(type = "number | null")]
     pub low_cents: Option<Cents>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub low_name: Option<String>,
     #[ts(type = "number | null")]
     pub high_cents: Option<Cents>,
 }
@@ -391,6 +394,7 @@ pub struct SiteDeal {
     pub registered: bool,
     pub payout_possible: bool,
     pub balance_reusable: bool,
+    pub trades: bool,
     pub plan: Plan,
 }
 
