@@ -50,7 +50,7 @@ export function MatchesView({ goTo }: ViewProps) {
       onSuccess: ({ found, loaded, failed }) =>
         toast({
           tone: failed ? 'error' : 'info',
-          text: loaded ? `${loaded} neue Matches geladen${failed ? `, ${failed} gingen nicht` : ''}.` : failed ? `${failed} Matches ließen sich nicht laden. Versuch es später noch einmal.` : found ? 'Du hast schon alle Matches.' : 'Steam zeigt gerade keine Matches mit Demo.',
+          text: loaded ? `${loaded} neue Matches geladen${failed ? `, ${failed} gingen nicht` : ''}.` : failed ? `${failed} Matches ließen sich nicht laden. Versuch es später noch einmal.` : found ? 'Du hast alle Matches, die Steam noch anbietet.' : 'Steam zeigt gerade keine Matches mit Demo.',
         }),
       onError: (problem) => toast({ tone: 'error', text: errorMessage(problem) }),
     })

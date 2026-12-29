@@ -10,19 +10,23 @@ use chrono::NaiveDateTime;
 use futures::{StreamExt, stream};
 use serde_json::{Value, json};
 use skinwatch_client::{Client, ClientError};
-use skinwatch_core::http::Http;
+use skinwatch_core::http::{Http, HttpError};
 use tauri::{AppHandle, Emitter, Manager, async_runtime};
 use tokio::sync::{Mutex, Semaphore};
+use tokio::time::sleep;
 use url::Url;
 
 use crate::session::Shell;
 use crate::steam_window::{self, SteamMatch};
 
 const DONE: &str = "steam-matches.json";
-const LOOKED: &str = "steam-matches-looked";
+pub const LOOKED: &str = "steam-matches-looked";
 const LOOK_AGAIN: Duration = Duration::from_secs(6 * 60 * 60);
-const DOWNLOAD_LIMIT: Duration = Duration::from_secs(10 * 60);
+const DOWNLOAD_LIMIT: Duration = Duration::from_secs(3 * 60);
 const LARGEST_DEMO: usize = 1_000_000_000;
+const PART: usize = 16 * 1024 * 1024;
+const TRIES: usize = 5;
+const RETRY_AFTER: Duration = Duration::from_secs(1);
 const MOST: usize = 60;
 const AT_ONCE: usize = 5;
 const READ_AT_ONCE: usize = 2;
@@ -51,7 +55,7 @@ pub async fn load(app: &AppHandle, may_ask: bool) -> Result<Value, ClientError> 
     };
     let result = load_all(app, may_ask).await;
     let _ = app.emit(PROGRESS, Value::Null);
-    if !matches!(&result, Err(error) if error.code == "busy") {
+    if has_looked(&result) {
         let _ = fs::write(looked, "");
     }
     result
@@ -82,7 +86,7 @@ async fn load_all(app: &AppHandle, may_ask: bool) -> Result<Value, ClientError> 
         reading: Semaphore::new(READ_AT_ONCE),
         walls: Mutex::default(),
     };
-    let (mut loaded, mut failed) = (0, 0);
+    let (mut loaded, mut failed, mut gone) = (0, 0, 0);
     let progress = |ready: usize| {
         if total > 0 {
             let _ = app.emit(PROGRESS, json!({ "ready": ready, "total": total }));
@@ -101,15 +105,23 @@ async fn load_all(app: &AppHandle, may_ask: bool) -> Result<Value, ClientError> 
                     eprintln!("the loaded matches are not remembered: {error}");
                 }
             }
-            Err(error) if error.code == "signed_out" => return Err(error),
+            Err(error) if error.code == "demo_gone" => gone += 1,
+            Err(error) if !error.code.starts_with("demo_") => return Err(error),
             Err(error) => {
                 eprintln!("a match of Steam is not loaded: {}", error.code);
                 failed += 1;
             }
         }
-        progress(loaded + failed);
+        progress(loaded + failed + gone);
     }
     Ok(json!({ "found": shown, "loaded": loaded, "failed": failed }))
+}
+
+fn has_looked(result: &Result<Value, ClientError>) -> bool {
+    let Err(error) = result else {
+        return true;
+    };
+    ["signed_out", "steam_unavailable", "rate_limited"].contains(&&*error.code)
 }
 
 fn is_fresh(looked: &Path) -> bool {
@@ -123,8 +135,14 @@ fn is_wanted(loaded: Option<&String>, ids: &[&str], may_ask: bool) -> bool {
 
 impl Loader<'_> {
     async fn load(&self, one: &SteamMatch) -> Result<String, ClientError> {
-        let failed = |_| ClientError::new("demo_download", "Die Demo ließ sich nicht laden.");
-        let packed = self.http.get(&one.url, &[]).await.map_err(failed)?.body;
+        let packed = download(&self.http, &one.url).await.map_err(|error| {
+            eprintln!("a demo of {}: {error}", one.played);
+            let code = match error {
+                HttpError::Status(404 | 410) => "demo_gone",
+                _ => "demo_download",
+            };
+            ClientError::new(code, "Die Demo ließ sich nicht laden.")
+        })?;
         let draft = {
             let _place = self.reading.acquire().await;
             let demo = in_background(move || skinwatch_demo::unpack(packed)).await?;
@@ -163,6 +181,40 @@ impl Loader<'_> {
         let walls = Arc::new(self.http.get(file.as_str(), &[]).await.ok()?.body);
         known.insert(map.to_owned(), walls.clone());
         Some(walls)
+    }
+}
+
+async fn download(http: &Http, url: &str) -> Result<Vec<u8>, HttpError> {
+    let mut demo = Vec::new();
+    loop {
+        let range = format!("bytes={}-{}", demo.len(), demo.len() + PART - 1);
+        let part = match part(http, url, &range).await {
+            Err(HttpError::Status(416)) if !demo.is_empty() => return Ok(demo),
+            part => part?,
+        };
+        demo.extend_from_slice(&part);
+        if part.len() != PART {
+            return Ok(demo);
+        }
+        if demo.len() > LARGEST_DEMO {
+            return Err(HttpError::TooLarge);
+        }
+    }
+}
+
+async fn part(http: &Http, url: &str, range: &str) -> Result<Vec<u8>, HttpError> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        match http.get(url, &[("range", range)]).await {
+            Ok(part) => return Ok(part.body),
+            Err(HttpError::Timeout | HttpError::Network(_) | HttpError::Decode(_))
+                if tries < TRIES =>
+            {
+                sleep(RETRY_AFTER).await;
+            }
+            Err(error) => return Err(error),
+        }
     }
 }
 
@@ -243,6 +295,39 @@ mod tests {
         let file = fs::File::options().write(true).open(&looked).unwrap();
         file.set_modified(past).unwrap();
         assert!(!is_fresh(&looked));
+    }
+
+    #[tokio::test]
+    async fn a_demo_survives_cut_connections() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let demo: Vec<u8> = (0..PART * 2 + 5).map(|at| (at % 251) as u8).collect();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let served = demo.clone();
+        tokio::spawn(async move {
+            for count in 0..100 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut asked = vec![0; 4096];
+                let size = stream.read(&mut asked).await.unwrap();
+                let asked = String::from_utf8_lossy(&asked[..size]).to_lowercase();
+                let start = asked.split("bytes=").nth(1).unwrap();
+                let start: usize = start.split('-').next().unwrap().parse().unwrap();
+                let part = &served[start..served.len().min(start + PART)];
+                let head = format!(
+                    "HTTP/1.1 206 Partial Content\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    part.len()
+                );
+                let sent = if count % 2 == 0 {
+                    part.len() / 2
+                } else {
+                    part.len()
+                };
+                let _ = stream.write_all(head.as_bytes()).await;
+                let _ = stream.write_all(&part[..sent]).await;
+            }
+        });
+        let http = Http::new(DOWNLOAD_LIMIT, LARGEST_DEMO);
+        assert!(download(&http, &url).await.unwrap() == demo);
     }
 
     #[test]

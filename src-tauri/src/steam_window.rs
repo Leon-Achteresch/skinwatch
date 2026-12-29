@@ -11,6 +11,7 @@ use tokio::time::{Instant, sleep, timeout};
 use url::Url;
 
 use crate::session::Shell;
+use crate::steam_matches::LOOKED;
 use crate::windows;
 
 const PROFILE: [u8; 16] = *b"skinwatch-steam1";
@@ -207,6 +208,7 @@ async fn remove_login(app: &AppHandle) -> bool {
     for _ in 0..REMOVE_TRIES {
         is_empty = is_empty || sign_out(app).await;
         if is_empty && delete_data(app).await {
+            let _ = fs::remove_file(app.state::<Shell>().data_dir.join(LOOKED));
             return fs::remove_file(marker(app)).is_ok();
         }
         sleep(LOOK_EVERY).await;
