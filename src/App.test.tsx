@@ -229,7 +229,7 @@ test('keeps what belongs together in one place and marks where you are', async (
   startAt('/#tradeups')
   renderWithBackend(<App />)
   const siblings = within(await screen.findByRole('navigation', { name: 'Handeln' }))
-  expect(siblings.getAllByRole('button').map(({ textContent }) => textContent)).toEqual(['Tauschplan', 'Trade-Ups', 'Alarme', 'Marktplätze'])
+  expect(siblings.getAllByRole('button').map(({ textContent }) => textContent)).toEqual(['Tauschplan', 'Trade-Ups', 'Kisten', 'Alarme', 'Marktplätze'])
   expect(siblings.getByRole('button', { name: 'Trade-Ups' })).toHaveAttribute('aria-current', 'page')
   const [, tabs] = screen.getAllByRole('navigation', { name: 'Hauptnavigation' })
   expect(within(tabs!).getByRole('button', { name: 'Handeln' })).toHaveAttribute('aria-current', 'page')

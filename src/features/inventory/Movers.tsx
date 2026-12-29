@@ -1,22 +1,23 @@
 import { PackageOpen, TrendingDown, TrendingUp } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type ReactNode, useMemo } from 'react'
-import type { CaseValue } from '@/bindings/CaseValue'
+import type { CaseReturn } from '@/bindings/CaseReturn'
 import type { InventoryItem } from '@/bindings/InventoryItem'
 import { Card, ItemImage } from '@/components/ui/Display'
 import { Rise } from '@/components/ui/Motion'
 import { cx } from '@/lib/cx'
 import { formatMoney, formatSignedMoney, formatTrend, splitName } from '@/lib/format'
-import { useCaseValues, useInsights } from '@/lib/insights'
+import { useCases, useInsights } from '@/lib/insights'
+import { tradedNames } from './model'
 import { type Mover, movers } from './trend'
 
 const SHOWN_CASES = 3
 const BOB = { up: [0, -4, 0], down: [0, 4, 0] }
 
 export function Movers({ items, openItem }: { items: InventoryItem[]; openItem: (name: string) => void }) {
-  const names = useMemo(() => items.filter(({ marketable }) => marketable).map(({ item }) => item.name), [items])
+  const names = useMemo(() => tradedNames(items), [items])
   const insights = useInsights(names).data
-  const cases = useCaseValues().data ?? []
+  const cases = useCases().data?.filter(({ quantity }) => quantity > 0) ?? []
   const { up, down } = useMemo(() => movers(items, insights ?? []), [items, insights])
   const market = insights?.find(({ signal }) => signal.marketTrendBps !== null)?.signal.marketTrendBps ?? null
   if (!up.length && !down.length && !cases.length) return null
@@ -114,7 +115,7 @@ const MoverRow = ({ mover: { item, trendBps, changeCents, pieces }, openItem }: 
   />
 )
 
-const CaseRow = ({ value: { item, sellCents, keyCents, contentsCents }, openItem }: { value: CaseValue; openItem: (name: string) => void }) => {
+const CaseRow = ({ value: { item, sellCents, keyCents, contentsCents }, openItem }: { value: CaseReturn; openItem: (name: string) => void }) => {
   const opening = contentsCents - keyCents
   return (
     <Row

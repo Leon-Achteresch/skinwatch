@@ -1,8 +1,9 @@
-use skinwatch_core::types::{SalesWindow, TradeUpDraft};
+use skinwatch_core::types::{PriceSource, SalesWindow, TradeUpDraft};
 
 use super::insight::{pick, sold, write_catalog};
 use super::*;
 
+const MARKETS: PriceSource = PriceSource::Markets;
 const BLUE: &str = "MP7 | Blue (Field-Tested)";
 const PURPLE: &str = "MP9 | Purple (Minimal Wear)";
 const TWO: &str = "P250 | Purple Two (Field-Tested)";
@@ -29,7 +30,10 @@ async fn a_saved_trade_up_survives_a_restart_and_follows_the_prices() {
     let mut app = running(dir.path(), &[&market]);
     app.settle().await;
     app.drain();
-    let saved = app.engine.save_trade_up(draft(None, " Blau ")).await;
+    let saved = app
+        .engine
+        .save_trade_up(draft(None, " Blau "), MARKETS)
+        .await;
     let saved = saved.unwrap();
     assert!(app.drain().contains(&EngineEvent::TradeUpsUpdated));
     assert_eq!(
@@ -42,24 +46,31 @@ async fn a_saved_trade_up_survives_a_restart_and_follows_the_prices() {
     );
     let mut own = draft(Some(saved.id), "Neu");
     own.by_ai = false;
-    own.note = Some("Knapp".into());
-    let changed = app.engine.save_trade_up(own).await.unwrap();
+    own.note = Some("Kna\0pp\nEs geht".into());
+    let changed = app.engine.save_trade_up(own, MARKETS).await.unwrap();
     assert_eq!((changed.id, changed.by_ai), (saved.id, true));
-    let second = app.engine.save_trade_up(draft(None, "B")).await.unwrap();
+    let second = app
+        .engine
+        .save_trade_up(draft(None, "B"), MARKETS)
+        .await
+        .unwrap();
     assert_eq!(second.id, saved.id + 1);
     app.stop().await;
 
     let app = open(dir.path(), &[&market]);
-    let known = app.engine.list_trade_ups().await.unwrap();
+    let known = app.engine.list_trade_ups(MARKETS).await.unwrap();
     let names: Vec<_> = known.iter().map(|known| &*known.name).collect();
     assert_eq!(names, ["Neu", "B"]);
-    assert_eq!(known[0].note.as_deref(), Some("Knapp"));
+    assert_eq!(known[0].note.as_deref(), Some("Knapp\nEs geht"));
     app.engine.remove_trade_up(saved.id).await.unwrap();
     let gone = app.engine.remove_trade_up(saved.id).await.unwrap_err();
     assert_eq!(gone.code, "not_found");
-    let late = app.engine.save_trade_up(draft(Some(saved.id), "Weg")).await;
+    let late = app
+        .engine
+        .save_trade_up(draft(Some(saved.id), "Weg"), MARKETS)
+        .await;
     assert_eq!(late.unwrap_err().code, "not_found");
-    assert_eq!(app.engine.list_trade_ups().await.unwrap().len(), 1);
+    assert_eq!(app.engine.list_trade_ups(MARKETS).await.unwrap().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -81,13 +92,16 @@ async fn impossible_trade_ups_are_refused() {
         change(&|draft| draft.picks.push(pick(BLUE, None, false))),
         change(&|draft| draft.picks[3] = pick(TWO, None, false)),
     ] {
-        let refused = app.engine.save_trade_up(wrong).await.unwrap_err();
+        let refused = app.engine.save_trade_up(wrong, MARKETS).await.unwrap_err();
         assert_eq!(refused.code, "invalid_input");
     }
     for _ in 0..50 {
-        app.engine.save_trade_up(draft(None, "A")).await.unwrap();
+        app.engine
+            .save_trade_up(draft(None, "A"), MARKETS)
+            .await
+            .unwrap();
     }
-    let full = app.engine.save_trade_up(draft(None, "A")).await;
+    let full = app.engine.save_trade_up(draft(None, "A"), MARKETS).await;
     assert_eq!(full.unwrap_err().code, "invalid_input");
 }
 
@@ -108,7 +122,7 @@ async fn ideas_are_profitable_affordable_and_sell_often() {
     ];
     let app = running(dir.path(), &[&Arc::new(fake("a", &prices))]);
     app.settle().await;
-    let find = |most| app.engine.find_trade_ups(most);
+    let find = |most| app.engine.find_trade_ups(most, MARKETS);
     assert!(find(None).await.unwrap().is_empty());
     app.has_sales(&[
         (BLUE, often()),
@@ -138,4 +152,7 @@ async fn ideas_are_profitable_affordable_and_sell_often() {
     assert_eq!(names(find(None).await.unwrap()), [blue_new, BLUE]);
     assert_eq!(names(find(Some(600)).await.unwrap()), [BLUE]);
     assert!(find(Some(0)).await.is_err());
+
+    app.engine.set_market_enabled("a", false).await.unwrap();
+    assert!(find(None).await.unwrap().is_empty());
 }

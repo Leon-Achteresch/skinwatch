@@ -3,6 +3,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use skinwatch_core::types::PriceSource;
 
 use crate::{Engine, EngineError, EngineEvent};
 
@@ -54,6 +55,7 @@ pub const COMMANDS: &[&str] = &[
     "remove_trade_up",
     "find_trade_ups",
     "case_values",
+    "list_cases",
     "specimen",
     "get_depot",
     "set_purchase",
@@ -70,6 +72,13 @@ fn arg<T: DeserializeOwned>(args: &mut Value, name: &str) -> Result<T, EngineErr
         .map(Value::take)
         .and_then(|value| serde_json::from_value(value).ok())
         .ok_or_else(|| EngineError::invalid("Die Angaben passen nicht zu diesem Befehl."))
+}
+
+fn source(args: &mut Value) -> Result<PriceSource, EngineError> {
+    match args.get("prices") {
+        None | Some(Value::Null) => Ok(PriceSource::default()),
+        Some(_) => arg(args, "prices"),
+    }
 }
 
 fn reply(value: impl Serialize) -> Result<Value, EngineError> {
@@ -198,13 +207,24 @@ impl Engine {
             "skin_insights" => reply(self.skin_insights(arg(args, "names")?).await?),
             "list_bargains" => reply(self.list_bargains().await?),
             "swap_options" => reply(self.swap_options().await?),
-            "check_contract" => reply(self.check_contract(arg(args, "picks")?).await?),
+            "check_contract" => {
+                let source = source(args)?;
+                reply(self.check_contract(arg(args, "picks")?, source).await?)
+            }
             "build_plan" => reply(self.build_plan(arg(args, "name")?).await?),
-            "list_trade_ups" => reply(self.list_trade_ups().await?),
-            "save_trade_up" => reply(self.save_trade_up(arg(args, "tradeUp")?).await?),
+            "list_trade_ups" => reply(self.list_trade_ups(source(args)?).await?),
+            "save_trade_up" => {
+                let source = source(args)?;
+                reply(self.save_trade_up(arg(args, "tradeUp")?, source).await?)
+            }
             "remove_trade_up" => reply(self.remove_trade_up(arg(args, "id")?).await?),
-            "find_trade_ups" => reply(self.find_trade_ups(arg(args, "maxCostCents")?).await?),
+            "find_trade_ups" => {
+                let source = source(args)?;
+                let most = arg(args, "maxCostCents")?;
+                reply(self.find_trade_ups(most, source).await?)
+            }
             "case_values" => reply(self.case_values().await?),
+            "list_cases" => reply(self.list_cases(source(args)?).await?),
             "specimen" => reply(self.specimen(arg(args, "query")?).await?),
             _ => Err(EngineError::new(
                 "unsupported",

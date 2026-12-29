@@ -11,6 +11,7 @@ use skinwatch_steam::inventory::{self, OwnedItems};
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::{sleep, timeout};
 
+use crate::pricing::StoredAverages;
 use crate::schedule::MINUTE;
 use crate::state::{Host, MarketState, State, StoredRates, StoredSales};
 use crate::{Engine, EngineError, blocking};
@@ -63,6 +64,7 @@ struct Offer {
     markets: Vec<MarketState>,
     catalog: Arc<Catalog>,
     sales: StoredSales,
+    averages: StoredAverages,
     rates: Option<StoredRates>,
     names: Arc<HashSet<Arc<str>>>,
 }
@@ -109,6 +111,7 @@ impl State {
             markets: markets.collect(),
             catalog: self.catalog.clone(),
             sales: self.sales.clone(),
+            averages: self.averages.clone(),
             rates: self.rates.clone(),
             names: self.names.clone(),
         }
@@ -122,6 +125,7 @@ impl State {
         self.markets = offer.markets;
         self.catalog = offer.catalog;
         self.sales = offer.sales;
+        self.averages = offer.averages;
         self.rates = offer.rates;
         self.names = offer.names;
         self.dirty.state = true;

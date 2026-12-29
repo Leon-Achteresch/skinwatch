@@ -967,6 +967,15 @@ pub struct Swap {
     pub buy_cents: Cents,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PriceSource {
+    Steam,
+    #[default]
+    Markets,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1011,6 +1020,7 @@ pub struct Contract {
     #[ts(type = "number | null")]
     pub expected_cents: Option<Cents>,
     pub win_chance: Option<f64>,
+    pub other_prices: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -1065,6 +1075,36 @@ pub struct CaseValue {
     pub key_cents: Cents,
     #[ts(type = "number")]
     pub contents_cents: Cents,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CaseTier {
+    pub color: String,
+    pub chance: f64,
+    #[ts(type = "number")]
+    pub average_cents: Cents,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CaseReturn {
+    pub item: CatalogItem,
+    pub quantity: u32,
+    #[ts(type = "number")]
+    pub case_cents: Cents,
+    #[ts(type = "number")]
+    pub key_cents: Cents,
+    #[ts(type = "number")]
+    pub sell_cents: Cents,
+    #[ts(type = "number")]
+    pub contents_cents: Cents,
+    pub win_chance: f64,
+    pub trend_bps: Option<i32>,
+    pub tiers: Vec<CaseTier>,
+    pub other_prices: u32,
 }
 
 pub type FeeTable = BTreeMap<String, FeeProfile>;

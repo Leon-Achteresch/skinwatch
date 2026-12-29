@@ -4,6 +4,7 @@ import type { Contract } from '@/bindings/Contract'
 import { CompareBar } from '@/components/ui/CompareBar'
 import { Badge, ItemImage, ItemName } from '@/components/ui/Display'
 import { AnimatedMoney, OrderedRow } from '@/components/ui/Motion'
+import { missingOnSteam } from '@/components/ui/PriceBar'
 import { formatFloat } from '@/features/inventory/model'
 import { cx } from '@/lib/cx'
 import { formatMoney, formatShare, formatSignedMoney } from '@/lib/format'
@@ -21,7 +22,7 @@ export interface Goal {
 }
 
 export function Result({ contract, filled, goal }: { contract: Contract; filled: boolean; goal?: Goal }) {
-  const { outcomes, costCents, expectedCents, winChance } = contract
+  const { outcomes, costCents, expectedCents, winChance, otherPrices } = contract
   const worst = worstCents(contract)
   return (
     <section aria-label="Ergebnis" className="space-y-4">
@@ -73,7 +74,10 @@ export function Result({ contract, filled, goal }: { contract: Contract; filled:
       </div>
       <p className="text-dim flex items-start gap-2 text-[11px] leading-4">
         <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-        Durchschnitt, kein Versprechen. Valve veröffentlicht weder Chancen noch Float-Formel.
+        <span>
+          Durchschnitt, kein Versprechen. Valve veröffentlicht weder Chancen noch Float-Formel.
+          {otherPrices > 0 && ` ${missingOnSteam(otherPrices)}`}
+        </span>
       </p>
     </section>
   )

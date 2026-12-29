@@ -4,7 +4,7 @@ import type { AlertEvent } from '@/bindings/AlertEvent'
 import type { AppState } from '@/bindings/AppState'
 import type { Bargain } from '@/bindings/Bargain'
 import type { BuildPlan } from '@/bindings/BuildPlan'
-import type { CaseValue } from '@/bindings/CaseValue'
+import type { CaseReturn } from '@/bindings/CaseReturn'
 import type { CatalogItem } from '@/bindings/CatalogItem'
 import type { Comparison } from '@/bindings/Comparison'
 import type { Contract } from '@/bindings/Contract'
@@ -21,6 +21,7 @@ import type { NewWatchEntry } from '@/bindings/NewWatchEntry'
 import type { Notice } from '@/bindings/Notice'
 import type { Plan } from '@/bindings/Plan'
 import type { PlanOptions } from '@/bindings/PlanOptions'
+import type { PriceSource } from '@/bindings/PriceSource'
 import type { Profile } from '@/bindings/Profile'
 import type { ProfileDraft } from '@/bindings/ProfileDraft'
 import type { Settings } from '@/bindings/Settings'
@@ -111,9 +112,9 @@ export interface Commands {
   specimen: { args: { query: SpecimenQuery }; result: Specimen }
   list_bargains: { args: undefined; result: Bargain[] }
   swap_options: { args: undefined; result: Swap[] }
-  check_contract: { args: { picks: ContractPick[] }; result: Contract }
+  check_contract: { args: { picks: ContractPick[]; prices: PriceSource }; result: Contract }
   build_plan: { args: { name: string }; result: BuildPlan | null }
-  case_values: { args: undefined; result: CaseValue[] }
+  list_cases: { args: { prices: PriceSource }; result: CaseReturn[] }
   list_entries: { args: undefined; result: WatchEntry[] }
   add_entry: { args: { entry: NewWatchEntry }; result: WatchEntry }
   update_entry: { args: { entry: WatchEntry }; result: WatchEntry }
@@ -123,10 +124,10 @@ export interface Commands {
   save_loadout: { args: { loadout: LoadoutDraft }; result: Loadout }
   remove_loadout: { args: { id: number }; result: null }
   loadout_options: { args: { group: SlotGroup; weapon: string | null }; result: LoadoutOption[] }
-  list_trade_ups: { args: undefined; result: TradeUp[] }
-  save_trade_up: { args: { tradeUp: TradeUpDraft }; result: TradeUp }
+  list_trade_ups: { args: { prices: PriceSource }; result: TradeUp[] }
+  save_trade_up: { args: { tradeUp: TradeUpDraft; prices: PriceSource }; result: TradeUp }
   remove_trade_up: { args: { id: number }; result: null }
-  find_trade_ups: { args: { maxCostCents: number | null }; result: Contract[] }
+  find_trade_ups: { args: { maxCostCents: number | null; prices: PriceSource }; result: Contract[] }
   get_inventory: { args: undefined; result: Inventory }
   refresh_inventory: { args: undefined; result: Inventory }
   import_inventory: { args: { json: string; complete?: boolean }; result: Inventory }

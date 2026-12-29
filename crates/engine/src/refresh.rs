@@ -499,6 +499,7 @@ impl Engine {
     pub(crate) async fn daily_loop(&self) {
         loop {
             self.load_catalog().await;
+            self.load_averages().await;
             let now = self.now();
             if now - self.state().thinned_at >= DAY {
                 self.state().thinned_at = now;

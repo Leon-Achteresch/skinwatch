@@ -9,12 +9,15 @@ import { Card, Skeleton } from '@/components/ui/Display'
 import { Dots } from '@/components/ui/Effects'
 import { ErrorText, Rise } from '@/components/ui/Motion'
 import { useToast } from '@/components/ui/Overlay'
+import { PriceBar } from '@/components/ui/PriceBar'
 import { ContractDialog } from '@/features/contract/ContractDialog'
 import { picksOf, titleOf } from '@/features/contract/model'
 import { Heading } from '@/features/home/Heading'
 import { errorMessage } from '@/lib/api'
+import { cx } from '@/lib/cx'
 import { formatCount } from '@/lib/format'
 import { useTradeUpIdeas } from '@/lib/insights'
+import { usePriceSource } from '@/lib/prices'
 import { useCommand, useTradeUps } from '@/lib/queries'
 import { isWorthIt } from './model'
 import { TradeUpCard } from './TradeUpCard'
@@ -42,14 +45,17 @@ export function TradeUpsView({ goTo }: ViewProps) {
   }
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-7 p-5 max-md:gap-6 max-md:p-4">
-      <Workshop onNew={() => open({})} onAi={() => goTo('settings', 'ai')} />
+      <div className="flex flex-col gap-3">
+        <Workshop onNew={() => open({})} onAi={() => goTo('settings', 'ai')} />
+        <PriceBar />
+      </div>
       {saved.isError ? (
         <ErrorText className="text-warn flex items-center gap-2">
           <CircleAlert className="size-4 shrink-0" aria-hidden /> {errorMessage(saved.error)}
           <Button onClick={() => void saved.refetch()}>Nochmal versuchen</Button>
         </ErrorText>
       ) : (
-        <Saved tradeUps={saved.data} onOpen={(tradeUp) => open({ saved: tradeUp })} />
+        <Saved tradeUps={saved.data} updating={saved.isPlaceholderData} onOpen={(tradeUp) => open({ saved: tradeUp })} />
       )}
       <Ideas onOpen={(start) => open({ start })} />
       <ContractDialog open={calculating} {...opened} onClose={() => setCalculating(false)} />
@@ -80,7 +86,8 @@ const Workshop = ({ onNew, onAi }: { onNew: () => void; onAi: () => void }) => (
   </Rise>
 )
 
-function Saved({ tradeUps, onOpen }: { tradeUps: TradeUp[] | undefined; onOpen: (tradeUp: TradeUp) => void }) {
+function Saved({ tradeUps, updating, onOpen }: { tradeUps: TradeUp[] | undefined; updating: boolean; onOpen: (tradeUp: TradeUp) => void }) {
+  const prices = usePriceSource()
   const remove = useCommand('remove_trade_up')
   const save = useCommand('save_trade_up')
   const toast = useToast()
@@ -94,7 +101,7 @@ function Saved({ tradeUps, onOpen }: { tradeUps: TradeUp[] | undefined; onOpen: 
           toast({
             tone: 'info',
             text: `„${draft.name}“ gelöscht`,
-            action: { label: 'Rückgängig', run: () => save.mutate({ tradeUp: { ...draft, id: null } }, { onError: failed }) },
+            action: { label: 'Rückgängig', run: () => save.mutate({ prices, tradeUp: { ...draft, id: null } }, { onError: failed }) },
           }),
         onError: failed,
       },
@@ -105,7 +112,7 @@ function Saved({ tradeUps, onOpen }: { tradeUps: TradeUp[] | undefined; onOpen: 
       <Heading id="saved-title" title="Deine Trade-Ups">
         {tradeUps && <span className="text-dim money text-xs">{`${formatCount(good)} von ${formatCount(tradeUps.length)} lohnen sich gerade`}</span>}
       </Heading>
-      <Cards label="Gespeicherte Trade-Ups werden geladen" loading={!tradeUps}>
+      <Cards label="Gespeicherte Trade-Ups werden geladen" loading={!tradeUps} updating={updating}>
         {tradeUps?.map((tradeUp, index) => (
           <TradeUpCard key={tradeUp.id} {...tradeUp} index={index} onOpen={() => onOpen(tradeUp)} onRemove={() => drop(tradeUp)} />
         ))}
@@ -132,7 +139,7 @@ function Ideas({ onOpen }: { onOpen: (start: ContractPick[]) => void }) {
           {budget ? 'In diesem Rahmen lohnt sich gerade keiner. Probier einen höheren Einsatz.' : 'Gerade macht kein Trade-Up im Schnitt Gewinn. Skinwatch sucht mit neuen Preisen weiter.'}
         </Card>
       ) : (
-        <Cards label="Trade-Ups werden gesucht" loading={!ideas.data}>
+        <Cards label="Trade-Ups werden gesucht" loading={!ideas.data} updating={ideas.isPlaceholderData}>
           {ideas.data?.map((contract, index) => (
             <TradeUpCard
               key={contract.inputs[0]!.item.name}
@@ -145,13 +152,13 @@ function Ideas({ onOpen }: { onOpen: (start: ContractPick[]) => void }) {
         </Cards>
       )}
       <p className="text-dim mt-3 text-[11px] leading-4">
-        Gesucht unter Trade-Ups aus lauter gleichen Skins mit mittlerem Float, die oft verkauft werden. Durchschnitt, kein Versprechen.
+        Gesucht unter Trade-Ups aus lauter gleichen Skins mit mittlerem Float, die oft verkauft werden. Fehlt ein Steam-Preis oder ist er unglaubwürdig, zählt der beste andere Marktplatz. Durchschnitt, kein Versprechen.
       </p>
     </section>
   )
 }
 
-const Cards = ({ label, loading, children }: { label: string; loading: boolean; children: ReactNode }) =>
+const Cards = ({ label, loading, updating, children }: { label: string; loading: boolean; updating: boolean; children: ReactNode }) =>
   loading ? (
     <div role="status" aria-label={label} className={GRID}>
       {[1, 2, 3].map((place) => (
@@ -159,5 +166,7 @@ const Cards = ({ label, loading, children }: { label: string; loading: boolean; 
       ))}
     </div>
   ) : (
-    <ul className={GRID}>{children}</ul>
+    <ul aria-busy={updating} className={cx(GRID, 'transition-opacity', updating && 'opacity-50')}>
+      {children}
+    </ul>
   )

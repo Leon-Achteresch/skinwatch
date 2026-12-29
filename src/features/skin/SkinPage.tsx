@@ -18,7 +18,7 @@ import { type Piece, pieceOf } from '@/features/tryon/model'
 import { call, errorCode, errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { splitName } from '@/lib/format'
-import { useCaseValues, useInsight } from '@/lib/insights'
+import { useCases, useInsight } from '@/lib/insights'
 import { openLayer } from '@/lib/navigation'
 import { belongsToOwner, useAppState, useCommand, useComparison, useEntries, useSkin, useStoredInventory } from '@/lib/queries'
 import { ImageViewer } from './ImageViewer'
@@ -53,7 +53,7 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
   const skin = useSkin(name)
   const comparison = useComparison(name)
   const insight = useInsight(name)
-  const caseValue = useCaseValues().data?.find(({ item }) => item.name === name)
+  const caseValue = useCases().data?.find(({ item }) => item.name === name)
   const entries = useEntries()
   const state = useAppState()
   const inventory = useStoredInventory()

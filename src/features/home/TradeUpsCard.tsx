@@ -17,8 +17,8 @@ export function TradeUpsCard({ goTo }: Pick<ViewProps, 'goTo'>) {
   const saved = useTradeUps().data
   const { data: ideas, isPending } = useTradeUpIdeas(null)
   const rows = [
-    ...(saved ?? []).flatMap(({ name, contract }) => (contract && isWorthIt(contract) ? [{ name, contract, own: true }] : [])),
-    ...(ideas ?? []).map((contract) => ({ name: titleOf(contract.inputs.map(({ item }) => item)), contract, own: false })),
+    ...(saved ?? []).flatMap(({ id, name, contract }) => (contract && isWorthIt(contract) ? [{ key: String(id), name, contract, own: true }] : [])),
+    ...(ideas ?? []).map((contract) => ({ key: contract.inputs[0]!.item.name, name: titleOf(contract.inputs.map(({ item }) => item)), contract, own: false })),
   ].slice(0, SHOWN)
   if (!isPending && !rows.length) return null
   return (
@@ -27,8 +27,8 @@ export function TradeUpsCard({ goTo }: Pick<ViewProps, 'goTo'>) {
       {rows.length ? (
         <Card>
           <ul className="divide-line divide-y">
-            {rows.map(({ name, contract, own }) => (
-              <Row key={`${own}-${name}`} name={name} contract={contract} own={own} onOpen={() => goTo('tradeups')} />
+            {rows.map(({ key, name, contract, own }) => (
+              <Row key={key} name={name} contract={contract} own={own} onOpen={() => goTo('tradeups')} />
             ))}
           </ul>
         </Card>

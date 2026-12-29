@@ -17,6 +17,7 @@ mod testing;
 pub use alternatives::alternatives;
 pub use bargains::{bargain, sells_often};
 pub use fade::{Fade, fade};
+pub use fees::sale_credit;
 pub use offers::{best_offer, bid_tip, instant_sale, patient_sale, trustworthy_offers};
 pub use signal::{market_trend_bps, sale_signal};
 use skinwatch_core::types::{

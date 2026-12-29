@@ -1,28 +1,71 @@
 import { PackageOpen } from 'lucide-react'
-import type { CaseValue } from '@/bindings/CaseValue'
+import type { CaseReturn } from '@/bindings/CaseReturn'
 import { Card } from '@/components/ui/Display'
 import { AnimatedMoney, Rise } from '@/components/ui/Motion'
+import { missingOnSteam, PriceBar } from '@/components/ui/PriceBar'
+import { roiOf } from '@/features/cases/model'
+import { ReturnBar } from '@/features/cases/ReturnBar'
 import { cx } from '@/lib/cx'
-import { formatMoney, formatSignedMoney } from '@/lib/format'
+import { formatMoney, formatShare, formatSignedMoney, formatTrend } from '@/lib/format'
 
-export function CaseCard({ value: { quantity, sellCents, keyCents, contentsCents } }: { value: CaseValue }) {
+const TIERS = ['Blau', 'Lila', 'Pink', 'Rot', 'Messer und Handschuhe']
+
+export function CaseCard({ value }: { value: CaseReturn }) {
+  const { quantity, caseCents, sellCents, keyCents, contentsCents, winChance, tiers, otherPrices } = value
   const opening = contentsCents - keyCents
   const sellingWins = sellCents >= opening
+  const roi = roiOf(value)
   return (
     <Rise>
       <Card className="p-4">
         <h3 className="flex items-center gap-2 font-semibold">
-          <PackageOpen className="text-soft size-4" aria-hidden /> Verkaufen oder öffnen?
+          <PackageOpen className="text-soft size-4" aria-hidden /> {quantity ? 'Verkaufen oder öffnen?' : 'Kaufen und öffnen?'}
         </h3>
-        <dl className="mt-3 grid grid-cols-2 gap-2">
-          <Way label="Verkaufen" cents={sellCents} note="sicher, pro Kiste" best={sellingWins} />
-          <Way label="Öffnen" cents={opening} note="im Schnitt, mit Schlüssel" best={!sellingWins} />
-        </dl>
-        <p className="text-soft money mt-3">
-          Ein Schlüssel kostet {formatMoney(keyCents)}. Der Inhalt bringt im Schnitt {formatMoney(contentsCents)}.
+        <PriceBar className="mt-3" />
+        {quantity > 0 && (
+          <dl className="mt-3 grid grid-cols-2 gap-2">
+            <Way label="Verkaufen" cents={sellCents} note="sicher, pro Kiste" best={sellingWins} />
+            <Way label="Öffnen" cents={opening} note="im Schnitt, mit Schlüssel" best={!sellingWins} />
+          </dl>
+        )}
+        <p className="money mt-4 flex items-baseline justify-between gap-3">
+          <span className="text-soft">Rendite beim Öffnen</span>
+          <span className={cx('text-xl leading-6 font-semibold', roi > 0 && 'text-accent')}>{formatTrend(roi * 10_000)}</span>
+        </p>
+        <ReturnBar value={value} className="mt-2 h-2.5" />
+        <p className="text-soft money mt-2">
+          Kiste {formatMoney(caseCents)} und Schlüssel {formatMoney(keyCents)}. Im Schnitt kommen {formatMoney(contentsCents)} zurück, Gewinn gibt es bei{' '}
+          {formatShare(winChance)} der Kisten.
           {quantity > 1 && ` Deine ${quantity} Kisten bringen verkauft ${formatMoney(sellCents * quantity)}.`}
         </p>
-        <p className="text-dim mt-1.5 text-[11px] leading-4">Durchschnitt, kein Versprechen. Öffnen ist Glücksspiel.</p>
+        <table className="money mt-3 w-full">
+          <thead className="label-mono">
+            <tr className="text-right [&>th]:pb-1 [&>th]:font-normal">
+              <th scope="col" className="text-left">
+                Inhalt
+              </th>
+              <th scope="col">Chance</th>
+              <th scope="col">Im Schnitt</th>
+            </tr>
+          </thead>
+          <tbody className="divide-line divide-y">
+            {tiers.map(({ color, chance, averageCents }, place) => (
+              <tr key={color} className="text-right [&>*]:py-1.5">
+                <th scope="row" className="text-left font-normal">
+                  <span className="flex items-center gap-2">
+                    <span aria-hidden className="size-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: color }} />
+                    {TIERS[place]}
+                  </span>
+                </th>
+                <td className="text-soft">{formatShare(chance)}</td>
+                <td className="font-medium">{formatMoney(averageCents)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="text-dim mt-2.5 text-[11px] leading-4">
+          Durchschnitt, kein Versprechen. Öffnen ist Glücksspiel.{otherPrices > 0 && ` ${missingOnSteam(otherPrices)}`}
+        </p>
       </Card>
     </Rise>
   )

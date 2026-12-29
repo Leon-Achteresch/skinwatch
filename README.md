@@ -14,6 +14,7 @@ Ausprobieren: [skinwatch.leon-achteresch.de](https://skinwatch.leon-achteresch.d
 | Inventar | was dein Depot wert ist, was sich bewegt hat, was du bezahlt hast und dein Gewinn |
 | Tauschplan | was du wo verkaufst und kaufst, was übrig bleibt und ob ein direkter Tausch billiger ist |
 | Trade-Ups | Verträge durchrechnen und speichern, dazu welche, die sich gerade im Schnitt lohnen |
+| Kisten | was jede Kiste mit Schlüssel im Schnitt zurückgibt, mit Rendite, Gewinnchance und Trend |
 | Alarme | Wunschpreise, Schnäppchen und wann Handelssperren enden |
 | Marktplätze | welche Seiten gerade Preise liefern und welche Gebühren gelten |
 | Loadout, Anprobe | Ausrüstung für beide Seiten planen und in 3D ansehen |
@@ -182,6 +183,7 @@ Eine KI kann über das Model Context Protocol (MCP) dein Inventar, deine Listen 
 - Adresse: `https://dein-server/mcp`, Streamable HTTP, der Schlüssel steht im Header `Authorization: Bearer …`. Ohne https gibt es einen Schlüssel nur am Computer selbst.
 - Jeder Schlüssel gehört zu einem Konto und öffnet nur diese Adresse. Ein Konto hat höchstens 5. „Trennen“ macht einen Schlüssel sofort ungültig, sonst endet er 90 Tage nach der letzten Nutzung. „Überall sonst abmelden“ trennt auch die KIs.
 - Claude und ChatGPT im Browser und auf dem Handy gehen noch nicht, sie verlangen eine Anmeldung über OAuth.
+- Trade-Ups und Kisten rechnet die KI zuerst mit Steam-Preisen, auf Wunsch mit allen Märkten.
 - Vorschläge für Trade-Ups gibt es nur aus lauter gleichen Skins mit mittlerem Float. Gemischte Verträge rechnet die KI selbst mit `check_trade_up` durch.
 
 ## 3D-Ansicht
@@ -197,7 +199,8 @@ Die meisten Seiten brauchen keinen Schlüssel. Für echte Preise von CS.Money, B
 - Preise beim Verkaufen sind Schätzungen: eigener Angebotspreis, gedeckelt durch echte Verkäufe oder das billigste Angebot.
 - Steam wird nur abgefragt, wenn du die App oder einen Skin öffnest oder selbst aktualisierst, dein Inventar beim Öffnen höchstens alle 6 Stunden. Automatische Abfragen verbieten die Steam-Regeln.
 - Skins mit Handelssperre zeigt Steam nur dem angemeldeten Besitzer, ein Profil-Link reicht dafür nicht. „Gesperrte Skins holen“ im Inventar öffnet dafür in der Mac-App die Anmeldeseite von Steam. Die Anmeldung bleibt auf diesem Mac und lädt nur das Inventar. „Trennen“ löscht sie. Handy und Webseite sehen die Skins danach auch. Im Browser geht es ohne Mac-App: Dort führt derselbe Knopf durch zwei Steam-Seiten, deren Text du kopierst und einfügst. Direkt lesen darf eine Webseite dein Steam-Inventar nicht.
-- Steam-Guthaben zählt nicht als Geld.
+- Im Tauschplan zählt Steam-Guthaben nicht als Geld.
+- Trade-Ups und Kisten rechnen zuerst mit Durchschnitten der Steam-Verkäufe. Sie kommen einmal am Tag von csgotrader.app, der Erlös wäre Steam-Guthaben. Liegt ein Durchschnitt mehr als doppelt so hoch wie das billigste Angebot anderswo, zählt der beste andere Marktplatz.
 - Gebühren ohne offizielle Quelle sind in der App markiert und lassen sich dort ändern.
 - Die Preisdaten mancher Seiten sind nur für private Nutzung gedacht. Vor einer Veröffentlichung der App die Nutzungsbedingungen klären.
 

@@ -2,4 +2,4 @@
 import type { ContractOutcome } from "./ContractOutcome";
 import type { ContractSkin } from "./ContractSkin";
 
-export type Contract = { size: number, inputs: Array<ContractSkin>, outcomes: Array<ContractOutcome>, costCents: number | null, expectedCents: number | null, winChance: number | null, };
+export type Contract = { size: number, inputs: Array<ContractSkin>, outcomes: Array<ContractOutcome>, costCents: number | null, expectedCents: number | null, winChance: number | null, otherPrices: number, };

@@ -7,7 +7,7 @@ import { Rise } from '@/components/ui/Motion'
 import { ROW_BUTTON } from '@/features/alerts/logic'
 import { ChanceBar } from '@/features/contract/ChanceBar'
 import { cx } from '@/lib/cx'
-import { formatMoney, formatShare, formatSignedMoney } from '@/lib/format'
+import { formatMoney, formatShare, formatSignedMoney, formatTrend } from '@/lib/format'
 import { bestOutcome, outcomesOf } from './model'
 
 const SHOWN = 3
@@ -84,6 +84,7 @@ export function TradeUpCard({ name, note, byAi, contract, index, onOpen, onRemov
 
 function Numbers({ contract }: { contract: Contract }) {
   const { costCents, expectedCents, winChance } = contract
+  const roi = expectedCents === null || !costCents ? null : expectedCents / costCents
   return (
     <div className="mt-auto">
       <div className="flex items-end justify-between gap-3">
@@ -96,7 +97,7 @@ function Numbers({ contract }: { contract: Contract }) {
           >
             {expectedCents === null ? '–' : formatSignedMoney(expectedCents)}
           </span>
-          <span className="text-dim block text-[11px] leading-4">{expectedCents === null ? 'Preis fehlt' : 'im Schnitt'}</span>
+          <span className="text-dim money block text-[11px] leading-4">{roi === null ? 'Preis fehlt' : `${formatTrend(roi * 10_000)} im Schnitt`}</span>
         </p>
         <dl className="money flex gap-4 text-right">
           <Fact label="Einsatz" value={costCents === null ? '–' : formatMoney(costCents)} />

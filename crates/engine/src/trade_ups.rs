@@ -1,13 +1,15 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use rusqlite::Connection;
 use skinwatch_core::names::wear_name;
-use skinwatch_core::types::{Cents, Contract, ContractPick, TradeUp, TradeUpDraft, UnixMs};
-use skinwatch_planner::sells_often;
+use skinwatch_core::types::{
+    Cents, Contract, ContractPick, FeeProfile, PriceSource, TradeUp, TradeUpDraft, UnixMs,
+};
 
 use crate::commands::valid_target;
 use crate::contribute::is_name;
 use crate::db::{self, json};
+use crate::pricing::Book;
 use crate::schedule::MINUTE;
 use crate::state::View;
 use crate::{Engine, EngineError, EngineEvent};
@@ -22,6 +24,8 @@ const IDEAS_AGE: i64 = 5 * MINUTE;
 #[derive(Default)]
 pub struct IdeaCache {
     revision: u64,
+    choices: BTreeMap<String, bool>,
+    fees: BTreeMap<String, FeeProfile>,
     at: UnixMs,
     found: Vec<Contract>,
 }
@@ -39,7 +43,12 @@ fn valid(mut draft: TradeUpDraft) -> Result<TradeUpDraft, EngineError> {
     }
     draft.note = draft
         .note
-        .map(|note| note.trim().to_owned())
+        .map(|note| {
+            let shown = note
+                .chars()
+                .filter(|sign| !sign.is_control() || *sign == '\n');
+            shown.collect::<String>().trim().to_owned()
+        })
         .filter(|note| !note.is_empty());
     let is_too_long = |note: &String| note.chars().count() > MAX_NOTE_LENGTH;
     if draft.note.as_ref().is_some_and(is_too_long) {
@@ -71,16 +80,15 @@ fn profit_share(contract: &Contract) -> f64 {
 }
 
 impl View {
-    fn ideas(&self, now: UnixMs) -> Vec<Contract> {
-        let sells = |name: &str| sells_often(self.sales_of(name));
-        let mut net = HashMap::new();
+    fn ideas(&self, source: PriceSource, now: UnixMs) -> Vec<Contract> {
+        let mut book = Book::new(self, source, now);
         let mut found = Vec::new();
         for family in self.catalog.contract_families() {
             for stattrak in [false, true] {
                 for wear in (0..5).filter_map(wear_name) {
                     let name = family.variant(stattrak, Some(wear));
                     let Some(size) = Some(&name)
-                        .filter(|name| sells(name))
+                        .filter(|name| book.sells_often(name))
                         .and_then(|name| self.catalog.contract_size(name))
                     else {
                         continue;
@@ -90,13 +98,13 @@ impl View {
                         float_value: None,
                         owned: false,
                     };
-                    let contract = self.contract_with(&vec![pick; size], now, &mut net);
+                    let contract = self.contract_with(&vec![pick; size], &mut book);
                     let is_good = |contract: &Contract| {
                         contract.expected_cents.is_some_and(|cents| cents > 0)
                             && contract
                                 .outcomes
                                 .iter()
-                                .all(|outcome| sells(&outcome.item.name))
+                                .all(|outcome| book.sells_often(&outcome.item.name))
                     };
                     found.extend(contract.ok().filter(is_good));
                 }
@@ -108,13 +116,17 @@ impl View {
 }
 
 impl Engine {
-    async fn priced(&self, trade_ups: Vec<TradeUp>) -> Result<Vec<TradeUp>, EngineError> {
+    async fn priced(
+        &self,
+        trade_ups: Vec<TradeUp>,
+        source: PriceSource,
+    ) -> Result<Vec<TradeUp>, EngineError> {
         let now = self.now();
         let view = self.state().view();
         self.compute(move || {
-            let mut net = HashMap::new();
+            let mut book = Book::new(&view, source, now);
             let mut price = |trade_up: TradeUp| TradeUp {
-                contract: view.contract_with(&trade_up.picks, now, &mut net).ok(),
+                contract: view.contract_with(&trade_up.picks, &mut book).ok(),
                 ..trade_up
             };
             trade_ups.into_iter().map(&mut price).collect()
@@ -122,14 +134,18 @@ impl Engine {
         .await
     }
 
-    pub async fn list_trade_ups(&self) -> Result<Vec<TradeUp>, EngineError> {
+    pub async fn list_trade_ups(&self, source: PriceSource) -> Result<Vec<TradeUp>, EngineError> {
         let known = self.db.call(|connection| stored(connection)).await?;
-        self.priced(known).await
+        self.priced(known, source).await
     }
 
-    pub async fn save_trade_up(&self, draft: TradeUpDraft) -> Result<TradeUp, EngineError> {
+    pub async fn save_trade_up(
+        &self,
+        draft: TradeUpDraft,
+        source: PriceSource,
+    ) -> Result<TradeUp, EngineError> {
         let draft = valid(draft)?;
-        self.check_contract(draft.picks.clone()).await?;
+        self.check_contract(draft.picks.clone(), source).await?;
         let now = self.now();
         let wanted = draft.id;
         let saved = self.db.call(move |connection| {
@@ -167,7 +183,7 @@ impl Engine {
             None => EngineError::invalid("Mehr als 50 Trade-Ups gehen nicht. Lösch zuerst einen."),
         })?;
         self.emit(EngineEvent::TradeUpsUpdated);
-        let mut priced = self.priced(vec![saved]).await?;
+        let mut priced = self.priced(vec![saved], source).await?;
         Ok(priced.swap_remove(0))
     }
 
@@ -191,20 +207,26 @@ impl Engine {
     pub async fn find_trade_ups(
         &self,
         max_cost_cents: Option<Cents>,
+        source: PriceSource,
     ) -> Result<Vec<Contract>, EngineError> {
         valid_target(max_cost_cents)?;
-        let mut cache = self.ideas.lock().await;
+        let mut caches = self.ideas.lock().await;
+        let cache = caches.entry(source).or_default();
         let now = self.now();
-        let (view, revision) = {
+        let (view, revision, choices, fees) = {
             let state = self.state();
-            (state.view(), state.revision)
+            let (choices, fees) = (state.choices.clone(), state.fees.clone());
+            (state.view(), state.revision, choices, fees)
         };
-        let is_recent = (0..IDEAS_AGE).contains(&(now - cache.at));
+        let is_recent = (0..IDEAS_AGE).contains(&(now - cache.at))
+            && (&cache.choices, &cache.fees) == (&choices, &fees);
         if !is_recent || cache.revision != revision && cache.found.is_empty() {
             *cache = IdeaCache {
                 revision,
+                choices,
+                fees,
                 at: now,
-                found: self.compute(move || view.ideas(now)).await?,
+                found: self.compute(move || view.ideas(source, now)).await?,
             };
         }
         let affordable = cache.found.iter().filter(|contract| {

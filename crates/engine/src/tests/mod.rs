@@ -12,6 +12,7 @@ mod prices;
 mod profile;
 mod skins;
 mod soak;
+mod steam_prices;
 mod storage;
 mod trade_ups;
 mod watching;
@@ -212,6 +213,7 @@ fn config(dir: &Path, markets: &[&Arc<Fake>]) -> EngineConfig {
         rates_url: "http://127.0.0.1:9/".into(),
         steam_url: "http://127.0.0.1:9".into(),
         history_url: "http://127.0.0.1:9".into(),
+        averages_url: "http://127.0.0.1:9".into(),
         markets: markets
             .iter()
             .map(|market| (*market).clone() as SharedMarket)

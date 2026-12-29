@@ -286,6 +286,30 @@ async fn a_busy_guest_waits_and_the_owner_does_not() {
 }
 
 #[tokio::test]
+async fn an_assistant_shares_the_turns_of_its_account() {
+    let dir = TempDir::new().unwrap();
+    let setup = start(dir.path(), None).await;
+    let guest = setup.enter("gast@example.org").await;
+    let created = setup
+        .answer(&guest, "create_ai_key", json!({ "name": "Claude" }))
+        .await;
+    let key = created["token"].as_str().unwrap();
+    let requests = (0..2 * REQUESTS_PER_GUEST).map(|_| {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "bargains", "arguments": {} } });
+        let request = setup.client.post(format!("{}/mcp", setup.base)).bearer_auth(key);
+        let request = request.header("accept", "application/json, text/event-stream");
+        request.json(&body).timeout(Duration::from_secs(1)).send()
+    });
+    for answer in join_all(requests).await {
+        assert!(answer.unwrap_err().is_timeout());
+    }
+    let started = || setup.backend.asked_by.lock().unwrap().len();
+    assert_eq!(started(), REQUESTS_PER_GUEST);
+    setup.backend.released.add_permits(REQUESTS_PER_GUEST);
+    setup.answer(&guest, "echo", json!({})).await;
+}
+
+#[tokio::test]
 async fn guests_holding_every_connection_never_block_the_owner() {
     let dir = TempDir::new().unwrap();
     let supabase = supabase().await;
@@ -529,6 +553,7 @@ impl Real {
             rates_url: nowhere.into(),
             steam_url: nowhere.into(),
             history_url: nowhere.into(),
+            averages_url: nowhere.into(),
             markets: Vec::new(),
             ..EngineConfig::new(data_dir.into())
         };
