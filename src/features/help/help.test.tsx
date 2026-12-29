@@ -59,7 +59,7 @@ test('marks the news until they were read and opens the legal pages', async () =
   const news = screen.getByRole('button', { name: /^Neuigkeiten/ })
   expect(within(news).getByText('Neu')).toBeInTheDocument()
   await userEvent.click(news)
-  expect(await screen.findByRole('dialog', { name: 'Neuigkeiten' })).toHaveTextContent('0.6.0')
+  expect(await screen.findByRole('dialog', { name: 'Neuigkeiten' })).toHaveTextContent('0.7.0')
   expect(within(news).queryByText('Neu')).not.toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('button', { name: 'Impressum' }))

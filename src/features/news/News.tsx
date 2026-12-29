@@ -1,4 +1,4 @@
-import { BellRing, Bot, CircleUserRound, Download, Gem, Hammer, House, LayoutDashboard, ListChecks, LockKeyholeOpen, type LucideIcon, MousePointerClick, PackageOpen, PanelLeft, ShieldCheck, SlidersHorizontal, Sparkles, Sticker, Store, SunMoon, ThumbsUp } from 'lucide-react'
+import { BellRing, Bot, CircleUserRound, Download, Gem, Hammer, House, LayoutDashboard, ListChecks, LockKeyholeOpen, type LucideIcon, MousePointerClick, PackageOpen, PanelLeft, ShieldCheck, SlidersHorizontal, Sparkles, Sticker, Store, SunMoon, ThumbsUp, UserCheck } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useSyncExternalStore } from 'react'
 import { Dots } from '@/components/ui/Effects'
@@ -8,13 +8,20 @@ import { cx } from '@/lib/cx'
 
 const RELEASES: { version: string; news: { icon: LucideIcon; title: string; text: string }[] }[] = [
   {
+    version: '0.7.0',
+    news: [
+      { icon: MousePointerClick, title: 'Ein Klick zeigt dein Stück', text: 'Im Inventar siehst du sofort Float, Sticker, Kaufpreis und den besten Verkauf für genau diesen Skin.' },
+      { icon: Sticker, title: 'Sticker schon im kleinen Bild', text: 'Jede Vorschau zeigt, was auf deinem Skin klebt, auch im Tauschplan und in den Alarmen.' },
+      { icon: Sparkles, title: 'Ruhiger und lebendiger', text: 'Weniger auf jeder Seite, Nebensachen einen Klick entfernt. Bilder fliegen mit, Zahlen rollen.' },
+      { icon: ListChecks, title: 'Schritte abhaken', text: 'Im Tauschplan hakst du ab, was erledigt ist, und siehst, was als Nächstes kommt.' },
+    ],
+  },
+  {
     version: '0.6.0',
     news: [
       { icon: ThumbsUp, title: 'Vorschläge deiner KI', text: 'Sie zeigt dir ganze Looks als Bild. Du sagst Daumen hoch oder runter, und sie macht den nächsten besser.' },
-      { icon: Store, title: 'Alles auf einer Seite', text: 'Kreuz an, wo du schon ein Konto hast. Skinwatch sucht dir dann die Seite, auf der alles zusammen klappt.' },
-      { icon: MousePointerClick, title: 'Ein Klick zeigt dein Stück', text: 'Im Inventar siehst du sofort Float, Sticker, Kaufpreis und den besten Verkauf für genau diesen Skin.' },
-      { icon: ListChecks, title: 'Schritte abhaken', text: 'Im Tauschplan hakst du ab, was erledigt ist, und siehst, was als Nächstes kommt.' },
-      { icon: Sparkles, title: 'Ruhiger und lebendiger', text: 'Weniger auf jeder Seite, Nebensachen einen Klick entfernt. Bilder fliegen mit, Zahlen rollen.' },
+      { icon: UserCheck, title: 'Deine Konten zuerst', text: 'Kreuz an, wo du schon ein Konto hast. Diese Seiten kommen dann vorne.' },
+      { icon: Store, title: 'Alles auf einer Seite', text: 'Skinwatch sucht dir die Seite, auf der Verkauf und Kauf zusammen klappen.' },
     ],
   },
   {
@@ -125,7 +132,7 @@ const Fan = () => (
           style={{ zIndex: LATEST.news.length - Math.abs(offset) }}
           className={cx(
             'border-line -mx-1 flex size-15 items-center justify-center rounded-2xl border max-[359px]:size-12',
-            offset === 0 ? 'bg-accent text-on-accent' : 'bg-surface text-soft',
+            index === Math.floor(MIDDLE) ? 'bg-accent text-on-accent' : 'bg-surface text-soft',
           )}
         >
           <Icon className="size-6" />
