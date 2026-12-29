@@ -5,7 +5,7 @@ import type { CaseReturn } from '@/bindings/CaseReturn'
 import { renderWithBackend } from '@/features/settings/testing'
 import { mockCases } from '@/lib/mockCases'
 import { CasesView } from './CasesView'
-import { ordered, roiOf, sharesOf } from './model'
+import { isCase, ordered, roiOf, sharesOf } from './model'
 
 const show = (overrides?: Parameters<typeof renderWithBackend>[1]) => {
   const openItem = vi.fn()
@@ -56,7 +56,24 @@ test('asks for Steam prices first and remembers the other choice', async () => {
   expect(localStorage.getItem('skinwatch.prices')).toBeNull()
 })
 
-test('says so when there are no prices yet', async () => {
-  show({ list_cases: async () => [] })
+test('leads back to Steam when the other markets know too little', async () => {
+  show({ list_cases: async ({ prices }) => (prices === 'steam' ? mockCases(prices) : []) })
+  await screen.findAllByRole('article')
+  await userEvent.click(screen.getByRole('radio', { name: 'Alle Märkte' }))
   expect(await screen.findByText('Noch keine Preise')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('radio', { name: 'Steam' }))
+  expect(await screen.findAllByRole('article')).not.toHaveLength(0)
+})
+
+test('keeps the list when loading it again fails', async () => {
+  let fails = false
+  const { client } = show({ list_cases: async ({ prices }) => (fails ? Promise.reject({ code: 'offline', message: 'Weg' }) : mockCases(prices)) })
+  await screen.findAllByRole('article')
+  fails = true
+  await client.refetchQueries({ queryKey: ['cases'] }).catch(() => undefined)
+  expect(screen.getAllByRole('article')).not.toHaveLength(0)
+})
+
+test('only cases ask for case returns', () => {
+  expect(['Kilowatt Case', 'CS:GO Weapon Case 2', 'AK-47 | Case Hardened (Field-Tested)', 'Kilowatt Case Key'].map(isCase)).toEqual([true, true, false, false])
 })

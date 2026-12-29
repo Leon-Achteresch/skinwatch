@@ -56,7 +56,7 @@ export const useTradeUpIdeas = (maxCostCents: number | null) => {
   })
 }
 
-export const useCases = () => {
+export const useCases = (enabled = true) => {
   const prices = usePriceSource()
-  return useQuery({ queryKey: ['cases', prices], queryFn: () => call('list_cases', { prices }), placeholderData: (previous) => previous })
+  return useQuery({ queryKey: ['cases', prices], queryFn: () => call('list_cases', { prices }), enabled, placeholderData: (previous) => previous })
 }

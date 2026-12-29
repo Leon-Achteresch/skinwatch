@@ -12,7 +12,7 @@ const RELEASES: { version: string; news: { icon: LucideIcon; title: string; text
     news: [
       { icon: LayoutDashboard, title: 'Dashboard', text: 'Depot, Positionen, beobachtete Skins und lohnende Trade-Ups auf einer Seite.' },
       { icon: Hammer, title: 'Trade-Ups', text: 'Eigene Seite mit Rechner. Sie zeigt dir, was sich gerade lohnt, und merkt sich deine Ideen.' },
-      { icon: PackageOpen, title: 'Kisten', text: 'Was 40 Kisten im Schnitt zurückgeben, gerechnet mit Steam-Preisen oder mit allen Märkten.' },
+      { icon: PackageOpen, title: 'Kisten', text: 'Was jede Kiste im Schnitt zurückgibt, gerechnet mit Steam-Preisen oder mit allen Märkten.' },
       { icon: Bot, title: 'KI-Zugang', text: 'Claude Code, Codex oder Cursor sehen dein Inventar und bauen dir Loadouts und Trade-Ups.' },
       { icon: PanelLeft, title: 'Aufgeräumtes Menü', text: 'Alles zum Handeln liegt zusammen, alles zur Ausrüstung auch.' },
       { icon: LockKeyholeOpen, title: 'Gesperrte Skins im Browser', text: 'Skins mit Handelssperre holst du jetzt auch ohne Mac-App dazu.' },

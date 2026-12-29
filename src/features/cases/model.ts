@@ -1,5 +1,7 @@
 import type { CaseReturn } from '@/bindings/CaseReturn'
 
+export const isCase = (name: string) => / Case( \d)?$/.test(name)
+
 export type Order = 'roi' | 'trend' | 'price'
 
 export const costOf = ({ caseCents, keyCents }: CaseReturn) => caseCents + keyCents

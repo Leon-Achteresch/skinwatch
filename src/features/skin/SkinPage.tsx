@@ -8,6 +8,7 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Controls'
 import { Badge, Card, EmptyState, ItemImage, MarketMark, MarketName, PriceRange, Skeleton } from '@/components/ui/Display'
 import { Rise } from '@/components/ui/Motion'
+import { isCase } from '@/features/cases/model'
 import { OfferList, type OfferMode } from '@/features/compare/OfferList'
 import { PriceHistory } from '@/features/compare/PriceHistory'
 import { marketsByRelevance, rangeOf } from '@/features/compare/ranking'
@@ -53,7 +54,7 @@ export function SkinPage({ name: opened, onClose }: { name: string; onClose: () 
   const skin = useSkin(name)
   const comparison = useComparison(name)
   const insight = useInsight(name)
-  const caseValue = useCases().data?.find(({ item }) => item.name === name)
+  const caseValue = useCases(isCase(name)).data?.find(({ item }) => item.name === name)
   const entries = useEntries()
   const state = useAppState()
   const inventory = useStoredInventory()
