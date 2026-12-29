@@ -1,4 +1,4 @@
-import { BellRing, Bot, CircleUserRound, Download, Gem, Hammer, House, LayoutDashboard, ListChecks, LockKeyholeOpen, type LucideIcon, MousePointerClick, PackageOpen, PanelLeft, ShieldCheck, SlidersHorizontal, Sparkles, Sticker, Store, SunMoon, ThumbsUp, UserCheck } from 'lucide-react'
+import { BellRing, Bot, CircleUserRound, Download, Fingerprint, Gem, Hammer, House, LayoutDashboard, ListChecks, LockKeyholeOpen, type LucideIcon, MousePointerClick, PackageOpen, Palette, PanelLeft, Repeat2, ShieldCheck, SlidersHorizontal, Sparkles, Sticker, Store, SunMoon, ThumbsUp, UserCheck } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useSyncExternalStore } from 'react'
 import { Dots } from '@/components/ui/Effects'
@@ -7,6 +7,14 @@ import { Dialog, DialogHeader } from '@/components/ui/Overlay'
 import { cx } from '@/lib/cx'
 
 const RELEASES: { version: string; news: { icon: LucideIcon; title: string; text: string }[] }[] = [
+  {
+    version: '0.7.1',
+    news: [
+      { icon: Repeat2, title: 'Direkt tauschen', text: '„Alles auf einer Seite“ zeigt jetzt auch Tauschseiten: deine Skins rein, der neue Skin raus.' },
+      { icon: Palette, title: 'Farben, die wirklich passen', text: 'Vorschläge treffen den Farbton besser. Ruhige Skins kommen zu ruhigen, bunte zu bunten.' },
+      { icon: Fingerprint, title: 'Dein echtes Stück', text: 'Schlägt die KI einen Skin vor, den du hast, siehst du ihn mit deinem Float, Muster und deinen Stickern.' },
+    ],
+  },
   {
     version: '0.7.0',
     news: [
