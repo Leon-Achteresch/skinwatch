@@ -4,19 +4,20 @@ import type { MatchKill } from '@/bindings/MatchKill'
 import type { MatchReport } from '@/bindings/MatchReport'
 import type { MatchRound } from '@/bindings/MatchRound'
 import { cx } from '@/lib/cx'
-import { clock, type Scene, secondOf, SIDE_FILL, sideOf } from '../../model'
+import type { Clip } from '../../highlights'
+import { clock, secondOf, SIDE_FILL, sideOf } from '../../model'
 
-export function Timeline({ from, to, tick, kills, scenes, round, focus, report, onSeek, onScene }: {
+export function Timeline({ from, to, tick, kills, clips, round, focus, report, onSeek, onClip }: {
   from: number
   to: number
   tick: number
   kills: readonly MatchKill[]
-  scenes: readonly Scene[]
+  clips: readonly Clip[]
   round: MatchRound
   focus: number | null
   report: MatchReport
   onSeek: (tick: number) => void
-  onScene: (scene: Scene) => void
+  onClip: (clip: Clip) => void
 }) {
   const at = (value: number) => `${Math.min(100, Math.max(0, ((value - from) / Math.max(1, to - from)) * 100))}%`
   return (
@@ -24,23 +25,31 @@ export function Timeline({ from, to, tick, kills, scenes, round, focus, report, 
       <span className="money text-soft w-8 shrink-0 text-xs leading-4">{clock(Math.max(0, Math.floor(secondOf(round, tick))))}</span>
       <div className="relative h-9 min-w-0 flex-1">
         <div className="absolute inset-x-0 top-0 h-4">
-          {scenes.map((scene) => (
+          {clips.map((clip) => (
             <motion.button
-              key={`${scene.tick}-${scene.title}`}
+              key={`${clip.tick}-${clip.title}`}
               type="button"
-              title={scene.title}
-              aria-label={`Zur Szene: ${scene.title}`}
+              title={clip.title}
+              aria-label={`Zur Szene: ${clip.title}`}
               whileHover={{ scale: 1.4 }}
-              onClick={() => onScene(scene)}
-              style={{ left: at(scene.tick) }}
-              className={cx('absolute top-0 -ml-2 flex size-4 items-center justify-center rounded-full [&_svg]:size-3', scene.good || scene.fromAi ? 'text-accent' : 'text-warn')}
+              onClick={() => onClip(clip)}
+              style={{ left: at(clip.tick) }}
+              className={cx('absolute top-0 z-10 -ml-2 flex size-4 items-center justify-center rounded-full [&_svg]:size-3', clip.good || clip.fromAi ? 'text-accent' : 'text-warn')}
             >
-              {scene.fromAi ? <Sparkles /> : scene.good ? <ThumbsUp /> : <CircleX />}
+              {clip.fromAi ? <Sparkles /> : clip.good ? <ThumbsUp /> : <CircleX />}
             </motion.button>
           ))}
         </div>
         <div className="absolute inset-x-0 top-5.5 h-1.5 rounded-full bg-white/18">
           <span className="bg-ink absolute inset-y-0 left-0 rounded-full" style={{ width: at(tick) }} />
+          {clips.map((clip) => (
+            <span
+              key={`${clip.tick}-${clip.title}`}
+              aria-hidden
+              className={cx('absolute inset-y-0 rounded-full opacity-75', clip.good ? 'bg-accent' : 'bg-warn')}
+              style={{ left: at(clip.start), right: `calc(100% - ${at(clip.end)})` }}
+            />
+          ))}
           {kills.map((kill) => (
             <span
               key={`${kill.tick}-${kill.victim}`}

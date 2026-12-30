@@ -1,4 +1,4 @@
-import { Bomb, ChevronLeft, ChevronRight, Cloud, Crosshair, EyeOff, Flame, HardHat, Heart, Link2, Shield, Skull, Wrench, Zap } from 'lucide-react'
+import { Bomb, ChevronLeft, ChevronRight, Cloud, Crosshair, EyeOff, Flame, HardHat, Heart, Link2, Shield, Skull, ThumbsUp, TrendingDown, Wrench, Zap } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { ReactNode } from 'react'
 import type { MatchKill } from '@/bindings/MatchKill'
@@ -6,6 +6,7 @@ import type { MatchReport } from '@/bindings/MatchReport'
 import type { MatchRound } from '@/bindings/MatchRound'
 import type { MatchSide } from '@/bindings/MatchSide'
 import { cx } from '@/lib/cx'
+import type { Verdict } from '../../highlights'
 import { clock, ENDS, SIDE_FILL, SIDE_NAMES, SIDE_TEXT, sideOf, TICKS } from '../../model'
 import { type Pose, UNKNOWN_RESERVE } from '../decode'
 import { factsOf } from '../stage/guns'
@@ -244,14 +245,25 @@ export function NamePlate({ name, side, isMe, kills, deaths, isDead, onStep }: {
   )
 }
 
-export const Banner = ({ round }: { round: MatchRound }) => (
-  <motion.div initial={{ opacity: 0, y: -18, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -10 }} role="status">
-    <Panel className="flex items-center gap-3 px-5 py-2.5 max-md:px-3.5 max-md:py-2">
-      <span aria-hidden className={cx('h-7 w-1 rounded-full', SIDE_FILL[round.winner])} />
-      <span>
+export const Banner = ({ round, verdict, isMe, onNext }: { round: MatchRound; verdict: Verdict; isMe: boolean; onNext?: () => void }) => (
+  <motion.div initial={{ opacity: 0, y: -18, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -10 }} role="status" className="max-w-full px-3">
+    <Panel className="flex items-center gap-3 py-2.5 pr-3 pl-5 max-md:py-2 max-md:pl-3.5">
+      <span aria-hidden className={cx('h-9 w-1 shrink-0 rounded-full', SIDE_FILL[round.winner])} />
+      <span className="min-w-0">
         <b className={cx('block text-base leading-5 font-semibold', SIDE_TEXT[round.winner])}>{SIDE_NAMES[round.winner]} gewinnt die Runde</b>
-        <span className="text-soft text-xs leading-4">{ENDS[round.reason]}</span>
+        <span className="text-soft block text-xs leading-4">{verdict.tick === null ? ENDS[round.reason] : verdict.text}</span>
       </span>
+      {verdict.own && (
+        <span className={cx('flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] leading-4 font-medium max-md:hidden', verdict.own === 'carried' ? 'bg-accent/12 text-accent' : 'bg-warn/12 text-warn')}>
+          {verdict.own === 'carried' ? <ThumbsUp className="size-3" aria-hidden /> : <TrendingDown className="size-3" aria-hidden />}
+          {verdict.own === 'cost' ? 'Hat gekostet' : isMe ? 'Du hast getragen' : 'Hat getragen'}
+        </span>
+      )}
+      {onNext && (
+        <button type="button" onClick={onNext} className="bg-ink text-canvas pointer-events-auto flex h-8 shrink-0 items-center gap-1 rounded-full pr-2.5 pl-3.5 text-xs font-medium touch:h-11">
+          Nächste Runde <ChevronRight className="size-3.5" aria-hidden />
+        </button>
+      )}
     </Panel>
   </motion.div>
 )

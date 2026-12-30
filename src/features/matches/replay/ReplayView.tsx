@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, CircleHelp, CircleX, Eye, Focus, Lightbulb, Map as MapIcon, Maximize, Minimize, Orbit, Pause, Plane, Play, ScanEye, SkipForward, Sparkles, ThumbsUp, Volume2, VolumeX, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, CircleX, Eye, Focus, Lightbulb, Map as MapIcon, Maximize, Minimize, Orbit, Pause, Plane, Play, ScanEye, SkipForward, Sparkles, ThumbsUp, Volume2, VolumeX, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import type { MatchDetails } from '@/bindings/MatchDetails'
@@ -10,7 +10,7 @@ import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { usePlatform } from '@/lib/platform'
 import { useReplay } from '@/lib/queries'
-import type { Clip } from '../highlights'
+import { type Clip, highlightsOf, mistakesOf, notesOf, percent, verdictOf } from '../highlights'
 import { mapName, useMapPicture, useMapPlaces, useWalls, useWorld } from '../maps'
 import { type Scene, scenesOf, SIDE_FILL, sideOf, TICKS } from '../model'
 import { decode, type Pose, type Recording } from './decode'
@@ -18,6 +18,7 @@ import { Arms, Banner, Chance, Defusing, Feed, NamePlate, PLACES, Scoreboard, Sq
 import { drawRadar } from './hud/radar'
 import { Timeline } from './hud/Timeline'
 import { Question } from './Question'
+import { type Phase, type Playlist, Reel, ReelEnd } from './Reel'
 import { Cues } from './stage/cues'
 import { Sound } from './stage/sound'
 import { type CameraMode, type Progress, Stage } from './stage/stage'
@@ -30,7 +31,7 @@ const HUD_EVERY_MS = 90
 const LEAD_TICKS = 5 * TICKS
 const ASK_TICKS = 1.5 * TICKS
 const KILL_SHOWN_TICKS = 6 * TICKS
-const SCENE_SHOWN_TICKS = 3.5 * TICKS
+const CLIP_SHOWN_TICKS = 3.5 * TICKS
 const JUMP_TICKS = 3 * TICKS
 const DEFUSE_TICKS = { kit: 5 * TICKS, bare: 10 * TICKS } as const
 const REST_MS = 3_200
@@ -45,12 +46,6 @@ const isQuiet = () => {
   } catch {
     return false
   }
-}
-
-export interface Playlist {
-  kind: 'good' | 'bad'
-  clips: readonly Clip[]
-  at: number
 }
 
 export interface Start {
@@ -128,15 +123,18 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const story = useMemo(() => new Story(recording, report), [recording, report])
   const [round, setRound] = useState(start.round)
   const shown = report.rounds[round - 1]!
-  const clockRef = useRef(start.tick === undefined ? shown.live : start.tick - LEAD_TICKS)
+  const [list, setList] = useState<Playlist | null>(start.list ?? null)
+  const [phase, setPhase] = useState<Phase>('title')
+  const clip = list?.clips[list.at] ?? null
+  const clockRef = useRef(clip ? clip.start : start.tick === undefined ? shown.live : start.tick - LEAD_TICKS)
   const [hud, setHud] = useState<Shown>({ tick: clockRef.current, poses: [] })
-  const [playing, setPlaying] = useState(true)
+  const [playing, setPlaying] = useState(!list)
   const [speed, setSpeed] = useState<Speed>('1')
   const [focus, setFocus] = useState(start.player ?? card.me ?? squadOf(report, 0)[0] ?? 0)
   const [mode, setMode] = useState<CameraMode>('eyes')
   const [seesThrough, setSeesThrough] = useState(false)
   const [quiet, setQuiet] = useState(isQuiet)
-  const [awake, setAwake] = useState(true)
+  const [awake, setAwake] = useState(!list)
   const [isFull, setFull] = useState(false)
   const [quiz, setQuiz] = useState(!!start.quiz)
   const [answered, setAnswered] = useState<ReadonlySet<Scene>>(new Set())
@@ -152,9 +150,12 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const pictures = { top: useImage(top.data), lower: useImage(lower.data) }
   const isLoaded = !walls.isPending && !world.isPending
   const isReady = progress.isDone || failed
-  const scenes = useMemo(() => scenesOf(details, focus), [details, focus])
-  const own = useMemo(() => scenes.filter((scene) => scene.round === round), [scenes, round])
-  const questions = useMemo(() => (quiz ? scenes.filter(({ good, wrong, fromAi }) => !good && !fromAi && wrong.length > 0) : []), [quiz, scenes])
+  const clips = useMemo(() => ({ good: highlightsOf(report, focus), bad: mistakesOf(details, focus), notes: focus === card.me ? notesOf(details) : [] }), [details, report, focus, card.me])
+  const own = useMemo(() => Object.values(clips).flat().filter((each) => each.round === round), [clips, round])
+  const questions = useMemo(() => {
+    const all = quiz ? scenesOf(details, focus).filter(({ good, wrong, fromAi }) => !good && !fromAi && wrong.length > 0) : []
+    return all.filter((scene, index) => all.findIndex(({ tick, title }) => tick === scene.tick && title === scene.title) === index)
+  }, [quiz, details, focus])
   const { from, to } = recording.rounds[round - 1]!
 
   useEffect(() => {
@@ -184,27 +185,34 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
 
   const touched = useRef({ at: performance.now(), x: 0, y: 0, down: 0 })
   const cues = useMemo(() => new Cues(story), [story])
-  const latest = useRef({ round, playing, speed, mode, focus, seesThrough, questions, answered, to, isReady, place, pictures })
-  latest.current = { round, playing, speed, mode, focus, seesThrough, questions, answered, to, isReady, place, pictures }
+  const until = clip && phase === 'run' ? Math.min(clip.end, to) : to
+  const finish = () => {
+    if (clip && phase === 'run') setPhase('outro')
+    else if (!list && round < report.rounds.length) return openRound(round + 1)
+    setPlaying(false)
+  }
+  const isCard = !!list && (phase === 'title' || phase === 'outro')
+  const latest = useRef({ round, playing, speed, mode, focus, seesThrough, questions, answered, until, finish, isCard, isReady, place, pictures })
+  latest.current = { round, playing, speed, mode, focus, seesThrough, questions, answered, until, finish, isCard, isReady, place, pictures }
   useEffect(() => {
     let request = 0
     let last = performance.now()
     let told = 0
     const step = (now: number) => {
       request = requestAnimationFrame(step)
-      const { round, playing, speed, mode, focus, seesThrough, questions, answered, to, isReady, place, pictures } = latest.current
+      const { round, playing, speed, mode, focus, seesThrough, questions, answered, until, finish, isCard, isReady, place, pictures } = latest.current
       const isIdle = isReady && !playing && !stage.current?.isSteered && now - touched.current.at > CALM_MS
       if (isIdle && now - last < SLOW_MS) return
       const passed = Math.min(now - last, 100)
       last = now
       if (playing && isReady) {
         const before = clockRef.current
-        clockRef.current = Math.min(before + (passed / 1_000) * TICKS * Number(speed), to)
+        clockRef.current = Math.min(before + (passed / 1_000) * TICKS * Number(speed), Math.max(before, until))
         const due = questions.find((scene) => scene.round === round && !answered.has(scene) && scene.tick - ASK_TICKS > before && scene.tick - ASK_TICKS <= clockRef.current)
         if (due) {
           setAsked(due)
           setPlaying(false)
-        } else if (clockRef.current >= to) setPlaying(false)
+        } else if (clockRef.current >= until) finish()
       }
       const tick = clockRef.current
       const { current: scene } = stage
@@ -218,7 +226,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
       if (now - told < HUD_EVERY_MS) return
       told = now
       setHud({ tick, poses })
-      if (playing && now - touched.current.at > REST_MS) setAwake(false)
+      if ((playing || isCard) && now - touched.current.at > REST_MS) setAwake(false)
     }
     request = requestAnimationFrame(step)
     return () => cancelAnimationFrame(request)
@@ -237,19 +245,41 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   }
   const seek = (tick: number) => {
     jump(Math.min(Math.max(tick, from), to))
+    if (list) setPhase('free')
     wake()
   }
   const openRound = (number: number, tick?: number) => {
     const next = report.rounds[number - 1]
     if (!next) return
+    setList(null)
     setRound(number)
     setAsked(null)
     jump(tick ?? next.live)
     setPlaying(true)
   }
-  const openScene = (scene: Scene) => {
-    setFocus(scene.player)
-    openRound(scene.round, scene.tick - LEAD_TICKS)
+  const openList = (next: Playlist) => {
+    const first = next.clips[next.at]
+    if (!first) return
+    setList(next)
+    setPhase('title')
+    setPlaying(false)
+    setAsked(null)
+    setQuiz(false)
+    setFocus(first.player)
+    setMode('eyes')
+    setRound(first.round)
+    jump(first.start)
+    stir()
+  }
+  const openKind = (kind: Playlist['kind']) => openList({ kind, clips: clips[kind], at: 0 })
+  const stepClip = (way: 1 | -1) => list && openList({ ...list, at: list.at + way })
+  const turnClip = () => {
+    if (!list) return
+    if (phase === 'title') {
+      setPhase('run')
+      setPlaying(true)
+    } else if (list.at + 1 < list.clips.length) stepClip(1)
+    else setPhase('done')
   }
   const choose = (player: number) => {
     setFocus(player)
@@ -298,6 +328,12 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     const next = left[0] ?? questions.find((scene) => !answered.has(scene))
     if (next) openRound(next.round, next.tick - LEAD_TICKS)
   }
+  const showOnly = (next: 'all' | 'quiz' | Playlist['kind']) => {
+    if (next === 'good' || next === 'bad') return openKind(next)
+    setList(null)
+    setQuiz(next === 'quiz')
+    setPlaying(true)
+  }
   const isFirst = useRef(true)
   useEffect(() => {
     if (!isFirst.current) return
@@ -305,7 +341,12 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     frame.current?.focus()
     if (start.quiz) nextQuestion()
   })
-  const play = () => (clockRef.current >= to ? openRound(round) : setPlaying(!playing))
+  const play = () => {
+    if (list && (phase === 'title' || phase === 'outro')) turnClip()
+    else if (list && phase === 'done') openList({ ...list, at: 0 })
+    else if (clockRef.current >= to) openRound(round)
+    else setPlaying(!playing)
+  }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey || asked) return
     stir()
@@ -319,7 +360,11 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
       v: () => look(MODES[(MODES.indexOf(mode) + 1) % MODES.length]!),
       x: () => setSeesThrough(!seesThrough),
       m: turnSound,
-      Escape: onClose,
+      h: () => openKind('good'),
+      e: () => openKind('bad'),
+      ',': () => stepClip(-1),
+      '.': () => stepClip(1),
+      Escape: list ? () => setList(null) : onClose,
     }
     if (document.fullscreenEnabled) actions.f = fill
     if (!isControl) actions[' '] = play
@@ -355,7 +400,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const { tick, poses } = hud
   const chance = shown.chances.findLast(([at]) => at <= tick)?.[1] ?? shown.chances[0]?.[1] ?? 0.5
   const feed = report.kills.filter((kill) => kill.round === round && kill.tick <= tick && kill.tick > tick - KILL_SHOWN_TICKS)
-  const scene = asked ? undefined : own.find((each) => tick >= each.tick - TICKS && tick <= each.tick + SCENE_SHOWN_TICKS)
+  const near = asked || list || quiz ? undefined : own.find((each) => tick >= each.tick - TICKS && tick <= each.tick + CLIP_SHOWN_TICKS)
   const score = report.rounds[round - 2]?.score ?? [0, 0]
   const isOver = tick >= shown.end
   const isBuying = tick < shown.live
@@ -363,11 +408,11 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const defusing = isPlanted ? story.defusingIn(round - 1, tick) : null
   const pose = poses[focus] ?? null
   const isPlayerSeen = mode === 'eyes' || mode === 'follow'
-  const isOpen = awake || !playing || !!asked || !isReady
+  const isOpen = awake || (!playing && !isCard) || !!asked || !isReady
   useEffect(() => {
     if (!isOpen && bar.current?.contains(document.activeElement)) frame.current?.focus()
   }, [isOpen])
-  const until = (kills: typeof report.kills) => kills.filter((kill) => kill.round < round || (kill.round === round && kill.tick <= tick)).length
+  const soFar = (kills: typeof report.kills) => kills.filter((kill) => kill.round < round || (kill.round === round && kill.tick <= tick)).length
   const squad = (team: 0 | 1) => <Squad report={report} team={team} poses={poses} side={shown.sides[team]} me={card.me} focus={focus} isBuying={isBuying} onChoose={choose} />
 
   return (
@@ -411,7 +456,9 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
           </div>
         </div>
         <div className="absolute inset-x-0 top-[calc(100%+0.5rem)] flex flex-col items-center gap-2">
-          <AnimatePresence>{isOver && <Banner key={round} round={shown} />}</AnimatePresence>
+          <AnimatePresence>
+            {isOver && phase !== 'done' && <Banner key={round} round={shown} verdict={verdictOf(report, shown, focus)} isMe={focus === card.me} onNext={!list && round < report.rounds.length ? () => openRound(round + 1) : undefined} />}
+          </AnimatePresence>
         </div>
       </div>
 
@@ -423,39 +470,20 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
             </div>
           )}
           <AnimatePresence>
-            {scene && (
-              <motion.aside
-                key={`${scene.round}-${scene.tick}-${scene.title}`}
-                initial={{ opacity: 0, y: 24, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 12 }}
-                className="border-line bg-surface/95 pointer-events-auto mx-auto w-[min(30rem,calc(100%-1.5rem))] rounded-2xl border p-3.5"
-              >
-                <h2 className="flex items-center gap-2 font-semibold">
-                  {scene.fromAi ? <Sparkles className="text-accent size-4" aria-hidden /> : scene.good ? <ThumbsUp className="text-accent size-4" aria-hidden /> : <CircleX className="text-warn size-4" aria-hidden />}
-                  {scene.title}
-                </h2>
-                <p className="text-soft mt-1">{scene.text}</p>
-                {scene.better && (
-                  <p className="mt-1.5 flex gap-2">
-                    <Lightbulb className="text-accent mt-0.5 size-4 shrink-0" aria-hidden />
-                    {scene.better}
-                  </p>
-                )}
-              </motion.aside>
-            )}
+            {near && <Remark key={`${near.round}-${near.tick}-${near.title}`} clip={near} />}
             {asked && <Question key={`${asked.round}-${asked.tick}-${asked.title}`} scene={asked} count={answered.size} all={questions.length} onDone={() => continueAfter(asked)} />}
           </AnimatePresence>
+          {list && phase !== 'done' && <Reel list={list} phase={phase} isReady={isReady} report={report} me={card.me} onTurn={turnClip} onStep={stepClip} onLeave={() => setList(null)} />}
           {isPlayerSeen && !asked && (
             <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2 px-3 max-sm:grid-cols-[1fr_auto]">
               <span className="justify-self-start">{pose?.alive && <Vitals pose={pose} />}</span>
-              <span className="flex min-w-0 max-sm:order-first max-sm:col-span-2 max-sm:justify-center">
+              <span className={cx('flex min-w-0 max-sm:order-first max-sm:col-span-2 max-sm:justify-center', list && 'invisible max-sm:hidden')}>
                 <NamePlate
                   name={report.players[focus]!.name}
                   side={sideOf(report, round, focus)}
                   isMe={focus === card.me}
-                  kills={until(report.kills.filter(({ killer }) => killer === focus))}
-                  deaths={until(report.kills.filter(({ victim }) => victim === focus))}
+                  kills={soFar(report.kills.filter(({ killer }) => killer === focus))}
+                  deaths={soFar(report.kills.filter(({ victim }) => victim === focus))}
                   isDead={!!pose && !pose.alive}
                   onStep={stepPlayer}
                 />
@@ -466,7 +494,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
         </div>
         <Reveal show={isOpen} className="pointer-events-auto">
           <div ref={bar} className="border-line bg-canvas/92 space-y-1.5 border-t px-3 pt-1.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
-            <Timeline from={from} to={to} tick={tick} kills={report.kills.filter((kill) => kill.round === round)} scenes={own} round={shown} focus={focus} report={report} onSeek={seek} onScene={openScene} />
+            <Timeline from={from} to={to} tick={tick} kills={report.kills.filter((kill) => kill.round === round)} clips={own} round={shown} focus={focus} report={report} onSeek={seek} onClip={({ start }) => seek(start)} />
             <div className="scroll-row flex items-center gap-2">
               <IconButton label="Vorige Runde" disabled={round === 1} onClick={() => openRound(round - 1)}>
                 <ChevronLeft />
@@ -482,23 +510,32 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
                   label="Kamera"
                   value={mode}
                   onChange={look}
-                  options={[
-                    { value: 'eyes', label: <CameraLabel icon={<Eye />} text="Augen" /> },
-                    { value: 'follow', label: <CameraLabel icon={<Focus />} text="Folgen" /> },
-                    { value: 'fly', label: <CameraLabel icon={<Plane />} text="Flug" /> },
-                    { value: 'above', label: <CameraLabel icon={<Orbit />} text="Oben" /> },
-                  ]}
+                  options={CAMERAS.map(({ value, icon, text }) => ({ value, label: <CameraLabel icon={icon} text={text} isOn={value === mode} /> }))}
                 />
               </span>
               <Button aria-pressed={seesThrough} title="Spieler durch Wände sehen (X)" variant={seesThrough ? 'accent' : 'secondary'} className="px-3" onClick={() => setSeesThrough(!seesThrough)}>
                 <ScanEye className="size-4" aria-hidden /> Röntgen
               </Button>
+              <select aria-label="Tempo" value={speed} onChange={(event) => setSpeed(event.target.value as Speed)} className="border-line bg-surface touch:h-11 h-8 shrink-0 rounded-full border px-2.5">
+                {SPEEDS.map((value) => (
+                  <option key={value} value={value}>
+                    {value.replace('.', ',')}×
+                  </option>
+                ))}
+              </select>
               <span className="border-line inline-flex shrink-0 rounded-full border">
-                <Segmented label="Tempo" value={speed} onChange={setSpeed} options={SPEEDS.map((value) => ({ value, label: `${value.replace('.', ',')}×` }))} />
+                <Segmented
+                  label="Was ansehen"
+                  value={quiz ? 'quiz' : list ? list.kind : 'all'}
+                  onChange={showOnly}
+                  options={[
+                    { value: 'all', label: 'Alles' },
+                    ...(clips.good.length || list?.kind === 'good' ? [{ value: 'good' as const, label: 'Highlights' }] : []),
+                    ...(clips.bad.length || list?.kind === 'bad' ? [{ value: 'bad' as const, label: 'Fehler' }] : []),
+                    { value: 'quiz', label: 'Üben' },
+                  ]}
+                />
               </span>
-              <Button variant={quiz ? 'accent' : 'secondary'} aria-pressed={quiz} onClick={() => setQuiz(!quiz)}>
-                <CircleHelp className="size-4" aria-hidden /> Übungsmodus
-              </Button>
               {quiz && (
                 <Button onClick={nextQuestion} disabled={answered.size >= questions.length}>
                   <SkipForward className="size-4" aria-hidden /> Nächste Frage
@@ -523,6 +560,18 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
           </div>
         </Reveal>
       </div>
+
+      <AnimatePresence>
+        {list && phase === 'done' && (
+          <ReelEnd
+            list={list}
+            other={clips[list.kind === 'good' ? 'bad' : 'good'].length}
+            onAgain={() => openList({ ...list, at: 0 })}
+            onOther={() => openKind(list.kind === 'good' ? 'bad' : 'good')}
+            onLeave={() => setList(null)}
+          />
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {!isReady && (
@@ -554,8 +603,37 @@ const Radar = ({ canvas, isKnown }: { canvas: React.RefObject<HTMLCanvasElement 
   </div>
 )
 
-const CameraLabel = ({ icon, text }: { icon: ReactNode; text: string }) => (
-  <span className="flex items-center gap-1.5 [&_svg]:size-3.5">
-    {icon} {text}
+const CAMERAS: readonly { value: CameraMode; icon: ReactNode; text: string }[] = [
+  { value: 'eyes', icon: <Eye />, text: 'Augen' },
+  { value: 'follow', icon: <Focus />, text: 'Folgen' },
+  { value: 'fly', icon: <Plane />, text: 'Flug' },
+  { value: 'above', icon: <Orbit />, text: 'Oben' },
+]
+
+const CameraLabel = ({ icon, text, isOn }: { icon: ReactNode; text: string; isOn: boolean }) => (
+  <span title={`${text} (V)`} className="flex h-4 items-center gap-1.5 [&_svg]:size-3.5">
+    {icon} <span className={cx(!isOn && 'sr-only')}>{text}</span>
   </span>
+)
+
+const Remark = ({ clip }: { clip: Clip }) => (
+  <motion.aside
+    initial={{ opacity: 0, y: 24, scale: 0.96 }}
+    animate={{ opacity: 1, y: 0, scale: 1 }}
+    exit={{ opacity: 0, y: 12 }}
+    className="border-line bg-surface/95 mx-auto w-[min(30rem,calc(100%-1.5rem))] rounded-2xl border p-3.5"
+  >
+    <h2 className="flex items-center gap-2 font-semibold">
+      {clip.fromAi ? <Sparkles className="text-accent size-4" aria-hidden /> : clip.good ? <ThumbsUp className="text-accent size-4" aria-hidden /> : <CircleX className="text-warn size-4" aria-hidden />}
+      <span className="flex-1">{clip.title}</span>
+      {clip.change !== null && <span className={cx('money', clip.good ? 'text-accent' : 'text-warn')}>{percent(clip.change, clip.good)}</span>}
+    </h2>
+    <p className="text-soft mt-1">{clip.text ?? clip.fact}</p>
+    {clip.better && (
+      <p className="mt-1.5 flex gap-2">
+        <Lightbulb className="text-accent mt-0.5 size-4 shrink-0" aria-hidden />
+        {clip.better}
+      </p>
+    )}
+  </motion.aside>
 )
