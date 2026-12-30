@@ -1,4 +1,4 @@
-import { DISTRICT, district, FLOOR, HOUSE, pick, scramble, THING } from './build'
+import { CALM, DISTRICT, district, FIXED, FLOOR, HOUSE, pick, scramble, THING } from './build'
 import { BAKED_OUTER, LAYERS, type Mood, type Skin } from './moods'
 import type { Lit } from './pack'
 
@@ -18,6 +18,7 @@ const tintOf = (skin: Uint8Array, vertex: number) => (skin[vertex * 4]! << 16) |
 const areaKey = (x: number, y: number) => (Math.floor(x / AREA) + 512) * 1_024 + Math.floor(y / AREA) + 512
 
 export function mend({ position, index, skin, light }: Pick<Lit, 'position' | 'index' | 'skin' | 'light'>, mood: Mood) {
+  const isThing = (vertex: number) => (skin[vertex * 4 + 3]! & THING) !== 0
   const count = position.length / 3
   const parent = new Int32Array(count)
   for (let vertex = 0; vertex < count; vertex++) parent[vertex] = vertex
@@ -56,7 +57,7 @@ export function mend({ position, index, skin, light }: Pick<Lit, 'position' | 'i
     area[face] = length / 2
     if (length < 1e-3) continue
     up[face] = z / length
-    if (skin[i * 4 + 3]! >= THING) {
+    if (isThing(i)) {
       for (const at of [a, b, c]) meet(placeKey(at), at / 3)
       continue
     }
@@ -122,7 +123,7 @@ export function mend({ position, index, skin, light }: Pick<Lit, 'position' | 'i
     return kind ? pick(kind, scramble(Math.min(width, depth), Math.max(width, depth), height)) : null
   }
   const dress = (root: number): Skin | null => {
-    if (skin[root * 4 + 3]! >= THING) return thing(root)
+    if (isThing(root)) return thing(root)
     const whole = size[root]!
     const rise = level[root]! / whole
     const [x, y, z] = [0, 1, 2].map((axis) => (low[root * 3 + axis]! + high[root * 3 + axis]!) / 2) as [number, number, number]
@@ -136,12 +137,26 @@ export function mend({ position, index, skin, light }: Pick<Lit, 'position' | 'i
   }
   const dressed = new Map<number, Skin | null>()
   for (let vertex = 0; vertex < count; vertex++) {
+    if (skin[vertex * 4 + 3]! & FIXED) continue
     const root = find(vertex)
     let now = dressed.get(root)
     if (now === undefined) dressed.set(root, (now = dress(root)))
     if (!now) continue
     const [name, tint] = now
     for (let part = 0; part < 3; part++) skin[vertex * 4 + part] = (tint >> (16 - part * 8)) & 255
-    skin[vertex * 4 + 3] = LAYERS.indexOf(name) + (skin[vertex * 4 + 3]! >= THING ? THING : 0)
+    skin[vertex * 4 + 3] = LAYERS.indexOf(name) + (isThing(vertex) ? THING : 0) + (skin[vertex * 4 + 3]! & CALM)
+  }
+}
+
+export function hold(lit: Pick<Lit, 'position' | 'index' | 'skin' | 'light'>, mood: Mood, change: () => void) {
+  const before = lit.skin.slice()
+  mend({ ...lit, skin: before }, mood)
+  change()
+  const after = lit.skin.slice()
+  mend({ ...lit, skin: after }, mood)
+  for (let at = 0; at < before.length; at += 4) {
+    if (before[at] === after[at] && before[at + 1] === after[at + 1] && before[at + 2] === after[at + 2] && before[at + 3] === (after[at + 3]! & ~CALM)) continue
+    lit.skin.set(before.subarray(at, at + 3), at)
+    lit.skin[at + 3] = before[at + 3]! | (lit.skin[at + 3]! & CALM) | FIXED
   }
 }

@@ -1,5 +1,5 @@
 import { Color, type DataArrayTexture, type Material, MeshStandardMaterial, type MeshStandardMaterialParameters, ShaderChunk, Vector3, type WebGLProgramParametersWithUniforms } from 'three'
-import { THING } from './build'
+import { CALM, THING } from './build'
 import { LIGHT_SCALE } from './light'
 import { type Layer, LAYERS, type Mood } from './moods'
 import { CLOUD, GRAIN_UNITS, MARK_UNITS, SURFACE_UNITS } from './surfaces'
@@ -125,14 +125,14 @@ const SURFACE = /* glsl */ `
   surface *= (1.0 + (wide - 0.5) * 0.6 + (marks.b - 0.5) * 0.3) * mix(vec3(1.035, 1.0, 0.95), vec3(0.965, 1.0, 1.05), wide);
   float foot = isWall * (1.0 - smoothstep(0.0, 6.0 + 46.0 * marks.b, height)) * (isSheet || ${isLayer('tiles')} ? 0.4 : 1.0);
   surface *= mix(vec3(1.0), vec3(0.6, 0.55, 0.49), foot * 0.72);
-  float streak = isWall * smoothstep(${CLOUD + 0.03}, ${CLOUD + 0.2}, texture(uDetail, vec3(vPlace.x / 330.0, vPlace.y / 2900.0, 1.0)).a) * smoothstep(0.4, 0.6, marks.g) * (isWood ? 0.4 : 1.0);
-  surface *= mix(vec3(1.0), vec3(0.78, 0.8, 0.82), streak);
+  float streak = isWall * smoothstep(${CLOUD + 0.1}, ${CLOUD + 0.3}, texture(uDetail, vec3(vPlace.x / 1700.0, vPlace.y / 5200.0, 1.0)).a) * smoothstep(0.45, 0.7, marks.g) * (isWood ? 0.4 : 1.0);
+  surface *= mix(vec3(1.0), vec3(0.86, 0.87, 0.88), streak);
   float close = 1.0 - smoothstep(30.0, 300.0, vViewPosition.z);
   float fineness = close * (isSheet ? 0.25 : ${isLayer('tiles')} ? 0.15 : isWood ? 0.7 : 1.0);
   vec4 micro = texture(uDetail, vec3(vPlace / ${GRAIN_UNITS}.0 * (isWood ? vec2(0.2, 1.0) : ${isLayer('metal')} ? vec2(1.0, 0.2) : vec2(1.0)), ${layer('grain')}));
   surface *= 1.0 + (micro.b - 0.5) * 0.55 * fineness;
   surface *= 1.0 - micro.a * 0.4 * fineness * smoothstep(0.45, 0.62, marks.g) * (isPlaster || ${isLayer('concrete', 'asphalt')} ? 1.0 : 0.0);
-  diffuseColor.rgb = surface;
+  diffuseColor.rgb = max(mix(vec3(dot(surface, vec3(0.3, 0.5, 0.2))), surface, 1.16), 0.0);
 `
 
 export function mapMaterial({ color, detail, air, reach, cut }: MapLook, isCut: boolean, hasShadows: boolean): MeshStandardMaterial {
@@ -152,6 +152,7 @@ export function mapMaterial({ color, detail, air, reach, cut }: MapLook, isCut: 
       flat out vec3 vTint;
       flat out float vLayer;
       flat out float vStyle;
+      flat out float vCalm;
       ${inject(shader.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
         vPlace = uv;
         vAbove = above * 127.0;
@@ -161,7 +162,8 @@ export function mapMaterial({ color, detail, air, reach, cut }: MapLook, isCut: 
         vTint = pow(skin.rgb, vec3(2.2));
         vec3 marked = mod(floor(skin.rgb * 255.0 + 0.5), 2.0);
         vStyle = marked.b + marked.g * 2.0 + marked.r * 4.0;
-        vLayer = mod(floor(skin.a * 255.0 + 0.5), ${THING}.0);`)}`
+        vLayer = mod(floor(skin.a * 255.0 + 0.5), ${THING}.0);
+        vCalm = step(${CALM}.0, mod(floor(skin.a * 255.0 + 0.5), ${CALM * 2}.0));`)}`
     let fragment = shader.fragmentShader
     fragment = inject(fragment, '#include <map_fragment>', `${isCut ? 'if (vSpot.z > uCut) discard;' : ''}${SURFACE}`)
     fragment = inject(fragment, '#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(grain.b - foot * 0.12, 0.0, 1.0);')
@@ -179,18 +181,18 @@ export function mapMaterial({ color, detail, air, reach, cut }: MapLook, isCut: 
     const sunny = hasShadows ? 'mix(smoothstep(0.0, 0.1, vLit.a), vLit.a, smoothstep(uReach * 0.72, uReach * 0.94, vViewPosition.z))' : 'vLit.a'
     fragment = inject(fragment, '#include <shadowmap_pars_fragment>', SHADOWS)
     fragment = inject(fragment, '#include <lights_fragment_begin>', inject(ShaderChunk.lights_fragment_begin, SUN_LINE, `${SUN_LINE}
-      float sunny = ${sunny};
+      float sunny = mix(${sunny}, vLit.a, vCalm);
       directLight.color *= sunny;
-      directLight.visible = sunny > 0.004 && vViewPosition.z < uReach * 0.94 && dot(geometryNormal, directLight.direction) > 0.0;`))
+      directLight.visible = vCalm < 0.5 && sunny > 0.004 && vViewPosition.z < uReach * 0.94 && dot(geometryNormal, directLight.direction) > 0.0;`))
     fragment = inject(fragment, '#include <aomap_fragment>', `
       vec3 baked = ${isCut ? 'mix(vLit.rgb, vec3(0.72, 0.74, 0.8), 0.45)' : 'vLit.rgb'};
       float glow = dot(baked, vec3(0.3, 0.5, 0.2));
       float dim = 1.0 - smoothstep(0.04, 0.5, glow);
-      baked = mix(baked, glow * vec3(0.9, 1.0, 1.13), dim * 0.6) * clamp(1.0 + (bump.y * 0.5 + bump.x * 0.22) * (0.5 + dim), 0.55, 1.45);
+      baked = mix(baked, glow * mix(vec3(1.0), uZenith / max(dot(uZenith, vec3(0.3, 0.5, 0.2)), 0.02), 0.34), dim * 0.5) * clamp(1.0 + (bump.y * 0.5 + bump.x * 0.22) * (0.5 + dim), 0.55, 1.45);
       vec3 seen = normalize(vSpot - cameraPosition);
       float edge = 1.0 - clamp(-dot(seen, leaning), 0.0, 1.0);
       float smoothness = 1.0 - roughnessFactor;
-      vec3 plain = mix(material.diffuseColor, vec3(dot(material.diffuseColor, vec3(0.3, 0.5, 0.2))), dim * 0.22);
+      vec3 plain = material.diffuseColor;
       reflectedLight.indirectDiffuse = baked * plain * ${FILL};
       reflectedLight.indirectSpecular = skyAt(reflect(seen, leaning)) * (0.032 + smoothness * (0.02 + edge * edge * edge * edge * 0.6)) * min(1.0, dot(vLit.rgb, vec3(0.6)));
     `)
@@ -212,6 +214,7 @@ export function mapMaterial({ color, detail, air, reach, cut }: MapLook, isCut: 
       flat in vec3 vTint;
       flat in float vLayer;
       flat in float vStyle;
+      flat in float vCalm;
       ${AIR}
       ${fragment}`
   }
