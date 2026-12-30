@@ -177,7 +177,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     let next: Stage | null = null
     try {
       next = new Stage(canvas.current!, story, card.me, isSmall)
-      void next.furnish(viewerPage())
+      void next.furnish(viewerPage)
     } catch {
       setFailed(true)
     }

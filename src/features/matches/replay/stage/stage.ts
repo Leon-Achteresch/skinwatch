@@ -501,7 +501,7 @@ export class Stage {
     }
   }
 
-  async furnish(page: Promise<string>) {
+  async furnish(page: () => Promise<string>) {
     this.wardrobe = 'opening'
     const { renderer, screen, scene, inner, camera, close } = this
     const light = (material: Material, isClose: boolean) => {
@@ -516,7 +516,7 @@ export class Stage {
       renderer.setRenderTarget(null)
       return warmed
     }
-    const opened = await page.then((address) => Wardrobe.open(address, renderer, { light, warm }, this.isSmall)).catch(() => null)
+    const opened = await page().then((address) => Wardrobe.open(address, renderer, { light, warm }, this.isSmall)).catch(() => null)
     if (this.isGone) opened?.close()
     else this.wardrobe = opened
   }
