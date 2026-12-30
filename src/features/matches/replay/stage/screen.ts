@@ -14,26 +14,24 @@ const SHADE = /* glsl */ `
   uniform vec4 uLens;
   uniform vec2 uMiddle;
   in vec2 vAt;
-  float away(vec2 uv) {
-    return uLens.z * uLens.w / (uLens.w - texture(uDepth, uv).x * (uLens.w - uLens.z));
-  }
-  vec3 spot(vec2 uv) {
-    float far = away(uv);
-    return vec3((uMiddle + (uv * 2.0 - 1.0) * uLens.xy) * far, -far);
+  vec3 spot(ivec2 at) {
+    ivec2 size = textureSize(uDepth, 0);
+    float far = uLens.z * uLens.w / (uLens.w - texelFetch(uDepth, clamp(at, ivec2(0), size - 1), 0).x * (uLens.w - uLens.z));
+    return vec3((uMiddle + ((vec2(at) + 0.5) / vec2(size) * 2.0 - 1.0) * uLens.xy) * far, -far);
   }
   void main() {
-    vec2 uv = vAt * 0.5 + 0.5;
-    vec3 here = spot(uv);
+    vec2 size = vec2(textureSize(uDepth, 0));
+    ivec2 mid = ivec2((vAt * 0.5 + 0.5) * size + 0.01);
+    vec3 here = spot(mid);
     float far = -here.z;
     if (far > 1600.0) {
       gl_FragColor = vec4(1.0, far, 0.0, 1.0);
       return;
     }
-    vec2 dot_ = 1.0 / vec2(textureSize(uDepth, 0));
-    vec3 right = spot(uv + vec2(dot_.x, 0.0)) - here;
-    vec3 left = here - spot(uv - vec2(dot_.x, 0.0));
-    vec3 up = spot(uv + vec2(0.0, dot_.y)) - here;
-    vec3 down = here - spot(uv - vec2(0.0, dot_.y));
+    vec3 right = spot(mid + ivec2(1, 0)) - here;
+    vec3 left = here - spot(mid - ivec2(1, 0));
+    vec3 up = spot(mid + ivec2(0, 1)) - here;
+    vec3 down = here - spot(mid - ivec2(0, 1));
     vec3 normal = normalize(cross(abs(right.z) < abs(left.z) ? right : left, abs(up.z) < abs(down.z) ? up : down));
     float reach = min(13.0 / (far * uLens.y), 0.16);
     ivec2 cell = ivec2(gl_FragCoord.xy) & 3;
@@ -41,8 +39,8 @@ const SHADE = /* glsl */ `
     float shade = 0.0;
     for (int tap = 0; tap < 8; tap++) {
       float turn = spin + float(tap) * 2.39996;
-      vec2 off = vec2(cos(turn) * uLens.y / uLens.x, sin(turn)) * sqrt((float(tap) + 0.5) / 8.0) * reach;
-      vec3 gap = spot(uv + off) - here;
+      vec2 off = vec2(cos(turn) * uLens.y / uLens.x, sin(turn)) * sqrt((float(tap) + 0.5) / 8.0) * reach * size;
+      vec3 gap = spot(mid + ivec2(round(off))) - here;
       float long_ = max(length(gap), 0.01);
       shade += max(dot(normal, gap) / long_ - 0.1, 0.0) * (1.0 - smoothstep(16.0, 42.0, long_));
     }

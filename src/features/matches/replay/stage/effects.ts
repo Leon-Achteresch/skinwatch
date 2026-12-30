@@ -49,7 +49,8 @@ const DARKEST = 0.22
 const FLASH: Rgb = [5.2, 3.4, 1.4]
 const STREAK: Rgb = [6, 4.2, 1.8]
 const GUNSMOKE: Rgb = [0.7, 0.7, 0.72]
-const WHITE: Rgb = [7, 7, 7.4]
+const POP = 16
+const WARM: Rgb = [9, 6.2, 5.2]
 const ORANGE: Rgb = [4.2, 1.6, 0.34]
 const NAMES: Record<Flight['kind'], string> = { smoke: 'Rauchgranate', flash: 'Blendgranate', he: 'Splittergranate', fire: 'Brandgranate', decoy: 'Köder' }
 const Z = new Vector3(0, 0, 1)
@@ -574,12 +575,10 @@ export class Effects {
   }
 
   private flash(x: number, y: number, z: number, time: number) {
-    if (time < 12) this.shed(x, y, z + 20, 16_000 * (1 - time / 12))
-    if (time < 9) {
-      this.glow(x, y, z + 6, 420 * (1 - time / 9), WHITE, 1)
-      this.puffs.add('star', x, y, z + 6, 120 * (1 - time / 9), time, WHITE, 1, 0.4)
-    }
-    if (time > 6) for (let wisp = 0; wisp < 5; wisp++) this.puffs.add('smoke', x + (chance(x + wisp) - 0.5) * (10 + time * 0.6), y + (chance(y + wisp) - 0.5) * (10 + time * 0.6), z + 6 + time * 0.22, 12 + time * 0.3, wisp, [0.95, 0.95, 0.97], 0.4 * Math.max(0, 1 - time / 80), chance(wisp))
+    if (time >= POP) return
+    const left = 1 - time / POP
+    this.shed(x, y, z + 20, 16_000 * left)
+    this.glow(x, y, z + 6, 256, WARM, left)
   }
 
   private blast(x: number, y: number, z: number, time: number, scale: number, seed: number) {

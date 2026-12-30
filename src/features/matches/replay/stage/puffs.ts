@@ -153,7 +153,7 @@ export class Puffs {
             float wall = uLens.z * uLens.w / (uLens.w - texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).x * (uLens.w - uLens.z));
             alpha *= clamp((wall - vFar) / vSoft, 0.0, 1.0);
           }
-          if (alpha < 0.004) discard;
+          if (alpha < 0.0004) discard;
           if (solid > 0.9) light = hazed(light, vSpot - cameraPosition);
           gl_FragColor = vec4(light, 1.0);
           #include <tonemapping_fragment>

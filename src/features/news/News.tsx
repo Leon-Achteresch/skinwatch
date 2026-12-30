@@ -14,7 +14,7 @@ const RELEASES: { version: string; news: { icon: LucideIcon; title: string; text
       { icon: Clapperboard, title: 'Deine Highlights als Film', text: 'Ein Klick, und deine besten Szenen laufen hintereinander, der letzte Kill in Zeitlupe.' },
       { icon: ThumbsUp, title: 'Gut und schlecht sofort sehen', text: 'Bei jeder Szene steht, was gut oder schlecht war und wie viele Prozent Siegchance es ausmachte. Dein Gegner trägt einen roten Ring.' },
       { icon: ZoomIn, title: 'Anhalten, zoomen, umsehen', text: 'Halt das Match an, geh Bild für Bild weiter, zoom heran oder flieg von dieser Stelle los.' },
-      { icon: Flame, title: 'Rauch und Feuer wie im Spiel', text: 'Kugeln reißen Löcher in den dichten Rauch, Flammen und Mündungsfeuer sind die echten.' },
+      { icon: Flame, title: 'Rauch, Feuer und Explosionen', text: 'Kugeln reißen Löcher in den dichten Rauch. Mündungsfeuer, Flammen und Explosionen sind die echten.' },
     ],
   },
   {
