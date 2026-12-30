@@ -57,7 +57,7 @@ export function Reel({ list, phase, isReady, isSlow, isTight, report, me, onTurn
         role="group"
         aria-label={kind.many}
         onPanEnd={(_, { offset }) => Math.abs(offset.x) > SWIPE && onStep(offset.x < 0 ? 1 : -1)}
-        className={cx('bg-canvas/84 pointer-events-auto max-w-full touch-pan-y rounded-2xl border border-white/8 px-1', !isCard && 'w-140')}
+        className={cx('bg-canvas/84 pointer-events-auto max-w-full touch-pan-y rounded-2xl border border-white/8 px-1', !isCard && 'w-140 flat:w-96')}
       >
         <div className="flex h-9.5 items-center gap-1 max-md:h-11">
           <Step label="Vorige Szene (,)" disabled={list.at === 0} onClick={() => onStep(-1)} className="max-sm:sr-only">
@@ -71,7 +71,7 @@ export function Reel({ list, phase, isReady, isSlow, isTight, report, me, onTurn
           {isSlow && <span className="text-dim shrink-0 pl-1 text-xs max-md:hidden">Zeitlupe</span>}
           {!isCard && clip.change !== null && (
             <span title="So hat sich die Siegchance geändert" className={cx('money ml-auto shrink-0 pl-2 font-semibold', kind.text)}>
-              {percent(clip.change, clip.good)} <span className="text-dim text-xs font-normal max-md:sr-only">Siegchance</span>
+              {percent(clip.change, clip.good)} <span className="text-dim text-xs font-normal compact:sr-only">Siegchance</span>
             </span>
           )}
           <Step label="Nächste Szene (.)" disabled={list.at === list.clips.length - 1} onClick={() => onStep(1)}>

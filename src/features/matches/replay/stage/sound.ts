@@ -1,14 +1,28 @@
 import type { Vector3 } from 'three'
 import type { Rays } from '../world/rays'
+import { chance } from './chance'
 import type { Cue, SoundName } from './cues'
-import { chance } from './puffs'
-import { roomOf, variantsOf, waveOf } from './synth'
+import { factsOf } from './guns'
+import { type Order, roomOf, SOUNDS, variantsOf, type Wave, waveOf } from './synth'
 
 const VOLUME = 0.62
 const VOICES = 40
 const WALL = { cut: 780, share: 0.5 }
 const SILENT = 0.012
+const SHOOTS = new Set(['long', 'short', 'pistol', 'twin', 'zap'])
 const ECHO: Partial<Record<SoundName, number>> = { shot: 0.2, he: 0.3, blast: 0.4, flash: 0.26, smoke: 0.12, glass: 0.14, body: 0.1, step: 0.07, land: 0.1, bounce: 0.16 }
+
+function orderOf(sound: SoundName, weapon: string, variant: number): Order {
+  const { kick, quiet, spare, hold } = factsOf(weapon)
+  return { sound, weapon, variant, facts: { kick, quiet, spare, hold } }
+}
+
+const ordersOf = (sound: SoundName, weapon = '') => Array.from({ length: variantsOf(sound) }, (_, variant) => orderOf(sound, weapon, variant))
+
+export const ordersFor = (weapons: readonly string[]) =>
+  [...weapons.filter((weapon) => SHOOTS.has(factsOf(weapon).hold)).flatMap((weapon) => ordersOf('shot', weapon)), ...SOUNDS.flatMap((sound) => ordersOf(sound))]
+
+const keyOf = ({ sound, weapon, variant }: Order) => `${sound} ${weapon} ${variant}`
 
 export interface Ears {
   at: Vector3
@@ -22,6 +36,7 @@ export class Sound {
   private readonly room: ConvolverNode | null = null
   private readonly waves = new Map<string, AudioBuffer>()
   private readonly playing = new Set<AudioBufferSourceNode>()
+  private helper: Worker | null = null
   private count = 0
   private isOn = true
 
@@ -42,15 +57,10 @@ export class Sound {
   }
 
   prepare(weapons: readonly string[]) {
-    const names = weapons.filter((weapon) => weapon)
-    let index = 0
-    const step = () => {
-      const weapon = names[index++]
-      if (!weapon || !this.context || this.context.state === 'closed') return
-      this.wave('shot', weapon, 0)
-      setTimeout(step, 30)
-    }
-    setTimeout(step, 400)
+    if (!this.context) return
+    this.helper = new Worker(new URL('./synth.worker.ts', import.meta.url), { type: 'module' })
+    this.helper.onmessage = ({ data: { order, wave } }: MessageEvent<{ order: Order; wave: Wave }>) => void this.keep(order, wave)
+    this.helper.postMessage({ orders: ordersFor(weapons), rate: this.context.sampleRate })
   }
 
   wake() {
@@ -68,17 +78,15 @@ export class Sound {
     this.playing.clear()
   }
 
-  private wave(sound: SoundName, weapon: string, variant: number): AudioBuffer {
-    const key = `${sound} ${weapon} ${variant}`
-    let buffer = this.waves.get(key)
-    if (!buffer) {
-      const { sampleRate } = this.context!
-      const wave = waveOf(sound, weapon, variant, sampleRate)
-      buffer = this.context!.createBuffer(1, wave.length, sampleRate)
-      buffer.copyToChannel(wave, 0)
-      this.waves.set(key, buffer)
-    }
+  private keep(order: Order, wave: Wave): AudioBuffer {
+    const buffer = this.context!.createBuffer(1, wave.length, this.context!.sampleRate)
+    buffer.copyToChannel(wave, 0)
+    this.waves.set(keyOf(order), buffer)
     return buffer
+  }
+
+  private wave(order: Order): AudioBuffer {
+    return this.waves.get(keyOf(order)) ?? this.keep(order, waveOf(order, this.context!.sampleRate))
   }
 
   play(cues: readonly Cue[], { at: ear, ahead, up }: Ears, own: number | null, rays: Rays | null, speed: number) {
@@ -100,7 +108,7 @@ export class Sound {
     const far = way.length()
     const heard = isOwn ? loud : loud * Math.min(1, near / Math.max(near, far))
     if (heard < SILENT || this.playing.size >= VOICES) return
-    const source = new AudioBufferSourceNode(context, { buffer: this.wave(sound, weapon, Math.floor(chance(this.count++) * variantsOf(sound))), playbackRate: rate * (speed < 1 ? 0.55 + speed * 0.45 : 1) })
+    const source = new AudioBufferSourceNode(context, { buffer: this.wave(orderOf(sound, weapon, Math.floor(chance(this.count++) * variantsOf(sound)))), playbackRate: rate * (speed < 1 ? 0.55 + speed * 0.45 : 1) })
     way.divideScalar(far || 1)
     const isHidden = !isOwn && far > 24 && !!rays && !rays.open(ear.x, ear.y, ear.z, way.x, way.y, way.z, far - 12)
     const gain = new GainNode(context, { gain: loud * (isHidden ? WALL.share : 1) * (isOwn ? 0.72 : 1) })
@@ -118,6 +126,7 @@ export class Sound {
 
   dispose() {
     this.hush()
+    this.helper?.terminate()
     void this.context?.close().catch(() => undefined)
   }
 }

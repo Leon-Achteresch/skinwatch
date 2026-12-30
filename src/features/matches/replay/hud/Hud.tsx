@@ -1,6 +1,6 @@
 import { Bomb, ChevronLeft, ChevronRight, Cloud, Crosshair, EyeOff, Flame, HardHat, Heart, Link2, Shield, Skull, ThumbsUp, TrendingDown, TrendingUp, Wrench, Zap } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import type { MatchKill } from '@/bindings/MatchKill'
 import type { MatchReport } from '@/bindings/MatchReport'
 import type { MatchRound } from '@/bindings/MatchRound'
@@ -147,7 +147,15 @@ export const Jump = ({ change }: { change: number }) => (
   </motion.p>
 )
 
-export function Feed({ kills, report, focus }: { kills: readonly MatchKill[]; report: MatchReport; focus: number | null }) {
+interface Kills {
+  kills: readonly MatchKill[]
+  report: MatchReport
+  focus: number | null
+}
+
+const isSame = (one: Kills, two: Kills) => one.focus === two.focus && one.report === two.report && one.kills.length === two.kills.length && one.kills.every((kill, index) => kill === two.kills[index])
+
+export const Feed = memo(function Feed({ kills, report, focus }: Kills) {
   const nameOf = (round: number, player: number) => <span className={cx('max-w-30 truncate font-semibold max-md:max-w-18', SIDE_TEXT[sideOf(report, round, player)])}>{report.players[player]!.name}</span>
   return (
     <ul aria-label="Ausgeschaltet" className="flex flex-col items-end gap-1">
@@ -179,7 +187,7 @@ export function Feed({ kills, report, focus }: { kills: readonly MatchKill[]; re
       </AnimatePresence>
     </ul>
   )
-}
+}, isSame)
 
 function Meter({ icon, value, label, isBig, isLow }: { icon: ReactNode; value: number; label: string; isBig?: boolean; isLow?: boolean }) {
   return (

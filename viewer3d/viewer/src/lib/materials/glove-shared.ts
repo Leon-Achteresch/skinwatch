@@ -166,7 +166,6 @@ export class GloveTargets {
 
   dispose(): void {
     disposeMaterial(this.material)
-    this.resolve.dispose()
     this.target.dispose()
   }
 }

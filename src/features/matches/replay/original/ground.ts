@@ -1,5 +1,6 @@
 import { type DataTexture, type Texture, Vector3 } from 'three'
-import { type Behind, chance, type Rgb } from '../stage/puffs'
+import { chance } from '../stage/chance'
+import type { Behind, Rgb } from '../stage/puffs'
 import { type Cell, FIRE } from '../stage/spread'
 import { type Cut, cutOf, type FireBook, type Bed, type Spark } from './fire'
 import { Flames, rampSheet, shadeAt } from './flames'

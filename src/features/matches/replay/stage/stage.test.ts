@@ -15,9 +15,10 @@ import { Pace } from './pace'
 import { standing } from './posture'
 import { loft } from './sculpt'
 import { familyOf } from './steel'
+import { ordersFor } from './sound'
 import { overview } from './stage'
 import { lastBefore, Story } from './story'
-import { variantsOf, waveOf } from './synth'
+import { waveOf } from './synth'
 
 const FROM = 640
 const kill = (part: Partial<MatchKill>) => ({ round: 1, tick: FROM + 400, killer: 0, victim: 1, assister: null, weapon: 'AK-47', headshot: true, ...part }) as MatchKill
@@ -75,6 +76,18 @@ describe('the story of a round', () => {
     expect(story.poseOf(0, 0, FROM)).toMatchObject({ alive: true, x: 6 })
   })
 
+  it('knows what a player holds in the next seconds, but not later or after death', () => {
+    const frameAt: Sketch['frameAt'] = (_, player, frame) => ({ weapon: frame >= 60 ? 1 : 0, flags: player && frame >= 40 ? 0 : ALIVE })
+    const story = storyOf({ frameAt, rounds: [{ from: FROM, frames: 300 }] })
+    const held = (player: number, tick: number) => [...new Set(story.soon(0, player, tick).map(({ weapon }) => weapon))]
+    expect(held(0, FROM)).toEqual(['AK-47', 'M4A1-S'])
+    expect(held(0, FROM + 60 * 4)).toEqual(['M4A1-S'])
+    expect(held(1, FROM)).toEqual(['AK-47'])
+    expect(held(1, FROM + 400)).toEqual([])
+    const late = storyOf({ frameAt: (_, __, frame) => ({ weapon: frame >= 140 ? 1 : 0 }), rounds: [{ from: FROM, frames: 300 }] })
+    expect(late.soon(0, 0, FROM).map(({ weapon }) => weapon)).not.toContain('M4A1-S')
+  })
+
   it('counts a spray and forgets it after a break', () => {
     const story = storyOf({ shots: [700, 706, 713, 719, 800].map((tick) => [tick, 0]) })
     expect([700, 720, 800].map((tick) => story.spray(0, tick, 6.4))).toEqual([0, 3, 0])
@@ -121,9 +134,8 @@ describe('sounds', () => {
   })
 
   it('are never broken or too loud', () => {
-    const shots = GUN_NAMES.filter((name) => ['long', 'short', 'pistol', 'twin', 'zap'].includes(factsOf(name).hold)).map((name) => waveOf('shot', name, 0, 8_000))
-    const others = (['step', 'he', 'blast', 'glass', 'burn', 'beep', 'helmet'] as const).map((name) => waveOf(name, '', variantsOf(name) - 1, 8_000))
-    for (const wave of [...shots, ...others]) {
+    for (const order of structuredClone(ordersFor(GUN_NAMES))) {
+      const wave = waveOf(order, 8_000)
       const loudest = wave.reduce((most, value) => Math.max(most, Math.abs(value)), 0)
       expect(loudest).toBeGreaterThan(0.8)
       expect(loudest).toBeLessThanOrEqual(1)
@@ -181,10 +193,10 @@ describe('the picture', () => {
     expect(seen).toEqual([])
     run(40)
     run(30)
-    run(29.5)
-    expect(seen).toEqual([1, 0.8, 1])
+    run(29.5, 100)
+    expect(seen).toEqual([1.85, 1.72, 0.72, 1.85])
     run(60, 200)
-    expect(seen).toHaveLength(3)
+    expect(seen).toHaveLength(4)
   })
 })
 

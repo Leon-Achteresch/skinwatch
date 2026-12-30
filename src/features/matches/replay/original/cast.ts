@@ -1,8 +1,8 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { agentAt, type Pose as Standing, type Recording, type Skin, type Track } from '../decode'
+import { chance } from '../stage/chance'
 import { factsOf, heldOf } from '../stage/guns'
 import { type JointName, type Posture, RADIANS } from '../stage/posture'
-import { chance } from '../stage/puffs'
 import type { Story } from '../stage/story'
 import type { Rays } from '../world/rays'
 import type { Witness } from './deeds'
@@ -42,14 +42,15 @@ export const kindOf = (weapon: string): Kind => {
 
 interface Wanted {
   agent: number
+  isLarge?: boolean
   standIn: number | undefined
   item: string | null
   skin: Skin | null
   isDown: boolean
 }
 
-export function outfitOf(wardrobe: Pick<Wardrobe, 'body' | 'motion' | 'carried' | 'lacks' | 'isMissing'>, { agent, standIn, item, skin, isDown }: Wanted) {
-  const fitting = wardrobe.body(agent)
+export function outfitOf(wardrobe: Pick<Wardrobe, 'body' | 'motion' | 'carried' | 'lacks' | 'isMissing'>, { agent, isLarge, standIn, item, skin, isDown }: Wanted) {
+  const fitting = wardrobe.body(agent, isLarge)
   const own = item ? wardrobe.motion(item, 'body') : null
   const gun = item && !isDown ? wardrobe.carried(item, skin) : null
   const hasMoves = !item || !!own || wardrobe.lacks(item)
@@ -131,12 +132,11 @@ export class Cast {
     }
   }
 
-  private stockUp(wardrobe: Wardrobe, player: number, { load }: Standing, tick: number) {
-    for (const index of load) {
-      const item = wardrobe.itemBy(index)
+  private stockUp(wardrobe: Wardrobe, round: number, player: number, tick: number) {
+    for (const pose of this.story.soon(round, player, tick)) {
+      const item = wardrobe.itemOf(heldOf(pose), pose.skin, pose.load)
       if (!item) continue
-      const skin = carried(this.recording, player, index, tick)
-      const isHere = (wardrobe.motion(item, 'body') || wardrobe.lacks(item)) && (wardrobe.carried(item, skin) || wardrobe.isMissing(item, skin, 'far'))
+      const isHere = (wardrobe.motion(item, 'body') || wardrobe.lacks(item)) && (wardrobe.carried(item, pose.skin) || wardrobe.isMissing(item, pose.skin, 'far'))
       if (!isHere) return
     }
     const next = this.recording.agents?.find(([at, by]) => by === player && at > tick)
@@ -148,29 +148,25 @@ export class Cast {
     }
   }
 
-  show(wardrobe: Wardrobe, round: number, player: number, pose: Standing, tick: number, end: number | null, side: 't' | 'ct', rays: Rays | null): Outside | null {
+  show(wardrobe: Wardrobe, round: number, player: number, pose: Standing, tick: number, end: number | null, side: 't' | 'ct', rays: Rays | null, isSeen: boolean, isLarge: boolean): Outside | null {
     const { recording } = this
     const name = heldOf(pose)
     const item = wardrobe.itemOf(name, pose.skin, pose.load)
     const kind = kindOf(pose.weapon)
     const [set, shared] = [wardrobe.motion(kind, 'body'), wardrobe.motion('shared', 'body')]
     const agent = agentAt(recording, player, tick) ?? AGENTS[side]
-    const { body, own, gun, isFitting, isWhole } = outfitOf(wardrobe, { agent, standIn: this.standIns[side], item, skin: pose.skin, isDown: end !== null })
+    const { body, own, gun, isFitting, isWhole } = outfitOf(wardrobe, { agent, isLarge, standIn: this.standIns[side], item, skin: pose.skin, isDown: end !== null })
     if (isFitting) this.standIns[side] = agent
-    if (!set || !body || (end !== null && !shared)) return null
+    if (end === null && !wardrobe.isHurried && Math.floor(tick) % recording.rounds[round]!.tracks.length === player) this.stockUp(wardrobe, round, player, tick)
+    if (!isSeen || !set || !body || (end !== null && !shared)) return null
     let stand = this.stands.get(player)
     if (!stand) this.stands.set(player, (stand = new Stand()))
     const bearing = this.bearing(round, player, pose, tick, end, set, rays)
     const deeds = this.witness.deedsOf(round, player, pose, end ?? tick, factsOf(pose.weapon).hold === 'throw')
     const world = stand.pose({ kind, set, shared, own }, bearing, deeds)
     const at = new Matrix4().makeRotationZ(pose.yaw * RADIANS).setPosition(pose.x, pose.y, pose.z)
-    if (end === null && !wardrobe.isHurried) this.stockUp(wardrobe, player, pose, tick)
     return { body, gun, isWhole, limbs: stand.body!.bones, names: stand.names, world, at, isSilenced: pose.silenced, isPlain: wardrobe.isSmall, posture: postureOf(stand, at, pose.yaw * RADIANS, deeds.isSilenced) }
   }
-}
-
-function carried({ worn = [], skins = [] }: Recording, player: number, index: number, tick: number) {
-  return skins[worn.findLast(([at, by, , each]) => by === player && at <= tick && each !== null && skins[each]?.item === index)?.[3] ?? -1] ?? null
 }
 
 function postureOf({ world, names, hold }: Stand, at: Matrix4, yaw: number, isSilenced: boolean): Posture {

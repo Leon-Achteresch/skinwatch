@@ -1,7 +1,7 @@
 import { AddEquation, BackSide, BoxGeometry, type Color, CustomBlending, Data3DTexture, DataUtils, HalfFloatType, LinearFilter, Mesh, NearestFilter, NoBlending, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, type PerspectiveCamera, PlaneGeometry, RepeatWrapping, RGBAFormat, Scene, ShaderMaterial, type Texture, Vector3, Vector4, WebGL3DRenderTarget, type WebGLRenderer, WebGLRenderTarget, ZeroFactor } from 'three'
 import type { Point3 } from '../world/rays'
 import { AIR, type Air } from '../world/shading'
-import type { Cloud, Light } from './cloud'
+import { type Cloud, type Filling, finish, type LightAt } from './cloud'
 import type { Behind } from './puffs'
 
 export const HOLES = 14
@@ -172,6 +172,7 @@ export class Smokes {
   readonly sheet: Mesh<PlaneGeometry, ShaderMaterial>
   private readonly scene = new Scene()
   private readonly bodies = new Map<Cloud, Body>()
+  private readonly works = new WeakMap<Cloud, Generator<void, Filling>>()
   private readonly target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, minFilter: NearestFilter, magFilter: NearestFilter })
   private readonly wool = new WebGL3DRenderTarget(WOOL, WOOL, WOOL, { depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter })
   private readonly shape = new BoxGeometry(1, 1, 1)
@@ -252,11 +253,25 @@ export class Smokes {
     this.sheet.visible = false
   }
 
-  prepare(cloud: Cloud, lightAt: (x: number, y: number, z: number) => Light, sun: Point3): Body {
-    let body = this.bodies.get(cloud)
-    if (body) return body
+  private workOn(cloud: Cloud, lightAt: LightAt, sun: Point3) {
+    let work = this.works.get(cloud)
+    if (!work) this.works.set(cloud, (work = cloud.filling(lightAt, sun)))
+    return work
+  }
+
+  brew(cloud: Cloud, lightAt: LightAt, sun: Point3) {
+    if (this.bodies.has(cloud)) return
+    const step = this.workOn(cloud, lightAt, sun).next()
+    if (step.done) this.raise(cloud, step.value)
+  }
+
+  prepare(cloud: Cloud, lightAt: LightAt, sun: Point3): Body {
+    return this.bodies.get(cloud) ?? this.raise(cloud, finish(this.workOn(cloud, lightAt, sun)))
+  }
+
+  private raise(cloud: Cloud, { data, tint }: Filling): Body {
+    this.works.delete(cloud)
     const { side, bounds } = cloud
-    const { data, tint } = cloud.filled(lightAt, sun)
     const volume = new Data3DTexture(Uint16Array.from(data, DataUtils.toHalfFloat), side, side, side)
     Object.assign(volume, { format: RGBAFormat, type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, needsUpdate: true })
     const mesh = new Mesh(this.shape, this.marching(cloud, volume, tint))
@@ -265,7 +280,8 @@ export class Smokes {
     mesh.position.copy(from).add(to).multiplyScalar(0.5)
     mesh.scale.copy(to).sub(from)
     this.scene.add(mesh)
-    this.bodies.set(cloud, (body = { mesh, volume }))
+    const body = { mesh, volume }
+    this.bodies.set(cloud, body)
     if (this.bodies.size > KEPT) this.drop([...this.bodies].find(([, { mesh: old }]) => !old.visible && old !== mesh)?.[0])
     return body
   }

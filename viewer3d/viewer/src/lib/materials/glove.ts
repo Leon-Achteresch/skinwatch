@@ -5,7 +5,7 @@ import { classicGloveRolls, kitRollValues, valveRandom } from '../data/rng'
 import { defaultOf, fallbackTexture, packLayers, uniformValue, type ExprContext, type LoadTexture } from './composite'
 import type { Value } from './composite-expr'
 import { GLOVE_VS_TYPES, GloveTargets, gloveVertexShader, loadGloveProgram, vsUniform, type GloveProgram } from './glove-shared'
-import { disposeMaterial } from '../viewer/dispose'
+import { disposeTextures } from '../viewer/dispose'
 
 type Averages = Record<string, number[]>
 
@@ -79,7 +79,7 @@ export class GloveFinish {
   }
 
   settle(): void {
-    disposeMaterial(this.program)
+    disposeTextures(this.program)
     this.quad.geometry.dispose()
     for (const dispose of this.disposers) dispose()
   }

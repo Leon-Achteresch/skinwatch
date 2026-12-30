@@ -9,6 +9,7 @@ const WINDING = 0.42
 const TOUCH = 3
 const BEYOND = 120
 const SELF = 0.011
+const AT_ONCE = 80
 const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const
 
 export interface Puff {
@@ -24,6 +25,19 @@ export interface Light {
   green: number
   blue: number
   sun: number
+}
+
+export type LightAt = (x: number, y: number, z: number) => Light
+
+export interface Filling {
+  data: Float32Array
+  tint: Point3
+}
+
+export function finish<T>(work: Generator<void, T>): T {
+  let step = work.next()
+  while (!step.done) step = work.next()
+  return step.value
 }
 
 const brightOf = (red: number, green: number, blue: number) => red * 0.3 + green * 0.55 + blue * 0.15
@@ -116,11 +130,12 @@ export class Cloud {
     return values
   }
 
-  filled(lightAt: (x: number, y: number, z: number) => Light, [sx, sy, sz]: Point3): { data: Float32Array; tint: Point3 } {
+  *filling(lightAt: LightAt, [sx, sy, sz]: Point3): Generator<void, Filling> {
     const { size, side } = this
     const [ambient, sunny] = [new Float32Array(side ** 3).fill(NaN), new Float32Array(side ** 3).fill(NaN)]
     const sum: Point3 = [0, 0, 0]
-    for (const { x, y, z, index } of this.puffs) {
+    for (const [count, { x, y, z, index }] of this.puffs.entries()) {
+      if (count % AT_ONCE === AT_ONCE - 1) yield
       const light = lightAt(x, y, z)
       for (const [axis, part] of [light.red, light.green, light.blue].entries()) sum[axis]! += part
       let thick = 0
@@ -128,7 +143,12 @@ export class Cloud {
       ambient[index] = brightOf(light.red, light.green, light.blue)
       sunny[index] = light.sun * Math.exp(-thick * SELF)
     }
-    const all = [this.spread(this.fars.slice(), size, this.reach + BEYOND), this.spread(ambient, 0, 0), this.spread(sunny, 0, 0)]
+    const all: Float32Array[] = []
+    for (const [values, step, rest] of [[this.fars.slice(), size, this.reach + BEYOND], [ambient, 0, 0], [sunny, 0, 0]] as const) {
+      yield
+      all.push(this.spread(values, step, rest))
+    }
+    yield
     const out = new Float32Array(side ** 3 * 4)
     for (let index = 0; index < side ** 3; index++) for (const [channel, values] of all.entries()) out[index * 4 + channel] = values[index]!
     const bright = brightOf(...sum) || 1

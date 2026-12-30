@@ -1,5 +1,6 @@
 import { type DataTexture, Matrix4, Quaternion, type Texture, Vector3 } from 'three'
-import { type Behind, chance, type Rgb } from '../stage/puffs'
+import { chance } from '../stage/chance'
+import type { Behind, Rgb } from '../stage/puffs'
 import { burn, type FireBook } from './fire'
 import { Flames, rampSheet, shadeAt } from './flames'
 

@@ -2,8 +2,8 @@ import type { Pictures as Source, Strip } from 'viewer/lib/viewer/textures'
 
 const HELPERS = 3
 const AT_ONCE = 4
-const PER_FRAME = 2048 * 512
-const HURRIED = 8
+const HURRIED = { pixels: 2048 * 4096, time: 60 }
+const GENTLE = { pixels: 2048 * 256, time: 2 }
 
 interface Order {
   id: number
@@ -14,6 +14,7 @@ interface Order {
 }
 
 interface Turn {
+  width: number
   size: number
   go: () => void
 }
@@ -41,6 +42,7 @@ export class Pictures implements Source {
   private readonly waiting: Order[] = []
   private readonly turns: Turn[] = []
   private count = 0
+  private isPouring = false
   isHurried = true
 
   load(url: string, largest: number): Promise<Strip[]> {
@@ -52,7 +54,7 @@ export class Pictures implements Source {
 
   private hand() {
     while (this.waiting.length) {
-      const { worker, orders } = this.helpers.reduce((one, two) => (two.orders.size < one.orders.size ? two : one))
+      const { worker, orders } = (this.isHurried ? this.helpers : this.helpers.slice(0, 1)).reduce((one, two) => (two.orders.size < one.orders.size ? two : one))
       if (orders.size >= AT_ONCE) return
       const order = smallest(this.waiting, ({ largest }) => largest)
       const { id, url, largest, reject } = order
@@ -79,18 +81,24 @@ export class Pictures implements Source {
     return file
   }
 
-  readonly turn = ({ width, height }: Strip): Promise<void> =>
+  readonly turn = ({ width, height, data }: Strip): Promise<void> =>
     new Promise((go) => {
-      if (this.turns.push({ size: width * height, go }) === 1) requestAnimationFrame(this.pour)
+      this.turns.push({ width, size: width * height * (data instanceof Float32Array ? 4 : 1), go })
+      if (!this.isPouring) requestAnimationFrame(this.pour)
+      this.isPouring = true
     })
 
-  private readonly pour = () => {
-    for (let left = PER_FRAME * (this.isHurried ? HURRIED : 1); left > 0 && this.turns.length;) {
-      const { size, go } = smallest(this.turns, (each) => each.size)
+  private readonly pour = async () => {
+    const { pixels, time } = this.isHurried ? HURRIED : GENTLE
+    const end = performance.now() + time
+    for (let left = pixels; this.turns.length && left > 0 && performance.now() < end;) {
+      const { size, go } = smallest(this.turns, ({ width }) => width)
       left -= size
       go()
+      await null
     }
-    if (this.turns.length) requestAnimationFrame(this.pour)
+    this.isPouring = this.turns.length > 0
+    if (this.isPouring) requestAnimationFrame(this.pour)
   }
 
   close() {
