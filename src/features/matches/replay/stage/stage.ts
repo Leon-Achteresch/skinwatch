@@ -27,6 +27,7 @@ import { Screen } from './screen'
 import { floorOf } from './spread'
 import { lastBefore, type Story } from './story'
 import { steelMaterial } from './steel'
+import { STRAIGHT, type Swing, swingOf } from './swing'
 import { type Moves, ViewModel } from './view'
 
 export type CameraMode = 'eyes' | 'follow' | 'fly' | 'above'
@@ -76,6 +77,7 @@ const ROUGH = 303
 const STILL: Jolt = { pitch: 0, yaw: 0, roll: 0, gun: [0, 0] }
 const OVERVIEW = 3_800
 const BACK = new Vector3(0, -1_900, 3_300).normalize()
+const UP = new Vector3(0, 0, 1)
 const UPWARD = new Vector3(0, 3_300, 1_900).normalize()
 const ROOM = { side: 0.8, top: 0.66, bottom: 0.72 }
 const SHARP = { small: 1.5, large: 2 }
@@ -87,6 +89,8 @@ const BEHIND = Math.hypot(112, 22)
 const INSIDE = 34
 const DOLLY = 12
 const PATIENCE = 9_000
+const STAND_IN = 1_500
+const TURNED = 0.02
 const LAGGING = 6
 const BURNING = 4
 const PAIR = 'weapon_elite'
@@ -147,6 +151,9 @@ export class Stage {
   private isArmed = false
   private isGone = false
   private patience = 0
+  private wanted = { what: '', since: 0 }
+  private swing: Swing = STRAIGHT
+  private readonly swung: [number, number] = [0, 0]
   private handsFov = FOV_HANDS
   private readonly flash: Puffs
   private readonly light = new PointLight(0xffc27a, 0, 420, 1.6)
@@ -487,7 +494,8 @@ export class Stage {
     if (!item || wardrobe.isMissing(item, pose.skin, 'quick')) return false
     const agent = agentAt(recording, player, tick) ?? AGENTS[this.sideOf(player)]
     const [motion, gun, hands] = [wardrobe.motion(item), wardrobe.held(item, pose.skin), wardrobe.hands(agent, glovesAt(recording, player, tick))]
-    if (!motion || !gun || !hands) return true
+    if (!motion || !gun || !hands) return !this.isLate(`${player}/${item}`)
+    this.wanted.what = ''
     const seat = seatAt(recording, player, tick)
     const before = poseAt(recording, this.round, player, tick - LAGGING) ?? pose
     first.show({ motion, gun, hands }, eyes, seat, leanOf(pose, before, this.isStill ? null : moves.landed), this.witness.deedsOf(this.round, player, pose, tick, factsOf(pose.weapon).hold === 'throw'))
@@ -496,6 +504,12 @@ export class Stage {
     this.focal((2 * Math.atan(Math.tan((seat.fov / 2) * RADIANS) * 0.75)) / RADIANS)
     this.stockUp(wardrobe, player, pose, tick)
     return true
+  }
+
+  private isLate(what: string) {
+    const now = performance.now()
+    if (this.wanted.what !== what) this.wanted = { what, since: now }
+    return !this.ready && now - this.wanted.since > STAND_IN
   }
 
   private focal(fov: number) {
@@ -717,9 +731,12 @@ export class Stage {
     const center = posture ? posture.at.neck.clone() : eyesOf(pose)
     if (pose.alive) center.set(pose.x, pose.y, eyesOf(pose).z + 7).addScaledVector(aimOf(this.yaw, 0).left, -13)
     if (this.dolly !== 1) this.orbit.position.multiplyScalar(this.pull(seconds)).clampLength(this.around.minDistance, this.around.maxDistance)
-    const offset = this.orbit.position.clone().applyAxisAngle(new Vector3(0, 0, 1), this.yaw * RADIANS)
-    const far = offset.length()
-    offset.normalize()
+    const far = this.orbit.position.length()
+    const behind = this.orbit.position.clone().divideScalar(far)
+    const way = ([turn, lift]: Swing) => behind.clone().setZ(behind.z + lift).normalize().applyAxisAngle(UP, this.yaw * RADIANS + turn)
+    this.swing = Math.abs(behind.y) > TURNED ? STRAIGHT : swingOf((swing) => this.limited(center, way(swing), far), isNew ? STRAIGHT : this.swing, far)
+    this.swing.forEach((wanted, index) => (this.swung[index] = nearest(this.swung[index]!, wanted, isNew ? 1 : pace * 0.5)))
+    const offset = way(this.swung)
     this.camera.position.copy(center).addScaledVector(offset, this.limited(center, offset, far))
     this.camera.lookAt(center)
     this.lens(62, pace)
