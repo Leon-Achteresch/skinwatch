@@ -7,6 +7,7 @@ const SLAB = 2
 const TURNS = 128
 const TILTS = 24
 const SLOTS = 2 ** 22
+const FULL = 0.6
 const SMALL = 1_700
 const SUNNY = 0.03
 const BRIGHT = 0.2
@@ -30,15 +31,32 @@ export function mend({ position, index, skin, light }: Pick<Lit, 'position' | 'i
   const join = (a: number, b: number) => {
     parent[find(a)] = find(b)
   }
-  const keys = new Float64Array(SLOTS).fill(-1)
-  const owner = new Int32Array(SLOTS)
-  const meet = (key: number, vertex: number) => {
+  let slots = SLOTS
+  let keys = new Float64Array(slots).fill(-1)
+  let owner = new Int32Array(slots)
+  let used = 0
+  const slotOf = (key: number) => {
     let slot = Math.imul(key | 0, 0x9e3779b1) ^ Math.imul((key / 4_294_967_296) | 0, 0x85ebca77)
-    slot = (slot ^ (slot >>> 15)) & (SLOTS - 1)
-    while (keys[slot] !== -1 && keys[slot] !== key) slot = (slot + 1) & (SLOTS - 1)
-    if (keys[slot] === key) return join(vertex, owner[slot]!)
+    slot = (slot ^ (slot >>> 15)) & (slots - 1)
+    while (keys[slot] !== -1 && keys[slot] !== key) slot = (slot + 1) & (slots - 1)
+    return slot
+  }
+  const put = (slot: number, key: number, vertex: number) => {
     keys[slot] = key
     owner[slot] = vertex
+  }
+  const grow = () => {
+    const [known, owners] = [keys, owner]
+    slots *= 2
+    keys = new Float64Array(slots).fill(-1)
+    owner = new Int32Array(slots)
+    for (let from = 0; from < known.length; from++) if (known[from] !== -1) put(slotOf(known[from]!), known[from]!, owners[from]!)
+  }
+  const meet = (key: number, vertex: number) => {
+    const slot = slotOf(key)
+    if (keys[slot] === key) return join(vertex, owner[slot]!)
+    put(slot, key, vertex)
+    if (++used > slots * FULL) grow()
   }
 
   const faces = index.length / 3

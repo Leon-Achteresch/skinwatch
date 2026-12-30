@@ -220,6 +220,14 @@ describe('mending', () => {
     expect(mood.inner.map(([, tint]) => tint)).toContain(inside)
   })
 
+  it('copes with a map that has far more wall than usual', () => {
+    const mood = moodOf('de_mirage')
+    const world = lit([wallOf(0, 300, OUTER, 255), wallOf(-50_000, 50_000, OUTER, 255, 16_000), wallOf(300, 380, INNER, 1)])
+    mend(world, mood)
+    const [first, large, piece] = tints(world)
+    expect([large, piece]).toEqual([first, first])
+  })
+
   it('makes small pieces trims and equal things alike', () => {
     const mood = moodOf('de_mirage')
     const world = lit([wallOf(0, 20, OUTER, 255, 20), wallOf(600, 660, BOX, 255, 60, 16 + 5), wallOf(5_000, 5_060, BOX, 255, 60, 16 + 5)])
