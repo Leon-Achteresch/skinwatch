@@ -88,7 +88,11 @@ async fn the_3d_view_needs_a_link_from_a_signed_in_device() {
     ] {
         let answer = get(&setup, &format!("{base}/{file}"), accept).await;
         let policy = format!("content-security-policy: {POLICY}\r\n");
-        let always = [policy.as_str(), "x-content-type-options: nosniff"];
+        let always = [
+            policy.as_str(),
+            "x-content-type-options: nosniff",
+            "access-control-allow-origin: *",
+        ];
         for part in expected.into_iter().chain(always) {
             assert!(answer.contains(part), "{file}: {part} fehlt in {answer}");
         }

@@ -22,7 +22,6 @@ use crate::devices::{Device, Devices};
 use crate::routes::Failure;
 use crate::{Peer, Shared};
 
-const MAPS: &str = "maps/";
 const PAGE: &str = "index.html";
 const BLOCK_MS: UnixMs = 30 * 24 * 60 * 60 * 1000;
 const CHUNK: usize = 64 * 1024;
@@ -161,9 +160,7 @@ pub async fn file(
     headers.insert(CACHE_CONTROL, HeaderValue::from_static(cache));
     headers.insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static(POLICY));
     headers.insert(VARY, HeaderValue::from_static("Accept-Encoding"));
-    if path.starts_with(MAPS) {
-        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
-    }
+    headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     if is_small {
         headers.insert(CONTENT_ENCODING, HeaderValue::from_static("br"));
     }
