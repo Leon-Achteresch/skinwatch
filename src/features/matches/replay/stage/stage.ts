@@ -40,6 +40,7 @@ export interface Wish {
   mode: CameraMode
   focus: number | null
   seesThrough: boolean
+  foes?: readonly number[]
   isHeld?: boolean
 }
 
@@ -158,6 +159,7 @@ export class Stage {
   private patience = 0
   private wanted = { what: '', since: 0 }
   private swing: Swing = STRAIGHT
+  private killer: number | null = null
   private readonly swung: [number, number] = [0, 0]
   private handsFov = FOV_HANDS
   private readonly flash: Puffs
@@ -417,7 +419,7 @@ export class Stage {
     return fall
   }
 
-  private figure(player: number, tick: number, { mode, focus, seesThrough }: Wish, isAbove: boolean, pace: number) {
+  private figure(player: number, tick: number, { mode, focus, seesThrough, foes }: Wish, isAbove: boolean, pace: number) {
     const figure = this.figures[player]!
     const pose = this.poses[player] ?? null
     this.postures[player] = this.outsides[player] = null
@@ -434,8 +436,9 @@ export class Stage {
     const { x, y, z } = posture.at.chest
     this.world.around(x, y, z, figure.near, pace)
     const isOwn = player === focus && (mode === 'eyes' || (mode === 'fly' && this.camera.position.distanceTo(eyesOf(pose)) < INSIDE))
+    const isFoe = isAlive && player !== focus && (!!foes?.includes(player) || player === this.killer)
     figure.show(posture, { side: this.sideOf(player), helmet: pose.helmet }, this.holdingOf(player, last, tick), {
-      isAlive, isUnseen: isOwn && (isAlive || this.isAt(posture)), hasLabel: isAbove || (player !== focus && (seesThrough || mode !== 'eyes')), hasRing: isAbove, isFocused: player === focus, isGhost: (seesThrough || isAbove) && !isOwn,
+      isAlive, isUnseen: isOwn && (isAlive || this.isAt(posture)), hasLabel: isAbove || isFoe || (player !== focus && (seesThrough || mode !== 'eyes')), hasRing: isAbove, isFocused: player === focus, isFoe, isGhost: (seesThrough || isAbove || isFoe) && !isOwn,
       unit: this.unit, away: this.camera.position.distanceTo(posture.at.pelvis), yaw: pose.yaw * RADIANS,
     }, outside)
   }
@@ -448,14 +451,14 @@ export class Stage {
     const { camera, canvas } = this
     const shown = this.figures.filter((figure) => {
       const { label } = figure
-      if (label.visible) figure.clear = nearest(figure.clear, isOpen || this.sees(label.position, tick) ? 1 : 0, pace)
+      if (label.visible) figure.clear = nearest(figure.clear, isOpen || figure.isFoe || this.sees(label.position, tick) ? 1 : 0, pace)
       return (label.visible = label.visible && figure.clear > 0.02)
     })
-    const lifts = lifted(shown.map(({ label, half }): Name => {
+    const lifts = lifted(shown.map(({ label, half, rise }): Name => {
       const { x, y } = label.position.clone().project(camera)
-      return { x: (x * canvas.clientWidth) / 2, y: (-y * canvas.clientHeight) / 2, half, far: camera.position.distanceTo(label.position) }
+      return { x: (x * canvas.clientWidth) / 2, y: (-y * canvas.clientHeight) / 2 - rise, half, far: camera.position.distanceTo(label.position) }
     }))
-    for (const [index, figure] of shown.entries()) figure.raise(lifts[index]!)
+    for (const [index, figure] of shown.entries()) figure.raise(figure.rise + lifts[index]!)
   }
 
   private sees({ x, y, z }: Vector3, tick: number) {
@@ -858,9 +861,10 @@ export class Stage {
     this.world.time.value = tick / 64
     const pose = focus === null ? null : (this.poses[focus] ?? null)
     const isAbove = mode === 'above' || (mode !== 'fly' && !pose)
+    const end = focus === null ? NEVER : this.story.spanOf(round, focus)[1]
+    this.killer = mode === 'eyes' && tick > end ? (this.story.deathOf(round, focus!, end + 32)?.killer ?? null) : null
     for (let player = 0; player < this.figures.length; player++) this.figure(player, tick, wish, isAbove, pace(5))
 
-    const end = focus === null ? NEVER : this.story.spanOf(round, focus)[1]
     const isInside = mode === 'eyes' && !!pose && focus !== null && (pose.alive || tick <= end)
     const isRising = isAbove && (isNew || !this.isRaised)
     this.isRaised = this.above.enabled = isAbove

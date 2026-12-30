@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, CircleX, Clapperboard, Lightbulb, Play, RotateCcw, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, CircleX, Clapperboard, Lightbulb, Play, RotateCcw, ThumbsUp, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { type ReactNode, useEffect, useEffectEvent } from 'react'
 import type { MatchReport } from '@/bindings/MatchReport'
@@ -16,16 +16,18 @@ export interface Playlist {
 export type Phase = 'title' | 'run' | 'outro' | 'free' | 'done'
 
 export const KINDS = {
-  good: { one: 'Highlight', many: 'Highlights', text: 'text-accent', fill: 'bg-accent' },
-  bad: { one: 'Fehler', many: 'Fehler', text: 'text-warn', fill: 'bg-warn' },
+  good: { one: 'Highlight', many: 'Highlights', text: 'text-accent', fill: 'bg-accent', icon: ThumbsUp },
+  bad: { one: 'Fehler', many: 'Fehler', text: 'text-warn', fill: 'bg-warn', icon: CircleX },
 } as const
 const HOLD = { title: 1_600, good: 2_200, bad: 4_800 } as const
 const SWIPE = 40
 
-export function Reel({ list, phase, isReady, report, me, onTurn, onStep, onLeave }: {
+export function Reel({ list, phase, isReady, isSlow, isTight, report, me, onTurn, onStep, onLeave }: {
   list: Playlist
   phase: Phase
   isReady: boolean
+  isSlow: boolean
+  isTight: boolean
   report: MatchReport
   me: number | null
   onTurn: () => void
@@ -42,6 +44,9 @@ export function Reel({ list, phase, isReady, report, me, onTurn, onStep, onLeave
     return () => clearTimeout(timer)
   }, [hold, clip])
   const who = clip.player === me ? null : report.players[clip.player]!.name
+  const isCard = phase === 'title' || phase === 'outro'
+  const line = clip.better ?? (clip.fact || clip.text)
+  const Icon = kind.icon
   return (
     <div className="flex w-full flex-col items-center gap-2.5 px-3">
       <AnimatePresence mode="wait" initial={false}>
@@ -52,22 +57,35 @@ export function Reel({ list, phase, isReady, report, me, onTurn, onStep, onLeave
         role="group"
         aria-label={kind.many}
         onPanEnd={(_, { offset }) => Math.abs(offset.x) > SWIPE && onStep(offset.x < 0 ? 1 : -1)}
-        className="bg-canvas/78 pointer-events-auto flex h-10 max-w-full touch-pan-y items-center gap-1 rounded-2xl border border-white/8 px-1 max-md:h-11"
+        className={cx('bg-canvas/84 pointer-events-auto max-w-full touch-pan-y rounded-2xl border border-white/8 px-1', !isCard && 'w-140')}
       >
-        <Step label="Vorige Szene (,)" disabled={list.at === 0} onClick={() => onStep(-1)}>
-          <ChevronLeft />
-        </Step>
-        <span aria-hidden className={cx('size-2 shrink-0 rounded-full', kind.fill)} />
-        <span className="min-w-0 truncate px-0.5 font-semibold">{who ? `${who}: ${clip.title}` : clip.title}</span>
-        <span className="money text-dim shrink-0 text-xs" aria-label={`Szene ${list.at + 1} von ${list.clips.length}`}>
-          {list.at + 1} / {list.clips.length}
-        </span>
-        <Step label="Nächste Szene (.)" disabled={list.at === list.clips.length - 1} onClick={() => onStep(1)}>
-          <ChevronRight />
-        </Step>
-        <Step label="Ganzes Match zeigen (Esc)" onClick={onLeave}>
-          <X />
-        </Step>
+        <div className="flex h-9.5 items-center gap-1 max-md:h-11">
+          <Step label="Vorige Szene (,)" disabled={list.at === 0} onClick={() => onStep(-1)}>
+            <ChevronLeft />
+          </Step>
+          <Icon className={cx('size-4 shrink-0', kind.text)} aria-hidden />
+          <span className="min-w-0 truncate px-0.5 font-semibold">{who ? `${who}: ${clip.title}` : clip.title}</span>
+          <span className="money text-dim shrink-0 text-xs" aria-label={`Szene ${list.at + 1} von ${list.clips.length}`}>
+            {list.at + 1} / {list.clips.length}
+          </span>
+          {isSlow && <span className="text-dim shrink-0 pl-1 text-xs max-md:hidden">Zeitlupe</span>}
+          {!isCard && clip.change !== null && (
+            <span title="So hat sich die Siegchance geändert" className={cx('money ml-auto shrink-0 pl-2 font-semibold', kind.text)}>
+              {percent(clip.change, clip.good)}
+            </span>
+          )}
+          <Step label="Nächste Szene (.)" disabled={list.at === list.clips.length - 1} onClick={() => onStep(1)}>
+            <ChevronRight />
+          </Step>
+          <Step label="Ganzes Match zeigen (Esc)" onClick={onLeave}>
+            <X />
+          </Step>
+        </div>
+        {!isCard && line && (
+          <p className={cx('text-soft -mt-1 flex gap-1.5 px-9.5 pb-2 text-xs max-md:px-3', isTight && 'flat:hidden')}>
+            {clip.better && <Lightbulb className="text-accent mt-0.5 size-3 shrink-0" aria-hidden />} {line}
+          </p>
+        )}
       </motion.div>
     </div>
   )

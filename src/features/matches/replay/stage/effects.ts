@@ -489,7 +489,7 @@ export class Effects {
       if (tick < burst) continue
       const time = tick - burst
       if (kind === 'smoke') this.cloud(flight, x, y, z, time, until - tick, round)
-      else if (kind === 'fire') this.fire(flight, x, y, z, time, until - tick, tick)
+      else if (kind === 'fire' && flight.until !== null) this.fire(flight, x, y, z, time, until - tick, tick)
       else if (kind === 'flash') this.flash(x, y, z, time)
       else if (kind === 'he') this.blast(x, y, z, time, 1, burst)
       else if (kind === 'decoy' && Math.floor(tick / 23 + chance(burst) * 9) % 3 === 0 && tick % 23 < 3) this.puffs.add('star', x, y, z + 5, 10, tick, FLASH, 0.9, chance(tick))

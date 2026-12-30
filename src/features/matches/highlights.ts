@@ -4,7 +4,7 @@ import type { MatchReport } from '@/bindings/MatchReport'
 import type { MatchRound } from '@/bindings/MatchRound'
 import type { MomentKind } from '@/bindings/MomentKind'
 import type { RoundPlayer } from '@/bindings/RoundPlayer'
-import { clock, decimal, ENDS, placeName, secondOf, TICKS } from './model'
+import { clock, decimal, ENDS, killsOf, placeName, secondOf, TICKS } from './model'
 
 const BEFORE_KILL = 5 * TICKS
 const AFTER_KILL = 2 * TICKS
@@ -25,6 +25,7 @@ const MOST = 5
 const MOST_PATTERNS = 3
 const STRONG = 0.15
 const FAR_BEHIND = 0.25
+const SLOW = { least: 0.3, before: 30, after: 18, ramp: 14 }
 
 const REASONS: MomentKind[] = [
   'blindedByMate', 'reloadDeath', 'lostAdvantage', 'overpeek', 'untradedAlone', 'openingDeath', 'movingShots', 'slowReaction', 'highCrosshair', 'blindDeath', 'unusedUtility',
@@ -67,6 +68,8 @@ const sum = <T>(all: readonly T[], of: (one: T) => number) => all.reduce((total,
 const teamOf = (report: MatchReport, player: number) => report.players[player]!.team
 const isWonBy = ({ winner, sides }: MatchRound, team: number) => winner === sides[team]
 const killsIn = ({ kills }: MatchReport, { number, end }: MatchRound) => kills.filter(({ round, tick }) => round === number && tick <= end)
+const whereOf = (kills: readonly MatchKill[]) => placeName(kills[0]?.place ?? '')
+const listed = (parts: readonly (string | false)[]) => parts.filter(Boolean).join(', ')
 const metersOf = ({ from, at }: MatchKill) => (from ? Math.hypot(from[0] - at[0], from[1] - at[1], from[2] - at[2]) * METERS : null)
 
 function scoreOf(kills: readonly MatchKill[], { buy, clutch, clutchWon }: RoundPlayer, isClutch: boolean, isWon: boolean) {
@@ -83,7 +86,7 @@ function clutchText(kills: readonly MatchKill[], { clutch, clutchWon }: RoundPla
   const count = kills.length
   return {
     title: `1 gegen ${clutch} ${clutchWon ? 'gewonnen' : 'fast gedreht'}`,
-    fact: count ? `${count} ${count === 1 ? 'Kill' : 'Kills'} allein` : reason === 'exploded' || reason === 'defused' ? 'Ohne Kill, über die Bombe' : 'Ohne Kill',
+    fact: count ? listed([`${killsOf(count)} allein`, whereOf(kills)]) : reason === 'exploded' || reason === 'defused' ? 'Ohne Kill, über die Bombe' : 'Ohne Kill',
   }
 }
 
@@ -93,7 +96,7 @@ function killText(report: MatchReport, kills: readonly MatchKill[]) {
   if (kills.length > 1) {
     const isSame = kills.every((kill) => kill.weapon === weapon)
     return {
-      title: NAMES[Math.min(kills.length, NAMES.length - 1)]!,
+      title: `${NAMES[Math.min(kills.length, NAMES.length - 1)]!} ${whereOf(kills)}`.trim(),
       fact: `${kills.length} Kills in ${decimal((last.tick - first.tick) / TICKS)} Sekunden${isSame ? ` mit ${NEUTER.has(weapon) ? 'dem' : 'der'} ${weapon}` : ''}`,
     }
   }
@@ -103,7 +106,7 @@ function killText(report: MatchReport, kills: readonly MatchKill[]) {
   const far = metersOf(first)
   return {
     title: kinds.find(([is]) => is)?.[1] ?? 'Wichtiger Kill',
-    fact: [weapon, first.headshot && 'Kopfschuss', `${far === null ? '' : `${Math.round(far)} m `}gegen ${report.players[first.victim]!.name}`].filter(Boolean).join(', '),
+    fact: listed([weapon, first.headshot && 'Kopfschuss', whereOf(kills), `${far === null ? '' : `${Math.round(far)} m `}gegen ${report.players[first.victim]!.name}`]),
   }
 }
 
@@ -165,7 +168,7 @@ export function mistakesOf({ report, lessons }: Pick<MatchDetails, 'report' | 'l
     const by = kill.killer === null || kill.killer === player ? null : report.players[kill.killer]!.name
     return [{
       round: kill.round, player, tick: kill.tick, start: Math.max(kill.tick - BEFORE_DEATH, round.live), end: Math.min(kill.tick + AFTER_DEATH, round.end),
-      good: false, title: first.title, fact: [by ? `${kill.weapon} von ${by}` : kill.weapon, placeName(kill.place)].filter(Boolean).join(', '),
+      good: false, title: first.title, fact: listed([by ? `${kill.weapon} von ${by}` : kill.weapon, whereOf([kill])]),
       change: -kill.swing, isWon: isWonBy(round, teamOf(report, player)), weapon: kill.weapon, kills: [kill],
       text: first.why, better: first.better, also: rest.map(({ title }) => title), reason: first.kind, fromAi: false,
     }]
@@ -214,6 +217,16 @@ export function notesOf({ report, review, card }: MatchDetails): Clip[] {
     }]
   })
 }
+
+const momentOf = ({ kills, tick }: Clip) => kills.at(-1)?.tick ?? tick
+
+export function tempoAt(clip: Clip, tick: number) {
+  const moment = momentOf(clip)
+  const away = tick < moment ? moment - SLOW.before - tick : tick - moment - SLOW.after
+  return SLOW.least + (1 - SLOW.least) * Math.min(1, Math.max(0, away / SLOW.ramp))
+}
+
+export const foesOf = ({ good, kills, player }: Clip) => kills.flatMap(({ killer, victim }) => (good ? [victim] : killer === null || killer === player ? [] : [killer]))
 
 export interface Verdict {
   text: string

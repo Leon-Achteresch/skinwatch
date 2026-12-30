@@ -10,10 +10,12 @@ import { type Steel, steelMaterial } from './steel'
 
 export const SIDE_COLORS = { t: '#f5a524', ct: '#60a5fa' } as const
 export const ME = '#b8f03c'
+const FOE = '#ff5a4d'
 const ORDER = { ghost: 1, body: 2 } as const
 const LABEL = 30
 export const OVERHEAD = 15
 const RING = 11
+const AIM = { least: 46, most: 420, body: 1.5 }
 const LIFT = [1.2, 0.07] as const
 const wrist = new Vector3()
 
@@ -63,10 +65,38 @@ export interface Showing {
   hasLabel: boolean
   hasRing: boolean
   isFocused: boolean
+  isFoe: boolean
   isGhost: boolean
   unit: number
   away: number
   yaw: number
+}
+
+let ring: CanvasTexture | null = null
+
+function aimSprite(): Sprite {
+  if (!ring) {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 256
+    const paint = canvas.getContext('2d')!
+    paint.translate(128, 128)
+    for (const [color, width] of [['rgba(16,16,18,0.55)', 20], ['#fff', 10]] as const) {
+      paint.strokeStyle = color
+      paint.lineWidth = width
+      paint.lineCap = 'round'
+      for (let quarter = 0; quarter < 4; quarter++) {
+        paint.beginPath()
+        paint.arc(0, 0, 112, (quarter * Math.PI) / 2 + 0.3, ((quarter + 1) * Math.PI) / 2 - 0.3)
+        paint.stroke()
+      }
+    }
+    ring = new CanvasTexture(canvas)
+    ring.colorSpace = SRGBColorSpace
+  }
+  const sprite = new Sprite(new SpriteMaterial({ map: ring, color: FOE, transparent: true, depthTest: false, sizeAttenuation: false, toneMapped: false }))
+  sprite.material.color.multiplyScalar(1.7)
+  sprite.renderOrder = 9
+  return sprite
 }
 
 export class Figure {
@@ -76,6 +106,9 @@ export class Figure {
   readonly label: Sprite
   readonly half: number
   clear = 0
+  isFoe = false
+  rise = 0
+  private readonly aim = aimSprite()
   private readonly gun: Mesh
   private readonly second: Mesh
   private readonly steel: Steel
@@ -132,12 +165,12 @@ export class Figure {
     this.ring.add(line, sight)
     this.actor = new Actor((material) => inWorld(material, air, this.around, false), this.tint, ORDER)
     this.root.add(this.body, this.ghost, this.gun, this.second, this.actor.root)
-    this.signs.add(this.label, this.ring)
+    this.signs.add(this.label, this.ring, this.aim)
     scene.add(this.root)
     front.add(this.signs)
   }
 
-  show(posture: Posture, outfit: Omit<Outfit, 'isMe'>, { name, look, gloves }: Holding, { isAlive, isUnseen, hasLabel, hasRing, isFocused, isGhost, unit, away, yaw }: Showing, outside: Outside | null = null) {
+  show(posture: Posture, outfit: Omit<Outfit, 'isMe'>, { name, look, gloves }: Holding, { isAlive, isUnseen, hasLabel, hasRing, isFocused, isFoe, isGhost, unit, away, yaw }: Showing, outside: Outside | null = null) {
     this.root.visible = this.signs.visible = true
     const geometry = bodyOf({ ...outfit, isMe: this.isMe })
     this.body.geometry = this.ghost.geometry = geometry
@@ -160,11 +193,19 @@ export class Figure {
     if (outside) this.actor.show(outside.body, outside.gun, outside.limbs, outside.names, outside.world, outside.at, { isUnseen, isGhost: isGhost && isAlive, isSilenced: outside.isSilenced, isPlain: outside.isPlain })
     else this.actor.hide()
     for (const material of [this.material, this.steel.material]) material.colorWrite = material.depthWrite = !isUnseen
-    const color = this.isMe ? ME : SIDE_COLORS[outfit.side]
+    const color = isFoe ? FOE : this.isMe ? ME : SIDE_COLORS[outfit.side]
+    this.isFoe = isFoe
+    this.label.material.color.set(isFoe ? '#ffd8d2' : '#fff')
     this.tint.color.set(color)
     this.ghost.visible = isGhost && isAlive && !outside
     this.label.visible = hasLabel && isAlive
     this.label.position.copy(posture.at.head).z += OVERHEAD
+    const wide = Math.max(AIM.least, (AIM.body * posture.at.head.distanceTo(posture.at.ankleL)) / (unit * away))
+    this.aim.visible = isFoe && wide < AIM.most
+    this.rise = this.aim.visible ? wide / 2 : 0
+    if (this.aim.visible) this.aim.position.copy(this.label.position.copy(posture.at.pelvis).lerp(posture.at.chest, 0.4))
+    this.aim.scale.setScalar(wide * unit)
+    this.aim.material.opacity = Math.min(1, (AIM.most - wide) / 80)
     this.label.scale.set((LABEL * unit * 512) / 96, LABEL * unit, 1)
     this.ring.visible = hasRing && isAlive
     for (const paint of this.paints) paint.color.set(color)
@@ -189,6 +230,7 @@ export class Figure {
     this.material.dispose()
     this.steel.material.dispose()
     this.tint.dispose()
+    this.aim.material.dispose()
     this.body.skeleton.dispose()
     this.actor.dispose()
   }

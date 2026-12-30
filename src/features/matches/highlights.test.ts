@@ -6,7 +6,7 @@ import type { MatchReport } from '@/bindings/MatchReport'
 import type { MatchRound } from '@/bindings/MatchRound'
 import type { Moment } from '@/bindings/Moment'
 import type { RoundPlayer } from '@/bindings/RoundPlayer'
-import { bestRound, highlightsOf, mistakesOf, notesOf, patternsOf, percent, verdictOf } from './highlights'
+import { bestRound, foesOf, highlightsOf, mistakesOf, notesOf, patternsOf, percent, tempoAt, verdictOf } from './highlights'
 
 const LIVE = 1_000
 const END = 9_000
@@ -38,15 +38,15 @@ const moment = (kind: Moment['kind'], second: number, number = 1): Moment => ({ 
 test('kills close together become one highlight, a team kill never does', () => {
   const kills = [kill(20, ME, 5, { headshot: true }), kill(22, ME, 6), kill(40, ME, 7), kill(41, ME, 1)]
   const [first, ...rest] = highlightsOf(reportOf([round(1)], kills), ME)
-  expect(first).toMatchObject({ title: 'Doppelkill', fact: '2 Kills in 2 Sekunden mit der AK-47', round: 1, isWon: true, good: true, start: LIVE + 15 * 64, end: LIVE + 24 * 64 })
+  expect(first).toMatchObject({ title: 'Doppelkill Top Of Mid', fact: '2 Kills in 2 Sekunden mit der AK-47', round: 1, isWon: true, good: true, start: LIVE + 15 * 64, end: LIVE + 24 * 64 })
   expect(first!.change).toBeCloseTo(0.4)
-  expect(rest.map(({ title, fact }) => [title, fact])).toEqual([['Wichtiger Kill', 'AK-47, 10 m gegen Gus']])
+  expect(rest.map(({ title, fact }) => [title, fact])).toEqual([['Wichtiger Kill', 'AK-47, Top Of Mid, 10 m gegen Gus']])
 })
 
 test('one against many counts from the moment the last mate died', () => {
   const kills = [kill(10, 5, 1), kill(12, 6, 2), kill(14, 7, 3), kill(16, 5, 4), kill(30, ME, 5), kill(50, ME, 6)]
   const [first] = highlightsOf(reportOf([round(1, { clutch: 2, clutchWon: true })], kills), ME)
-  expect(first).toMatchObject({ title: '1 gegen 2 gewonnen', fact: '2 Kills allein', start: LIVE + 13 * 64, end: END })
+  expect(first).toMatchObject({ title: '1 gegen 2 gewonnen', fact: '2 Kills allein, Top Of Mid', start: LIVE + 13 * 64, end: END })
 })
 
 test('a lost round makes the same kills worth less', () => {
@@ -108,4 +108,19 @@ test('a round tells when it turned and who did it', () => {
 
 test('changes are whole and never reach a hundred', () => {
   expect([percent(0.432), percent(-0.651, false), percent(1.4)]).toEqual(['+43 %', '≈ −65 %', '+99 %'])
+})
+
+test('the deciding moment runs slowly, everything around it at full speed', () => {
+  const [clip] = highlightsOf(reportOf([round(1)], [kill(20, ME, 5), kill(22, ME, 6)]), ME)
+  const moment = LIVE + 22 * 64
+  expect(tempoAt(clip!, moment)).toBeCloseTo(0.3)
+  expect(tempoAt(clip!, moment - 28)).toBeCloseTo(0.3)
+  expect(tempoAt(clip!, moment - 80)).toBe(1)
+  expect(tempoAt(clip!, moment + 80)).toBe(1)
+  expect(foesOf(clip!)).toEqual([5, 6])
+})
+
+test('a mistake points at the one who shot', () => {
+  const report = reportOf([round(1, { survived: false })], [kill(20, 5, ME)], [moment('untradedAlone', 20)])
+  expect(foesOf(mistakesOf(detailsOf(report), ME)[0]!)).toEqual([5])
 })

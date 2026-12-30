@@ -1,4 +1,4 @@
-import { Bomb, ChevronLeft, ChevronRight, Cloud, Crosshair, EyeOff, Flame, HardHat, Heart, Link2, Shield, Skull, ThumbsUp, TrendingDown, Wrench, Zap } from 'lucide-react'
+import { Bomb, ChevronLeft, ChevronRight, Cloud, Crosshair, EyeOff, Flame, HardHat, Heart, Link2, Shield, Skull, ThumbsUp, TrendingDown, TrendingUp, Wrench, Zap } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { ReactNode } from 'react'
 import type { MatchKill } from '@/bindings/MatchKill'
@@ -9,7 +9,7 @@ import type { ShownSkin } from '@/bindings/ShownSkin'
 import { ItemImage } from '@/components/ui/Display'
 import { cx } from '@/lib/cx'
 import { splitName } from '@/lib/format'
-import type { Verdict } from '../../highlights'
+import { percent, type Verdict } from '../../highlights'
 import { clock, ENDS, SIDE_FILL, SIDE_NAMES, SIDE_TEXT, sideOf, TICKS } from '../../model'
 import { type Pose, UNKNOWN_RESERVE } from '../decode'
 import { factsOf, heldOf } from '../stage/guns'
@@ -133,6 +133,19 @@ export const Chance = ({ value, sides }: { value: number; sides: MatchRound['sid
     </div>
   )
 }
+
+export const Jump = ({ change }: { change: number }) => (
+  <motion.p
+    role="status"
+    title="So hat sich die Siegchance gerade geändert"
+    initial={{ opacity: 0, y: -10, scale: 0.8 }}
+    animate={{ opacity: 1, y: 0, scale: 1 }}
+    exit={{ opacity: 0, transition: { duration: 0.15 } }}
+    className={cx('money text-canvas flex h-7 items-center gap-1.5 rounded-full pr-3 pl-2.5 text-sm font-semibold [&_svg]:size-4', change > 0 ? 'bg-accent' : 'bg-warn')}
+  >
+    {change > 0 ? <TrendingUp aria-hidden /> : <TrendingDown aria-hidden />} {percent(change)}
+  </motion.p>
+)
 
 export function Feed({ kills, report, focus }: { kills: readonly MatchKill[]; report: MatchReport; focus: number | null }) {
   const nameOf = (round: number, player: number) => <span className={cx('max-w-30 truncate font-semibold max-md:max-w-18', SIDE_TEXT[sideOf(report, round, player)])}>{report.players[player]!.name}</span>

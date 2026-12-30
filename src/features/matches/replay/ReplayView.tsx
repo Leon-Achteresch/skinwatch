@@ -10,14 +10,14 @@ import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { usePlatform } from '@/lib/platform'
 import { useReplay, useWornSkins } from '@/lib/queries'
-import { type Clip, highlightsOf, mistakesOf, notesOf, percent, verdictOf } from '../highlights'
+import { type Clip, foesOf, highlightsOf, mistakesOf, notesOf, percent, tempoAt, verdictOf } from '../highlights'
 import { mapName, useMapPicture, useMapPlaces, useWalls, useWorld, viewerPage } from '../maps'
-import { type Scene, scenesOf, SIDE_FILL, sideOf, TICKS } from '../model'
+import { type Scene, scenesOf, sideOf, TICKS } from '../model'
 import { decode, type Pose, type Recording, type Skin, wornBy } from './decode'
-import { Arms, Banner, Chance, Defusing, Feed, NamePlate, PLACES, Scoreboard, Squad, squadOf, Vitals } from './hud/Hud'
+import { Arms, Banner, Chance, Defusing, Feed, Jump, NamePlate, PLACES, Scoreboard, Squad, squadOf, Vitals } from './hud/Hud'
 import { drawRadar } from './hud/radar'
 import { type Shelf, SkinsDialog } from './hud/Skins'
-import { Timeline } from './hud/Timeline'
+import { chanceAt, jumpAt, Rounds, Timeline } from './hud/Timeline'
 import { Question } from './Question'
 import { type Phase, type Playlist, Reel, ReelEnd } from './Reel'
 import { Cues } from './stage/cues'
@@ -164,6 +164,9 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     return all.filter((scene, index) => all.findIndex(({ tick, title }) => tick === scene.tick && title === scene.title) === index)
   }, [quiz, details, focus])
   const { from, to } = recording.rounds[round - 1]!
+  const near = asked || list || quiz ? undefined : own.find((each) => hud.tick >= each.tick - TICKS && hud.tick <= each.tick + CLIP_SHOWN_TICKS)
+  const scene = clip ?? near
+  const foes = useMemo(() => (scene ? foesOf(scene) : []), [scene])
 
   useEffect(() => {
     const isSmall = matchMedia('(pointer: coarse)').matches
@@ -207,22 +210,24 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     setPlaying(false)
   }
   const isCard = !!list && (phase === 'title' || phase === 'outro')
-  const latest = useRef({ round, playing, speed, mode, focus, seesThrough, questions, answered, until, finish, isCard, isReady, place, pictures })
-  latest.current = { round, playing, speed, mode, focus, seesThrough, questions, answered, until, finish, isCard, isReady, place, pictures }
+  const slowed = clip && phase === 'run' ? clip : null
+  const latest = useRef({ round, playing, speed, mode, focus, seesThrough, foes, slowed, questions, answered, until, finish, isCard, isReady, place, pictures })
+  latest.current = { round, playing, speed, mode, focus, seesThrough, foes, slowed, questions, answered, until, finish, isCard, isReady, place, pictures }
   useEffect(() => {
     let request = 0
     let last = performance.now()
     let told = 0
     const step = (now: number) => {
       request = requestAnimationFrame(step)
-      const { round, playing, speed, mode, focus, seesThrough, questions, answered, until, finish, isCard, isReady, place, pictures } = latest.current
+      const { round, playing, speed, mode, focus, seesThrough, foes, slowed, questions, answered, until, finish, isCard, isReady, place, pictures } = latest.current
       const isIdle = isReady && !playing && !stage.current?.isSteered && now - touched.current.at > CALM_MS
       if (isIdle && now - last < SLOW_MS) return
       const passed = Math.min(now - last, 100)
       last = now
+      const tempo = Number(speed) * (slowed ? tempoAt(slowed, clockRef.current) : 1)
       if (playing && isReady) {
         const before = clockRef.current
-        clockRef.current = Math.min(before + (passed / 1_000) * TICKS * Number(speed), Math.max(before, until))
+        clockRef.current = Math.min(before + (passed / 1_000) * TICKS * tempo, Math.max(before, until))
         const due = questions.find((scene) => scene.round === round && !answered.has(scene) && scene.tick - ASK_TICKS > before && scene.tick - ASK_TICKS <= clockRef.current)
         if (due) {
           setAsked(due)
@@ -231,8 +236,8 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
       }
       const tick = clockRef.current
       const { current: scene } = stage
-      const poses = scene ? scene.show({ round: round - 1, tick, mode, focus, seesThrough, isHeld: !playing }) : report.players.map((_, player) => story.poseOf(round - 1, player, tick))
-      if (scene) sound.current?.play(cues.next(round - 1, tick, poses, scene.ears.at, scene.rays), scene.ears, mode === 'eyes' ? focus : null, scene.rays, Number(speed))
+      const poses = scene ? scene.show({ round: round - 1, tick, mode, focus, seesThrough, foes, isHeld: !playing }) : report.players.map((_, player) => story.poseOf(round - 1, player, tick))
+      if (scene) sound.current?.play(cues.next(round - 1, tick, poses, scene.ears.at, scene.rays), scene.ears, mode === 'eyes' ? focus : null, scene.rays, tempo)
       if (radar.current) {
         const sideAt = (player: number) => sideOf(report, round, player)
         const isTurning = mode === 'eyes' || mode === 'follow'
@@ -450,9 +455,8 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   }
 
   const { tick, poses } = hud
-  const chance = shown.chances.findLast(([at]) => at <= tick)?.[1] ?? shown.chances[0]?.[1] ?? 0.5
+  const change = isCard ? null : jumpAt(shown, sideOf(report, round, focus), tick)
   const feed = report.kills.filter((kill) => kill.round === round && kill.tick <= tick && kill.tick > tick - KILL_SHOWN_TICKS)
-  const near = asked || list || quiz ? undefined : own.find((each) => tick >= each.tick - TICKS && tick <= each.tick + CLIP_SHOWN_TICKS)
   const score = report.rounds[round - 2]?.score ?? [0, 0]
   const isOver = tick >= shown.end
   const isBuying = tick < shown.live
@@ -486,14 +490,17 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
         <div className="relative flex items-start justify-center gap-2 max-md:gap-1">
           {squad(0)}
           <Scoreboard round={shown} count={report.rounds.length} score={isOver ? shown.score : score} tick={tick} isPlanted={isPlanted}>
-            <Chance value={chance} sides={shown.sides} />
+            <Chance value={chanceAt(shown, 't', tick)} sides={shown.sides} />
           </Scoreboard>
           {squad(1)}
         </div>
         <div className="relative mt-2 flex items-start justify-between gap-3">
           <Radar canvas={radar} isKnown={!!place && mode !== 'above'} />
-          <div className="absolute inset-x-0 top-0 flex justify-center">
-            <AnimatePresence>{isFree && !playing && <Held mode={mode} />}</AnimatePresence>
+          <div className="absolute inset-x-0 top-0 flex flex-col items-center gap-2">
+            <AnimatePresence>
+              {change !== null && <Jump key={change} change={change} />}
+              {isFree && !playing && <Held key="held" mode={mode} />}
+            </AnimatePresence>
           </div>
           <div className="flex min-w-0 flex-col items-end gap-2">
             <div className="pointer-events-auto flex gap-1 lg:absolute lg:-top-18 lg:right-0">
@@ -530,7 +537,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
             {near && <Remark key={`${near.round}-${near.tick}-${near.title}`} clip={near} />}
             {asked && <Question key={`${asked.round}-${asked.tick}-${asked.title}`} scene={asked} count={answered.size} all={questions.length} onDone={() => continueAfter(asked)} />}
           </AnimatePresence>
-          {list && phase !== 'done' && <Reel list={list} phase={phase} isReady={isReady} report={report} me={card.me} onTurn={turnClip} onStep={stepClip} onLeave={() => setList(null)} />}
+          {list && phase !== 'done' && <Reel list={list} phase={phase} isReady={isReady} isSlow={!!slowed && tempoAt(slowed, tick) < 0.9} isTight={isOpen} report={report} me={card.me} onTurn={turnClip} onStep={stepClip} onLeave={() => setList(null)} />}
           {isPlayerSeen && !asked && (
             <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2 px-3 max-sm:grid-cols-[1fr_auto]">
               <span className="justify-self-start">{pose?.alive && <Vitals pose={pose} />}</span>
@@ -550,7 +557,8 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
           )}
         </div>
         <Reveal show={isOpen} className="pointer-events-auto">
-          <div ref={bar} className="border-line bg-canvas/92 space-y-1.5 border-t px-3 pt-1.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+          <div ref={bar} className="border-line bg-canvas/92 space-y-1 border-t px-3 pt-1.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+            <Rounds report={report} round={round} good={clips.good} bad={clips.bad} onOpen={openRound} />
             <Timeline from={from} to={to} tick={tick} kills={report.kills.filter((kill) => kill.round === round)} clips={own} round={shown} focus={focus} report={report} onSeek={seek} onClip={({ start }) => seek(start)} />
             <div className="scroll-row flex items-center gap-2">
               <IconButton label="Vorige Runde" disabled={round === 1} onClick={() => openRound(round - 1)}>
@@ -604,21 +612,6 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
                   <SkipForward className="size-4" aria-hidden /> Nächste Frage
                 </Button>
               )}
-              <div className="ml-auto flex shrink-0 gap-1" aria-label="Runden">
-                {report.rounds.map((each) => (
-                  <button
-                    key={each.number}
-                    type="button"
-                    aria-label={`Runde ${each.number}, ${each.winner === 't' ? 'T' : 'CT'} gewinnt`}
-                    aria-current={each.number === round ? 'true' : undefined}
-                    onClick={() => openRound(each.number)}
-                    className={cx('money touch:h-9 touch:w-8 relative h-7 w-6 rounded-md text-[11px]', each.number === round ? 'bg-active text-ink font-semibold' : 'text-dim hover:bg-surface')}
-                  >
-                    {each.number}
-                    <span aria-hidden className={cx('absolute inset-x-1 bottom-0.5 h-0.5 rounded-full', SIDE_FILL[each.winner])} />
-                  </button>
-                ))}
-              </div>
             </div>
           </div>
         </Reveal>
@@ -645,7 +638,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="bg-canvas/78 absolute top-1/2 right-3 flex -translate-y-1/2 flex-col items-center rounded-full border border-white/8"
+            className="bg-canvas/78 absolute top-1/2 right-3 flex -translate-y-1/2 flex-col max-sm:top-2/5 items-center rounded-full border border-white/8"
           >
             <IconButton label="Näher (+)" className="text-soft" onClick={() => zoom(ZOOM_STEP)}>
               <Plus />

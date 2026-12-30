@@ -33,6 +33,9 @@ export function outcomeOf(card: Pick<MatchCard, 'score' | 'team'>): Outcome {
 
 export const placeName = (place: string) => place.replace('Topof', 'TopOf').replace(/([a-z])([A-Z])|([A-Z])([A-Z][a-z])/g, '$1$3 $2$4')
 
+export const killsOf = (count: number) => `${count} ${count === 1 ? 'Kill' : 'Kills'}`
+export const deathsOf = (count: number) => `${count} ${count === 1 ? 'Tod' : 'Tode'}`
+
 export const secondOf = ({ live }: Pick<MatchRound, 'live'>, tick: number) => (tick - live) / TICKS
 
 export function clock(seconds: number): string {

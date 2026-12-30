@@ -6,10 +6,9 @@ import { onRadar, useMapPicture, useMapPlace } from './maps'
 const CLOSEST = 0.3
 const EDGE = 0.05
 const WIDE = 1.9
-const CARD = { room: 0.3, middle: 0.37 }
-const THUMB = { room: 1, middle: 0.5 }
+const LOOKS = { big: { room: 0.42, across: 0.33, middle: 0.4 }, card: { room: 0.3, across: 0.5, middle: 0.37 }, thumb: { room: 1, across: 0.5, middle: 0.5 } }
 
-export function ClipMap({ map, kills, isGood, className }: { map: string; kills: readonly MatchKill[]; isGood: boolean; className?: string }) {
+export function ClipMap({ map, kills, look, className }: { map: string; kills: readonly MatchKill[]; look: keyof typeof LOOKS; className?: string }) {
   const place = useMapPlace(map)
   const isLower = place?.below != null && kills.length > 0 && kills.every(({ at }) => at[2] < place.below!)
   const { data } = useMapPicture(isLower ? `${map}_lower` : map)
@@ -18,16 +17,16 @@ export function ClipMap({ map, kills, isGood, className }: { map: string; kills:
   const points = spots.flatMap(({ from, at }) => (from ? [from, at] : [at]))
   const [left, right] = points.length ? [Math.min(...points.map((point) => point.left)), Math.max(...points.map((point) => point.left))] : [0, 1]
   const [top, bottom] = points.length ? [Math.min(...points.map((point) => point.top)), Math.max(...points.map((point) => point.top))] : [0, 1]
-  const { room, middle } = isGood ? CARD : THUMB
+  const { room, across, middle } = LOOKS[look]
   const width = Math.max(right - left + EDGE * 2, ((bottom - top + EDGE) / room) * WIDE, CLOSEST)
   const height = width / WIDE
-  const view = [(left + right - width) / 2, (top + bottom) / 2 - height * middle, width, height].map((part) => part * 1_000).join(' ')
+  const view = [(left + right) / 2 - width * across, (top + bottom) / 2 - height * middle, width, height].map((part) => part * 1_000).join(' ')
   const size = width * 1_000
   return (
     <svg aria-hidden viewBox={view} preserveAspectRatio="xMidYMid slice" className={cx('bg-canvas block', className)}>
       <image href={data} width={1_000} height={1_000} />
       {spots.map(({ from, at, victim }, index) => (
-        <g key={victim} className={isGood ? 'text-accent' : 'text-warn'}>
+        <g key={victim} className={look === 'thumb' ? 'text-warn' : 'text-accent'}>
           {from && (
             <motion.line
               x1={from.left * 1_000}

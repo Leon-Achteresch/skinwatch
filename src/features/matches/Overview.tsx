@@ -6,6 +6,7 @@ import { lazy, type ReactNode, Suspense, useMemo, useState } from 'react'
 import type { Area } from '@/bindings/Area'
 import type { MatchDetails } from '@/bindings/MatchDetails'
 import type { MatchPlayer } from '@/bindings/MatchPlayer'
+import type { MatchReport } from '@/bindings/MatchReport'
 import type { MomentKind } from '@/bindings/MomentKind'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Display'
@@ -15,9 +16,10 @@ import { cx } from '@/lib/cx'
 import { ClipMap } from './ClipMap'
 import { Grades } from './Grades'
 import { bestRound, type Clip, mistakesOf, notesOf, type Pattern, patternsOf, percent } from './highlights'
-import { clock, decimal, measured, secondOf, SIDE_NAMES, SIDE_TEXT, signed } from './model'
+import { clock, deathsOf, decimal, killsOf, measured, secondOf, SIDE_NAMES, SIDE_TEXT, signed } from './model'
 
 const WeaponIcon = lazy(() => import('./replay/hud/Hud').then((module) => ({ default: module.WeaponIcon })))
+const Feed = lazy(() => import('./replay/hud/Hud').then((module) => ({ default: module.Feed })))
 
 export type PlayClips = (kind: 'good' | 'bad', clips: readonly Clip[], at?: number) => void
 
@@ -142,7 +144,7 @@ function Highlights({ details: { report, card }, clips, player, onPlay }: { deta
       <Card className="flex items-center gap-3 p-4">
         <Trophy className="text-dim size-5 shrink-0" aria-hidden />
         <p className="text-soft">
-          Kein Highlight in diesem Match.{best && best.kills > 0 && ` ${player === card.me ? 'Deine beste' : 'Beste'} Runde: Runde ${best.number} mit ${best.kills} ${best.kills === 1 ? 'Kill' : 'Kills'}.`}
+          Kein Highlight in diesem Match.{best && best.kills > 0 && ` ${player === card.me ? 'Deine beste' : 'Beste'} Runde: Runde ${best.number} mit ${killsOf(best.kills)}.`}
         </p>
       </Card>
     )
@@ -159,7 +161,7 @@ function Highlights({ details: { report, card }, clips, player, onPlay }: { deta
         {clips.map((clip, index) => (
           <li key={`${clip.player}-${clip.round}-${clip.tick}`} className={cx('flex max-lg:w-72 max-lg:shrink-0 max-lg:snap-start', shapes[index])}>
             <Rise index={index} className="flex w-full">
-              <HighlightCard clip={clip} map={report.map} name={player === null ? report.players[clip.player]!.name : null} isBig={index === 0} onPlay={() => onPlay('good', clips, index)} />
+              <HighlightCard clip={clip} report={report} name={player === null ? report.players[clip.player]!.name : null} isBig={index === 0} onPlay={() => onPlay('good', clips, index)} />
             </Rise>
           </li>
         ))}
@@ -168,23 +170,28 @@ function Highlights({ details: { report, card }, clips, player, onPlay }: { deta
   )
 }
 
-function HighlightCard({ clip, map, name, isBig, onPlay }: { clip: Clip; map: string; name: string | null; isBig: boolean; onPlay: () => void }) {
+function HighlightCard({ clip, report, name, isBig, onPlay }: { clip: Clip; report: MatchReport; name: string | null; isBig: boolean; onPlay: () => void }) {
   return (
     <motion.article whileHover="hover" data-theme="dark" className="border-line text-ink hover:border-accent/60 relative isolate flex min-h-44 w-full flex-col max-lg:min-h-48 justify-between overflow-hidden rounded-2xl border p-3.5 transition-colors">
-      <ClipMap map={map} kills={clip.kills} isGood className="absolute inset-0 -z-10 size-full" />
+      <ClipMap map={report.map} kills={clip.kills} look={isBig ? 'big' : 'card'} className="absolute inset-0 -z-10 size-full" />
       <span aria-hidden className="from-canvas via-canvas/75 absolute inset-x-0 bottom-0 -z-10 h-3/4 bg-linear-to-t to-transparent" />
       <div className="flex items-start justify-between gap-2">
         <span className="bg-canvas/85 rounded-full px-2.5 py-1 text-[11px] leading-4 font-medium">
           Runde {clip.round}
           <span className={clip.isWon ? 'text-accent' : 'text-dim'}>, {clip.isWon ? 'gewonnen' : 'verloren'}</span>
         </span>
-        {clip.weapon && (
-          <Suspense fallback={null}>
-            <span className="bg-canvas/85 flex h-6 items-center rounded-full px-2.5">
-              <WeaponIcon weapon={clip.weapon} className={cx('w-auto', isBig ? 'h-4' : 'h-3.5')} />
+        <Suspense fallback={null}>
+          {clip.weapon && (
+            <span className={cx('bg-canvas/85 flex h-6 items-center rounded-full px-2.5', isBig && 'lg:hidden')}>
+              <WeaponIcon weapon={clip.weapon} className="h-3.5 w-auto" />
             </span>
-          </Suspense>
-        )}
+          )}
+          {isBig && (
+            <span className="max-lg:hidden">
+              <Feed kills={clip.kills} report={report} focus={null} />
+            </span>
+          )}
+        </Suspense>
       </div>
       <div className="flex items-end gap-3">
         <div className="min-w-0 flex-1">
@@ -252,7 +259,7 @@ function CostRow({ clip, map, time, onPlay }: { clip: Clip; map: string; time: s
   return (
     <motion.article whileHover="hover" className="border-line bg-surface hover:border-idle relative flex items-center gap-3.5 rounded-2xl border p-2.5 pr-4">
       <span data-theme="dark" className="relative block h-19 w-28 shrink-0 overflow-hidden rounded-xl max-sm:w-20">
-        {clip.kills.length ? <ClipMap map={map} kills={clip.kills} isGood={false} className="size-full" /> : <span className="bg-raised block size-full" />}
+        {clip.kills.length ? <ClipMap map={map} kills={clip.kills} look="thumb" className="size-full" /> : <span className="bg-raised block size-full" />}
         <span className={cx('text-warn absolute flex items-center justify-center', clip.kills.length ? 'bg-canvas/85 top-1.5 left-1.5 size-6 rounded-lg' : 'inset-0')}>
           <Icon className={clip.kills.length ? 'size-3.5' : 'size-6'} aria-hidden />
         </span>
@@ -385,7 +392,7 @@ function Scoreboard({ details: { report, card }, team, shown, onShow }: { detail
   const rows = report.players.flatMap((player, index) => (player.team === team ? [{ player, index }] : [])).sort((one, two) => two.player.stats.impact - one.player.stats.impact)
   return (
     <Card className="overflow-x-auto">
-      <table className="money w-full">
+      <table className="money w-full table-fixed">
         <caption className="px-4 pt-3.5 pb-1 text-left font-semibold">
           {card.team === null ? `Team ${team + 1}` : card.team === team ? 'Dein Team' : 'Gegner'}: {report.score[team]}
         </caption>
@@ -395,7 +402,7 @@ function Scoreboard({ details: { report, card }, team, shown, onShow }: { detail
               Spieler
             </th>
             {COLUMNS.map(({ label, title, wide }) => (
-              <th key={label} scope="col" title={title} className={cx('px-2 py-1.5 text-right font-normal last:pr-4', wide && 'max-md:hidden')}>
+              <th key={label} scope="col" title={title} className={cx('px-1 py-1.5 text-right font-normal md:px-2 md:last:w-23 md:last:pr-4', label.length === 1 ? 'w-8 md:w-14' : 'w-13 md:w-21', wide && 'max-md:hidden')}>
                 {label}
               </th>
             ))}
@@ -404,13 +411,13 @@ function Scoreboard({ details: { report, card }, team, shown, onShow }: { detail
         <tbody>
           {rows.map(({ player, index }) => (
             <tr key={player.steamId} className={cx('border-line hover:bg-raised relative border-t', index === shown && 'bg-raised')}>
-              <th scope="row" className="max-w-40 px-4 py-2 text-left font-medium max-md:max-w-26">
+              <th scope="row" className="px-4 py-2 text-left font-medium max-md:pr-1">
                 <button type="button" onClick={() => onShow(index)} className={cx('block w-full truncate text-left after:absolute after:inset-0', index === card.me && 'text-accent')}>
                   {player.name}
                 </button>
               </th>
               {COLUMNS.map(({ label, of, wide }) => (
-                <td key={label} className={cx('px-2 py-2 text-right whitespace-nowrap last:pr-4', wide && 'max-md:hidden')}>
+                <td key={label} className={cx('px-1 py-2 text-right whitespace-nowrap md:px-2 md:last:pr-4', wide && 'max-md:hidden')}>
                   {of(player)}
                 </td>
               ))}
@@ -462,7 +469,7 @@ function PlayerCard({ details: { report }, player, index }: { details: MatchDeta
             <div key={side} className="border-line rounded-xl border p-3">
               <p className={cx('font-semibold', SIDE_TEXT[side])}>{SIDE_NAMES[side]}</p>
               <p className="money text-soft text-xs">
-                {player.sides[place]!.kills} Kills, {player.sides[place]!.deaths} Tode, {decimal(player.sides[place]!.adr)} Schaden
+                {killsOf(player.sides[place]!.kills)}, {deathsOf(player.sides[place]!.deaths)}, {decimal(player.sides[place]!.adr)} Schaden
               </p>
             </div>
           ))}
@@ -497,7 +504,7 @@ function PlayerCard({ details: { report }, player, index }: { details: MatchDeta
                 <li key={weapon.name} className="flex justify-between gap-3">
                   <span className="truncate">{weapon.name}</span>
                   <span className="text-soft text-xs">
-                    {weapon.kills} Kills, {weapon.damage} Schaden{weapon.shots > 0 && `, ${Math.round((100 * weapon.hits) / weapon.shots)} % Treffer`}
+                    {killsOf(weapon.kills)}, {weapon.damage} Schaden{weapon.shots > 0 && `, ${Math.round((100 * weapon.hits) / weapon.shots)} % Treffer`}
                   </span>
                 </li>
               ))}

@@ -6,7 +6,7 @@ import { Badge, Card } from '@/components/ui/Display'
 import { OrderedRow } from '@/components/ui/Motion'
 import { cx } from '@/lib/cx'
 import { verdictOf } from './highlights'
-import { BUYS, ENDS, SIDE_FILL, SIDE_NAMES, SIDE_TEXT, sideOf } from './model'
+import { BUYS, ENDS, killsOf, SIDE_FILL, SIDE_NAMES, SIDE_TEXT, sideOf } from './model'
 
 export function Rounds({ details, player, onWatch }: { details: MatchDetails; player: number | null; onWatch: (round: number) => void }) {
   return (
@@ -120,7 +120,7 @@ function RoundRow({ details: { report, card }, round, player, onWatch }: { detai
             {round.site && <Bomb className="text-dim size-3" aria-label={`Bombe auf ${round.site}`} />}
             {round.score[0]}:{round.score[1]}
           </p>
-          <p className="text-dim whitespace-nowrap">{own ? `${BUYS[own.buy]}, ${own.kills} ${own.kills === 1 ? 'Kill' : 'Kills'}` : ENDS[round.reason]}</p>
+          <p className="text-dim whitespace-nowrap">{own ? `${BUYS[own.buy]}, ${killsOf(own.kills)}` : ENDS[round.reason]}</p>
         </div>
         <Play className="text-dim size-3.5 shrink-0 max-md:hidden" aria-hidden />
       </div>
