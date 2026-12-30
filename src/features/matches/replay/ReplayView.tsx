@@ -268,11 +268,13 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     if (list) setPhase('free')
     wake()
   }
+  const isResting = isCard || (list && phase === 'done')
   const stepFrame = (way: 1 | -1) => {
-    if (isCard || (list && phase === 'done')) return
+    if (isResting) return
     setPlaying(false)
     seek(Math.round(clockRef.current) + way * FRAME_TICKS)
   }
+  const skip = (way: 1 | -1) => !isResting && seek(clockRef.current + way * JUMP_TICKS)
   const zoom = (factor: number) => {
     stage.current?.zoom(factor)
     stir()
@@ -402,8 +404,8 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     if (event.key === 'Tab') wake()
     const isControl = event.target instanceof Element && event.target.closest('button, input')
     const actions: Record<string, () => void> = {
-      ArrowLeft: () => (event.shiftKey ? stepFrame(-1) : seek(clockRef.current - JUMP_TICKS)),
-      ArrowRight: () => (event.shiftKey ? stepFrame(1) : seek(clockRef.current + JUMP_TICKS)),
+      ArrowLeft: () => (event.shiftKey ? stepFrame(-1) : skip(-1)),
+      ArrowRight: () => (event.shiftKey ? stepFrame(1) : skip(1)),
       '+': () => zoom(ZOOM_STEP),
       '=': () => zoom(ZOOM_STEP),
       '-': () => zoom(1 / ZOOM_STEP),

@@ -41,7 +41,7 @@ export function strayAt({ kicks }: Recording, player: number, tick: number): Tur
 }
 
 export function recoilAt({ kicks, flinches = [], ticksPerSecond }: Recording, player: number, tick: number): Recoil | null {
-  if (!kicks) return null
+  if (!kicks?.length) return null
   const newest = <T extends [number, number, ...unknown[]]>(all: T[]) => {
     const found = all.findLast(([at, by]) => by === player && at <= tick)
     const since = found ? (tick - found[0]) / ticksPerSecond : LASTING

@@ -175,12 +175,12 @@ export function heading(ahead: number, left: number, count: number): [number, nu
 const lasts = (clips: Motion['clips'], name: string) => clips.get(name)?.duration ?? 0.7333
 
 export function beats(set: Motion, x: ArrayLike<number>, y: ArrayLike<number>, duck: ArrayLike<number>, perSecond: number): Float32Array {
-  const [idle, walk, run, sneak] = [lasts(set.clips, 'idle'), lasts(set.clips, 'walk_n'), lasts(set.clips, 'run_n'), lasts(set.clips, 'crouch_n')]
+  const [walk, run, sneak] = [lasts(set.clips, 'walk_n'), lasts(set.clips, 'run_n'), lasts(set.clips, 'crouch_n')]
   const out = new Float32Array(x.length)
   for (let frame = 1; frame < out.length; frame++) {
     const speed = Math.min(400, Math.hypot(x[frame]! - x[frame - 1]!, y[frame]! - y[frame - 1]!) * perSecond)
-    const up = speed < WALK ? mix(idle, walk, speed / WALK) : mix(walk, run, clamp((speed - WALK) / (RUN - WALK)))
-    out[frame] = out[frame - 1]! + 1 / perSecond / mix(up, mix(idle, sneak, clamp(speed / SNEAK)), duck[frame]!)
+    const up = speed < WALK ? mix(run, walk, speed / WALK) : mix(walk, run, clamp((speed - WALK) / (RUN - WALK)))
+    out[frame] = out[frame - 1]! + 1 / perSecond / mix(up, mix(run, sneak, clamp(speed / SNEAK)), duck[frame]!)
   }
   return out
 }

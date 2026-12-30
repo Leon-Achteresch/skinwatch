@@ -143,6 +143,8 @@ test('highlights play one after the other and end with a choice', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Fertig' }))
   const end = screen.getByRole('group', { name: 'Ende' })
   expect(within(end).getByText('Das waren 2 Highlights')).toBeInTheDocument()
+  await userEvent.keyboard('{ArrowLeft}{ArrowRight}')
+  expect(end).toBeInTheDocument()
   await userEvent.click(within(end).getByRole('button', { name: 'Fehler ansehen' }))
   expect(await screen.findByText(new RegExp(`^Fehler 1 von ${mistakesOf(details, 0).length}, `))).toBeInTheDocument()
 })

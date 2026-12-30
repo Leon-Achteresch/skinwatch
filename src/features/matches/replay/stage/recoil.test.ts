@@ -33,9 +33,9 @@ test('the camera follows a part of the aim, jumps with the shot and comes to res
 })
 
 test('a hit lifts the view of the victim', () => {
-  const hit = recoilAt(recording([], [[50, 3, -3]]), 3, 50)!
+  const hit = recoilAt(recording(SPRAY, [[50, 3, -3]]), 3, 50)!
   expect(hit.camera[0]).toBeCloseTo(-2.7)
-  expect(recoilAt(recording([], [[50, 3, -3]]), 3, 90)!.camera[0]).toBeCloseTo(0)
+  expect(recoilAt(recording(SPRAY, [[50, 3, -3]]), 3, 90)!.camera[0]).toBeCloseTo(0)
 })
 
 test('a bullet leaves with the stray of its own shot, older recordings know none', () => {
@@ -43,4 +43,5 @@ test('a bullet leaves with the stray of its own shot, older recordings know none
   expect(strayAt(recording(SPRAY), 1, 140)).toBeNull()
   expect(strayAt(recording(), 1, 125)).toBeNull()
   expect(recoilAt(recording(), 1, 125)).toBeNull()
+  expect(recoilAt(recording([]), 1, 125)).toBeNull()
 })

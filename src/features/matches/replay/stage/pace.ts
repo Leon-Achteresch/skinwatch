@@ -7,11 +7,12 @@ const LEVELS = [
   { share: 1, hasExtras: true }, { share: 1, hasExtras: false }, { share: 0.8, hasExtras: false },
   { share: 0.64, hasExtras: false }, { share: 0.51, hasExtras: false }, { share: 0.41, hasExtras: false },
 ] as const
+const EXTRAS = 1
 
 export class Pace {
   level = 0
   private gaps: number[] = []
-  private before = Infinity
+  private best = { level: 0, mean: Infinity }
   private isDone = false
 
   constructor(private readonly apply: () => void) {}
@@ -28,14 +29,15 @@ export class Pace {
     const mean = usual.reduce((sum, gap) => sum + gap, 0) / usual.length
     this.gaps = []
     if (mean < SLOW_MS) {
-      this.before = Infinity
+      this.best = { level: this.level, mean: Infinity }
       return
     }
-    const hasHelped = mean < this.before * GAIN
-    this.isDone = !hasHelped || this.level === LEVELS.length - 1
-    if (this.isDone && hasHelped) return
-    this.before = mean
-    this.level += hasHelped ? 1 : -1
+    const hasHelped = mean < this.best.mean * GAIN
+    if (hasHelped) this.best = { level: this.level, mean }
+    this.isDone = this.level === LEVELS.length - 1 || !(hasHelped || this.level === EXTRAS)
+    const next = this.isDone ? this.best.level : this.level + 1
+    if (next === this.level) return
+    this.level = next
     this.apply()
   }
 }

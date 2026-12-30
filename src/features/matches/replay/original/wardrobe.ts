@@ -196,8 +196,9 @@ export class Wardrobe {
         return shape ? [[name, { geometry: shape.geometry, material: await this.plain(shape.call, skins.load, false) }] as const] : []
       })),
     ])
-    if (this.isGone) return pictures.drop()
-    this.dropSheets = pictures.drop
+    const drop = () => [pictures, skins].forEach((each) => each.drop())
+    if (this.isGone) return drop()
+    this.dropSheets = drop
     const hearth: Hearth = (this.hearth = { book, names, sheets, casings: new Map(casings.flat()), ground: null, powder: null })
     const { ground: plan, blast } = book
     if (!plan) return
