@@ -1,5 +1,5 @@
 import { DISTRICT, district, FLOOR, HOUSE, pick, scramble, THING } from './build'
-import { LAYERS, type Mood, type Skin } from './moods'
+import { BAKED_OUTER, LAYERS, type Mood, type Skin } from './moods'
 import type { Lit } from './pack'
 
 const CELL = 32
@@ -83,7 +83,7 @@ export function mend({ position, index, skin, light }: Pick<Lit, 'position' | 'i
   const outer = new Float32Array(count)
   const low = new Float32Array(count * 3).fill(Infinity)
   const high = new Float32Array(count * 3).fill(-Infinity)
-  const isOuter = new Set([...mood.walls, ...mood.ground].map(([, tint]) => tint))
+  const isOuter = new Set([...BAKED_OUTER, ...[...mood.walls, ...mood.ground].map(([, tint]) => tint)])
   const lowest = new Map<number, number>()
   for (let face = 0; face < faces; face++) {
     const root = find(index[face * 3]!)
