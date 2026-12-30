@@ -1,4 +1,4 @@
-import { BellRing, Bot, CircleUserRound, Download, Fingerprint, Gem, Hammer, House, LayoutDashboard, ListChecks, LockKeyholeOpen, type LucideIcon, MousePointerClick, PackageOpen, Palette, PanelLeft, Repeat2, ShieldCheck, SlidersHorizontal, Sparkles, Sticker, Store, SunMoon, Swords, Target, ThumbsUp, Trophy, UserCheck } from 'lucide-react'
+import { BellRing, Bot, CircleUserRound, Clapperboard, Crosshair, Download, Fingerprint, Gem, Hammer, House, LayoutDashboard, ListChecks, LockKeyholeOpen, type LucideIcon, MousePointerClick, PackageOpen, Palette, PanelLeft, Repeat2, ShieldCheck, SlidersHorizontal, Sparkles, Sticker, Store, SunMoon, Swords, Target, ThumbsUp, Trophy, UserCheck } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useSyncExternalStore } from 'react'
 import { Dots } from '@/components/ui/Effects'
@@ -7,6 +7,15 @@ import { Dialog, DialogHeader } from '@/components/ui/Overlay'
 import { cx } from '@/lib/cx'
 
 const RELEASES: { version: string; news: { icon: LucideIcon; title: string; text: string }[] }[] = [
+  {
+    version: '0.10.0',
+    news: [
+      { icon: Crosshair, title: 'Dein Fadenkreuz, eure Skins', text: 'Die 3D-Ansicht nimmt das Fadenkreuz aus der Demo und zeigt, was jeder wirklich trug: Waffe, Messer und Handschuhe.' },
+      { icon: Clapperboard, title: 'Deine Highlights als Film', text: 'Ein Klick, und deine besten Szenen laufen hintereinander. Deine Fehler genauso, jeder mit Tipp.' },
+      { icon: ThumbsUp, title: 'Gut und schlecht sofort sehen', text: 'Oben im Match steht, was Runden gewonnen und was Runden gekostet hat, mit deinen Noten.' },
+      { icon: Sparkles, title: 'Neuer Look in 3D', text: 'Neue Waffen, Figuren und Wände, echtes Mündungsfeuer, weicher Rauch und Einschläge mit Staub.' },
+    ],
+  },
   {
     version: '0.8.1',
     news: [{ icon: Download, title: 'Matches kommen von selbst', text: 'Hol sie in der Mac-App einmal von Steam. Danach lädt Skinwatch neue Matches von selbst, fünf gleichzeitig. Fertige kannst du sofort öffnen.' }],

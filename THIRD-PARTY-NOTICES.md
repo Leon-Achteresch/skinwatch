@@ -33,6 +33,10 @@ SOFTWARE.
 
 `demo/` liest Demos mit dem Parser aus https://github.com/dannycake/cs2-demoviewer (Copyright (c) 2026 dannycake), der auf https://github.com/LaihoE/demoparser aufbaut. Beide stehen unter der MIT-Lizenz mit dem Text oben.
 
+## Fadenkreuz-Codes
+
+`src/features/matches/replay/crosshair.ts` liest die Fadenkreuz-Codes aus der Demo mit eigenem Code. Das Format beschreiben https://github.com/akiver/csgo-sharecode (Copyright (c) 2017-present AkiVer) und https://github.com/JDD310/CS2-Crosshair-Converter (Copyright (c) 2026 John Dennis), beide MIT-Lizenz.
+
 ## steam-vent
 
 Der Server spricht mit Steam über https://codeberg.org/steam-vent/steam-vent (Copyright (c) Robin Appelman), MIT-Lizenz mit dem Text oben.

@@ -19,7 +19,7 @@ Ausprobieren: [skinwatch.leon-achteresch.de](https://skinwatch.leon-achteresch.d
 | Marktplätze | welche Seiten gerade Preise liefern und welche Gebühren gelten |
 | Loadout, Anprobe | Ausrüstung für beide Seiten planen und in 3D ansehen, passende Farben zuerst |
 | Vorschläge | deine KI zieht dir Looks an, du bewertest jedes Teil und sie bekommt deine Antwort |
-| Matches | Demos deiner Spiele: alle Werte, jeder Fehler als Szene in 3D, Trainingsplan, Vergleich mit Profis und Notizen deiner KI |
+| Matches | Demos deiner Spiele: Highlights und Fehler als Szenen in 3D, Noten, Trainingsplan, Vergleich mit Profis und Notizen deiner KI |
 | Profil | Name, Bild, Lieblingsskin, Zahlen und Abzeichen |
 | Einstellungen | Konto, Geräte, Sicherheit, KI-Zugang, Mitteilungen, hell oder dunkel, Datenexport |
 
@@ -202,7 +202,7 @@ Die Dateien dafür baust du selbst, sie gehören Valve und liegen nicht im Repo.
 
 1. In der Mac-App unter „Matches“ auf „Von Steam holen“ klicken und einmal bei Steam anmelden, im Browser „Neue Matches von selbst laden“ einschalten, oder eine Demo (`.dem`, `.dem.bz2`) in das Fenster ziehen.
 2. Auswählen, wer du bist. Mit verbundenem Steam-Konto weiß Skinwatch das selbst.
-3. Unter „Szenen“ einen Fehler antippen, dann läuft die Stelle in 3D. „Üben“ hält vor jedem Fehler an und fragt, was besser wäre.
+3. Oben im Match stehen deine Highlights und deine Fehler. Ein Klick spielt die Szenen in 3D hintereinander ab. „Üben“ hält vor jedem Fehler an und fragt, was besser wäre.
 
 In der 3D-Ansicht siehst du das Match aus den Augen jedes Spielers, von hinten, im freien Flug oder von oben:
 
@@ -212,12 +212,17 @@ In der 3D-Ansicht siehst du das Match aus den Augen jedes Spielers, von hinten, 
 | Leertaste, Pfeil links und rechts | anhalten, 3 Sekunden springen |
 | `N`, `P` | nächste, vorige Runde |
 | `V` | Kamera wechseln |
+| `H`, `E` | nur Highlights, nur Fehler abspielen |
+| `,` und `.` | vorige, nächste Szene |
+| `I` | Skins des Spielers |
 | `X`, `M`, `F` | Spieler durch Wände sehen, Ton, Vollbild |
 
-Waffen, Figuren, Oberflächen, Himmel, Anzeige und Töne sind selbst gebaut und werden auf dem Gerät berechnet. Aus dem Spiel stammen nur die Form der Karten und die Übersichtsbilder.
+Fadenkreuz, Waffen-Skins, Messer und Handschuhe jedes Spielers stehen in der Demo. Die Waffe in der Hand trägt die Farben des Skins, ein Klick auf den Skin öffnet ihn in der echten 3D-Ansicht.
+
+Waffen, Figuren, Oberflächen, Himmel, Anzeige und Töne sind selbst gebaut und werden auf dem Gerät berechnet. Aus dem Spiel stammen nur die Form der Karten, die Übersichtsbilder und die Bilder der Skins.
 
 - Eine Demo, die du selbst öffnest oder die Mac-App lädt, wird auf deinem Gerät ausgewertet. Zum Server gehen nur Werte und eine kleine Aufzeichnung, zusammen meist unter 3 MB. Darin stehen auch Namen und Steam-IDs der Mitspieler.
-- Steam behält Demos etwa 30 Tage. Die Mac-App lädt fünf Demos gleichzeitig, pro Abruf höchstens 60 neue. Fertige Matches lassen sich sofort öffnen. Nach der ersten Anmeldung holt sie neue Matches beim Öffnen von „Matches“ selbst, höchstens alle 6 Stunden. Gelöschte Matches kommen nur mit „Von Steam holen“ wieder, solange Steam sie noch anbietet.
+- Steam behält Demos etwa 30 Tage. Die Mac-App lädt fünf Demos gleichzeitig, pro Abruf höchstens 60 neue. Fertige Matches lassen sich sofort öffnen. Nach der ersten Anmeldung holt sie neue Matches beim Öffnen von „Matches“ selbst, höchstens alle 6 Stunden. Gelöschte Matches kommen nur mit „Von Steam holen“ wieder, solange Steam sie noch anbietet. Lernt der Demo-Leser etwas Neues, liest sie die zehn neuesten Matches einmal neu ein. Notizen und Titel bleiben.
 - Gespeichert werden 300 Matches, für die 60 neuesten auch die 3D-Aufzeichnung. Weitere Konten haben 60 und 15.
 - Matches liegen als Dateien im Ordner `matches` des Kontos im Volume `data`. Sie stehen nicht in der täglichen Kopie, nicht in Postgres und nicht im Datenexport.
 - Karten und Wände für 3D und Sichtlinien holt `viewer3d/pipeline/maps.mjs`, Flächen und Licht rechnet `viewer3d/pipeline/light.ts` vor, siehe `viewer3d/README.md`. Ohne sie fehlen Karte und Wände, und die Sichtlinien kommen ungenauer aus der Demo selbst.
