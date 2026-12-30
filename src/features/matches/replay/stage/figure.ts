@@ -1,5 +1,7 @@
 import { Bone, CanvasTexture, CircleGeometry, GreaterDepth, Group, type Material, Matrix4, Mesh, MeshBasicMaterial, RingGeometry, type Scene, Skeleton, SkinnedMesh, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three'
-import { type Air, type Around, newAround, newDyes, thingMaterial } from '../world/shading'
+import { Actor } from '../original/actor'
+import type { Outside } from '../original/cast'
+import { type Air, type Around, inWorld, newAround, newDyes, thingMaterial } from '../world/shading'
 import { bodyOf, BONES, type BoneName, dye, FORE, type Outfit, REST } from './body'
 import { factsOf, type GunLook, modelOf } from './guns'
 import { dress, type Posture } from './posture'
@@ -83,6 +85,7 @@ export class Figure {
   private readonly bones: Record<BoneName, Bone>
   private readonly tint: MeshBasicMaterial
   private readonly material: Material
+  private readonly actor: Actor
 
   constructor(scene: Scene, front: Scene, air: Air, name: string, private readonly isMe: boolean) {
     const bones = BONES.map(() => new Bone())
@@ -122,13 +125,14 @@ export class Figure {
     line.renderOrder = 4
     sight.renderOrder = 3
     this.ring.add(line, sight)
-    this.root.add(this.body, this.ghost, this.gun, this.second)
+    this.actor = new Actor((material) => inWorld(material, air, this.around, false), this.tint, ORDER)
+    this.root.add(this.body, this.ghost, this.gun, this.second, this.actor.root)
     this.signs.add(this.label, this.ring)
     scene.add(this.root)
     front.add(this.signs)
   }
 
-  show(posture: Posture, outfit: Omit<Outfit, 'isMe'>, { name, look, gloves }: Holding, { isAlive, isOwn, hasLabel, hasRing, isFocused, isGhost, unit, away, yaw }: Showing) {
+  show(posture: Posture, outfit: Omit<Outfit, 'isMe'>, { name, look, gloves }: Holding, { isAlive, isOwn, hasLabel, hasRing, isFocused, isGhost, unit, away, yaw }: Showing, outside: Outside | null = null) {
     this.root.visible = this.signs.visible = true
     const geometry = bodyOf({ ...outfit, isMe: this.isMe })
     this.body.geometry = this.ghost.geometry = geometry
@@ -146,10 +150,14 @@ export class Figure {
     this.second.visible = hold === 'twin'
     if (this.second.visible) this.second.matrix.copy(posture.gun).setPosition(wrist.set(3, 0.2, 1.05).applyMatrix4(posture.hands[1]))
     this.gun.matrixWorldNeedsUpdate = this.second.matrixWorldNeedsUpdate = true
+    this.body.visible = this.gun.visible = !outside
+    if (outside) this.second.visible = false
+    if (outside) this.actor.show(outside.body, outside.gun, outside.limbs, outside.names, outside.world, outside.at, { isUnseen: isOwn && isAlive, isGhost: isGhost && isAlive, isSilenced: outside.isSilenced })
+    else this.actor.hide()
     for (const material of [this.material, this.steel.material]) material.colorWrite = material.depthWrite = !(isOwn && isAlive)
     const color = this.isMe ? ME : SIDE_COLORS[outfit.side]
     this.tint.color.set(color)
-    this.ghost.visible = isGhost && isAlive
+    this.ghost.visible = isGhost && isAlive && !outside
     this.label.visible = hasLabel && isAlive
     this.label.position.copy(posture.at.head).z += 15
     this.label.scale.set((LABEL * unit * 512) / 96, LABEL * unit, 1)
@@ -173,5 +181,6 @@ export class Figure {
     this.steel.material.dispose()
     this.tint.dispose()
     this.body.skeleton.dispose()
+    this.actor.dispose()
   }
 }

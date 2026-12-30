@@ -27,6 +27,7 @@ export interface Posture {
   feet: [Vector3, Vector3]
   hands: [Matrix4, Matrix4]
   gun: Matrix4
+  muzzle?: Vector3
 }
 
 export interface Doing {
