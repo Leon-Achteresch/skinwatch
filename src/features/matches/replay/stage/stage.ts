@@ -49,8 +49,10 @@ const PLANT = 205
 const JUMP = 48
 const HURT = 44
 const FLY = 620
-const FLASH_LIGHT = 5
+const FLASH_LIGHT = 2.6
+const FLASH_POWER = 720
 const NEVER = Infinity
+const WISP = 26
 const OVERVIEW = 3_800
 const BACK = new Vector3(0, -1_900, 3_300).normalize()
 const UPWARD = new Vector3(0, 3_300, 1_900).normalize()
@@ -81,6 +83,7 @@ export class Stage {
   private readonly renderer: WebGLRenderer
   private readonly scene = new Scene()
   private readonly inner = new Scene()
+  private readonly front = new Scene()
   private readonly camera = new PerspectiveCamera(FOV, 1, 2, 30_000)
   private readonly close = new PerspectiveCamera(FOV_HANDS, 1, 0.4, 400)
   private readonly orbit = new PerspectiveCamera()
@@ -91,7 +94,7 @@ export class Stage {
   private readonly effects: Effects
   private readonly view: ViewModel
   private readonly flash: Puffs
-  private readonly light = new PointLight(0xffb45e, 0, 420, 1.6)
+  private readonly light = new PointLight(0xffc27a, 0, 420, 1.6)
   private readonly lit = newAround()
   private readonly near = newAround()
   private readonly screen: Screen
@@ -133,11 +136,13 @@ export class Stage {
     for (const camera of [this.camera, this.close, this.orbit]) camera.up.set(0, 0, 1)
     this.world = new World(report.map, scene, Math.min(isSmall ? 4 : 8, renderer.capabilities.getMaxAnisotropy()), !isSmall)
     const { mood, air, detail } = this.world
+    const front = this.screen.behind.uDepth.value ? this.front : scene
     this.reflect()
     canvas.addEventListener('webglcontextrestored', this.reflect)
-    this.figures = report.players.map(({ name }, index) => new Figure(scene, air, name, index === me))
-    this.effects = new Effects(air, detail, this.story, (x, y, z, into) => this.world.around(x, y, z, into), mood.sun)
+    this.figures = report.players.map(({ name }, index) => new Figure(scene, front, air, name, index === me))
+    this.effects = new Effects(air, detail, this.story, (x, y, z, into) => this.world.around(x, y, z, into), mood.sun, this.screen.behind)
     scene.add(this.effects.group, this.light)
+    front.add(this.effects.front)
     this.view = new ViewModel(thingMaterial({ blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: ZeroFactor }, air, this.lit))
     this.flash = new Puffs(air, detail, 24)
     const sun = new SunLight(new Color(...mood.sunlight), Math.PI)
@@ -221,6 +226,7 @@ export class Stage {
         worker.terminate()
         this.renderer.setRenderTarget(this.screen.world)
         this.renderer.compile(this.scene, this.camera)
+        this.renderer.compile(this.front, this.camera)
         this.renderer.compile(this.inner, this.close)
         this.renderer.setRenderTarget(null)
       }
@@ -333,15 +339,27 @@ export class Stage {
   private hands(player: number, pose: Pose, tick: number) {
     const doing = this.doingOf(player, pose, tick)
     const { facts, sinceShot } = doing
-    this.view.show(pose, pose.weapon, this.outfitOf(player, pose.helmet), this.movesOf(player, pose, tick, doing), (pose.skin && this.looks.get(pose.skin)) ?? null)
+    const moves = this.movesOf(player, pose, tick, doing)
+    const { shells } = moves
+    this.view.show(pose, pose.weapon, this.outfitOf(player, pose.helmet), moves, (pose.skin && this.looks.get(pose.skin)) ?? null)
     this.flash.begin(tick)
-    if (sinceShot < 2.2 && !facts.quiet && facts.hold !== 'zap') {
-      const seed = chance(tick - sinceShot)
-      const at = this.view.muzzle.clone().applyMatrix4(this.view.root.matrix)
-      const bright = 1 - sinceShot / 2.6
-      this.flash.add('star', at.x, at.y, at.z, 2.6 + facts.kick * 0.9 + seed, seed * 6.3, [5.2, 3.4, 1.4], bright * 0.9, seed)
-      this.flash.add('glow', at.x, at.y, at.z, 7.5 + facts.kick * 2.4, 0, [4.2, 1.6, 0.34], bright * 0.34, 0)
+    if (facts.hold === 'zap' || !facts.spare) return
+    const [at, ahead] = [this.view.muzzle.clone().applyMatrix4(this.view.root.matrix), aimOf(pose.yaw, pose.pitch).ahead]
+    for (const [index, { since, seed }] of shells.entries()) {
+      if (since < 1 || since > WISP || index > 2) continue
+      const drift = at.clone().addScaledVector(ahead, 1 + since * 0.06)
+      this.flash.add('dust', drift.x, drift.y, drift.z + since * 0.05, 1.2 + since * 0.14, seed * 6.3, [0.8, 0.8, 0.82], 0.16 * (1 - since / WISP), seed)
     }
+    if (sinceShot > 2.2 || facts.quiet) return
+    const seed = chance(tick - sinceShot)
+    const bright = 1 - sinceShot / 2.6
+    const size = 1.9 + facts.kick * 0.65 + seed * 0.7
+    for (const [step, share] of [[0, 1], [0.8, 0.7], [1.5, 0.42]] as const) {
+      const spot = at.clone().addScaledVector(ahead, size * step)
+      this.flash.add('star', spot.x, spot.y, spot.z, size * share, chance(seed + step) * 6.3, [5.2, 3.4, 1.4], bright * 0.9, chance(seed * 3 + step))
+    }
+    this.flash.add('glow', at.x, at.y, at.z, size * 2.5, 0, [4.2, 1.6, 0.34], bright * 0.2, 0)
+    for (const side of ['uAbove', 'uBelow'] as const) this.lit[side].value.add(new Color(0.62, 0.4, 0.14).multiplyScalar(bright))
   }
 
   private aim(at: Vector3, yaw: number, pitch: number, roll = 0) {
@@ -571,7 +589,7 @@ export class Stage {
     for (const { tick: at, facts, eyes, ahead } of this.story.shotsIn(round, this.world.rays)) {
       if (at > tick) break
       if (tick - at > FLASH_LIGHT || facts.quiet || facts.hold === 'zap') continue
-      const strong = 1_300 * (1 - (tick - at) / FLASH_LIGHT)
+      const strong = FLASH_POWER * (1 - (tick - at) / FLASH_LIGHT)
       if (eyes.distanceTo(this.camera.position) > 1_400 || strong < this.light.intensity) continue
       this.light.intensity = strong
       this.light.position.copy(eyes).addScaledVector(ahead, 34)
@@ -619,6 +637,7 @@ export class Stage {
     renderer.render(this.scene, camera)
     screen.darken(camera)
     renderer.autoClear = false
+    if (this.front.children.length) renderer.render(this.front, camera)
     if (isInside && !(pose!.zoom && factsOf(pose!.weapon).zooms)) {
       close.position.copy(camera.position)
       close.quaternion.copy(camera.quaternion)

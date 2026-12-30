@@ -64,12 +64,13 @@ export class Figure {
   private readonly body: SkinnedMesh
   private readonly ghost: SkinnedMesh
   private readonly ring = new Group()
+  private readonly signs = new Group()
   private readonly paints: MeshBasicMaterial[]
   private readonly bones: Record<BoneName, Bone>
   private readonly tint: MeshBasicMaterial
   readonly material: Material
 
-  constructor(scene: Scene, air: Air, name: string, private readonly isMe: boolean) {
+  constructor(scene: Scene, front: Scene, air: Air, name: string, private readonly isMe: boolean) {
     const bones = BONES.map(() => new Bone())
     for (const bone of bones) bone.matrixAutoUpdate = bone.matrixWorldAutoUpdate = false
     this.bones = Object.fromEntries(BONES.map((bone, index) => [bone, bones[index]!])) as Record<BoneName, Bone>
@@ -101,12 +102,14 @@ export class Figure {
     line.renderOrder = 4
     sight.renderOrder = 3
     this.ring.add(line, sight)
-    this.root.add(this.body, this.ghost, this.gun, this.label, this.ring)
+    this.root.add(this.body, this.ghost, this.gun)
+    this.signs.add(this.label, this.ring)
     scene.add(this.root)
+    front.add(this.signs)
   }
 
   show(posture: Posture, outfit: Omit<Outfit, 'isMe'>, weapon: string, { isAlive, hasLabel, hasRing, isFocused, isGhost, unit, away, yaw }: Showing) {
-    this.root.visible = true
+    this.root.visible = this.signs.visible = true
     const geometry = bodyOf({ ...outfit, isMe: this.isMe })
     this.body.geometry = this.ghost.geometry = geometry
     dress(this.bones, posture)
@@ -129,7 +132,7 @@ export class Figure {
   }
 
   hide() {
-    this.root.visible = false
+    this.root.visible = this.signs.visible = false
   }
 
   dispose() {

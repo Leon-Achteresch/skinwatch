@@ -1,5 +1,6 @@
 import { AdditiveBlending, DepthTexture, HalfFloatType, LinearFilter, Mesh, NearestFilter, NoBlending, NoToneMapping, OrthographicCamera, type PerspectiveCamera, PlaneGeometry, RGFormat, Scene, ShaderMaterial, type Texture, UnsignedByteType, UnsignedIntType, Vector2, Vector4, type WebGLRenderer, WebGLRenderTarget } from 'three'
 import type { Mark } from '../crosshair'
+import type { Behind } from './puffs'
 
 const CORNERS = 'out vec2 vAt; void main() { vAt = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }'
 const SMOOTHING = 4
@@ -222,6 +223,7 @@ export class Screen {
     uDead: { value: 0 },
   }
   readonly world: WebGLRenderTarget
+  readonly behind: Behind = { uDepth: { value: null }, uLens: { value: new Vector4() }, uIsSoft: { value: 0 } }
   hasExtras = true
   private readonly scene = new Scene()
   private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
@@ -242,7 +244,8 @@ export class Screen {
     if (hasDepth && canGlow) {
       this.world.depthTexture = new DepthTexture(1, 1, UnsignedIntType)
       this.shades = [NearestFilter, LinearFilter].map((filter) => new WebGLRenderTarget(1, 1, { type, format: RGFormat, depthBuffer: false, minFilter: filter, magFilter: filter }))
-      this.shade = plain(SHADE, { uDepth: { value: this.world.depthTexture }, uLens: { value: new Vector4() } })
+      this.behind.uDepth.value = this.world.depthTexture
+      this.shade = plain(SHADE, { uDepth: this.behind.uDepth, uLens: this.behind.uLens })
       this.soften = plain(SOFTEN, { uFrom: { value: this.shades[0]!.texture } })
     } else this.shade = this.soften = null
     this.finish = plain(FINISH, this.look)
@@ -282,11 +285,13 @@ export class Screen {
   }
 
   darken({ fov, aspect, near, far }: PerspectiveCamera) {
-    this.look.uShading.value = 0
+    const { uIsSoft, uLens } = this.behind
+    this.look.uShading.value = uIsSoft.value = 0
     if (!this.shade || !this.soften || !this.world.resolveDepthBuffer) return
     const [first, second] = this.shades as [WebGLRenderTarget, WebGLRenderTarget]
     const tall = Math.max(LEAST_LENS, Math.tan((fov * Math.PI) / 360))
-    this.shade.uniforms.uLens!.value.set(tall * aspect, tall, near, far)
+    uLens.value.set(tall * aspect, tall, near, far)
+    uIsSoft.value = 1
     this.pass(this.shade, first)
     this.pass(this.soften, second, first)
     this.look.uShade.value = second.texture

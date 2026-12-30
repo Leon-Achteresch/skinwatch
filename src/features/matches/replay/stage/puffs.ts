@@ -1,4 +1,4 @@
-import { AddEquation, BufferAttribute, type Camera, CustomBlending, type DataArrayTexture, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, Vector3, ZeroFactor } from 'three'
+import { AddEquation, BufferAttribute, type Camera, CustomBlending, type DataArrayTexture, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector3, Vector4, ZeroFactor } from 'three'
 import { AIR, type Air } from '../world/shading'
 
 const MOST = 3_000
@@ -6,6 +6,14 @@ const MOST = 3_000
 export const KIND = { smoke: 0, flame: 1, glow: 2, star: 3, dust: 4, blaze: 5 } as const
 export type Kind = keyof typeof KIND
 export type Rgb = readonly [number, number, number]
+
+export interface Behind {
+  uDepth: { value: Texture | null }
+  uLens: { value: Vector4 }
+  uIsSoft: { value: number }
+}
+
+const nothingBehind = (): Behind => ({ uDepth: { value: null }, uLens: { value: new Vector4() }, uIsSoft: { value: 0 } })
 
 export const chance = (seed: number) => {
   const value = Math.sin(seed * 127.1 + 311.7) * 43_758.5453
@@ -24,7 +32,7 @@ export class Puffs {
   private readonly ahead = new Vector3()
   private readonly time = { value: 0 }
 
-  constructor(air: Air, detail: { value: DataArrayTexture | null }, private readonly most = MOST, isSolid = true) {
+  constructor(air: Air, detail: { value: DataArrayTexture | null }, private readonly most = MOST, isSolid = true, behind = nothingBehind()) {
     this.center = new Float32Array(most * 3)
     this.shape = new Float32Array(most * 4)
     this.tone = new Float32Array(most * 4)
@@ -39,7 +47,7 @@ export class Puffs {
     geometry.instanceCount = 0
     this.mesh = new Mesh(geometry, new ShaderMaterial({
       transparent: true, depthWrite: false, depthTest: isSolid, side: DoubleSide, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
-      uniforms: { ...air, uDetail: detail, uTime: this.time },
+      uniforms: { ...air, ...behind, uDetail: detail, uTime: this.time },
       vertexShader: /* glsl */ `
         in vec3 center;
         in vec4 shape;
@@ -49,6 +57,8 @@ export class Puffs {
         out vec3 vSpot;
         out vec3 vRight;
         out vec3 vUp;
+        out float vFar;
+        flat out float vSoft;
         flat out float vKind;
         flat out float vSeed;
         void main() {
@@ -72,17 +82,24 @@ export class Puffs {
           vTone = tone;
           if (vKind < 0.5 || vKind > 3.5) vTone.a *= smoothstep(size * 0.25, size * 1.25, near);
           view.z += min(size * 0.35, near * 0.3);
+          vFar = -view.z;
+          vSoft = size * 0.7;
           gl_Position = projectionMatrix * view;
         }`,
       fragmentShader: /* glsl */ `
         precision highp sampler2DArray;
         uniform sampler2DArray uDetail;
+        uniform highp sampler2D uDepth;
+        uniform vec4 uLens;
+        uniform float uIsSoft;
         uniform float uTime;
         in vec2 vAt;
         in vec4 vTone;
         in vec3 vSpot;
         in vec3 vRight;
         in vec3 vUp;
+        in float vFar;
+        flat in float vSoft;
         flat in float vKind;
         flat in float vSeed;
         ${AIR}
@@ -131,6 +148,10 @@ export class Puffs {
             float heat = clamp(vTone.r * 1.75 - 0.3 - (cloud - 0.5) * 2.6 - far * 0.35, 0.0, 1.0);
             vec3 fire = mix(vec3(0.62, 0.07, 0.01), mix(vec3(2.2, 0.58, 0.06), vec3(4.6, 2.7, 0.8), smoothstep(0.5, 1.0, heat)), smoothstep(0.05, 0.55, heat));
             light = mix(soot, fire, smoothstep(0.0, 0.3, heat));
+          }
+          if (uIsSoft > 0.5) {
+            float wall = uLens.z * uLens.w / (uLens.w - texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).x * (uLens.w - uLens.z));
+            alpha *= clamp((wall - vFar) / vSoft, 0.0, 1.0);
           }
           if (alpha < 0.004) discard;
           if (solid > 0.9) light = hazed(light, vSpot - cameraPosition);

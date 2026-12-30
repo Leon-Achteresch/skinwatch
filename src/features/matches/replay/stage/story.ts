@@ -13,6 +13,13 @@ const PELLETS = 8
 const CLEARING = 0.4
 const DEFUSES = 17
 
+export interface Hit {
+  at: Vector3
+  normal: Vector3
+  isWall: boolean
+  dim?: number
+}
+
 export interface Shot {
   tick: number
   player: number
@@ -21,7 +28,7 @@ export interface Shot {
   order: number
   eyes: Vector3
   ahead: Vector3
-  hits: { at: Vector3; normal: Vector3; isWall: boolean }[]
+  hits: Hit[]
   victim: number | null
   struck: Vector3 | null
 }

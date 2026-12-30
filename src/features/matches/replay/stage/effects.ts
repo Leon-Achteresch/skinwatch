@@ -1,23 +1,32 @@
-import { CanvasTexture, type DataArrayTexture, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, type MeshStandardMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three'
+import { CanvasTexture, Color, type DataArrayTexture, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, type MeshStandardMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three'
 import type { Point3, Rays } from '../world/rays'
 import { type Air, type Around, newAround, thingMaterial } from '../world/shading'
 import type { Flight, Pose } from '../decode'
 import { Beams } from './beams'
 import { modelOf } from './guns'
-import { chance, Puffs, type Rgb } from './puffs'
+import { type Behind, chance, Puffs, type Rgb } from './puffs'
 import { type Cell, floorOf, spreadCloud, spreadFire } from './spread'
-import type { Story } from './story'
+import type { Hit, Story } from './story'
 
 const MARKS = 900
 const TRACER = 150
-const LONG = 230
+const LONG = 110
+const EACH = 3
+const FLARE = 2.4
+const DUSTY = 24
+const CHIPS = 5
+const SKYWARD = 8_000
 const SHOWN = 6
 const GROWS = 26
 const FADES = 110
 const NEVER = 1e9
 const DUST: Rgb = [0.92, 0.82, 0.66]
 const BLOOD: Rgb = [0.34, 0.03, 0.02]
+const STONE: Rgb = [0.3, 0.26, 0.21]
+const DARKEST = 0.22
 const FLASH: Rgb = [5.2, 3.4, 1.4]
+const STREAK: Rgb = [6, 4.2, 1.8]
+const GUNSMOKE: Rgb = [0.7, 0.7, 0.72]
 const WHITE: Rgb = [7, 7, 7.4]
 const ORANGE: Rgb = [4.2, 1.6, 0.34]
 const NAMES: Record<Flight['kind'], string> = { smoke: 'Rauchgranate', flash: 'Blendgranate', he: 'Splittergranate', fire: 'Brandgranate', decoy: 'Köder' }
@@ -53,6 +62,7 @@ export const burstOf = (flight: Flight) => flight.burst ?? flight.path.at(-1)?.[
 
 export class Effects {
   readonly group = new Group()
+  readonly front = new Group()
   readonly bombAt = new Vector3()
   readonly lamp = { at: new Vector3(), power: 0 }
   private readonly puffs: Puffs
@@ -61,6 +71,7 @@ export class Effects {
   private readonly marks: InstancedMesh<PlaneGeometry, MeshBasicMaterial>
   private readonly markTicks: number[] = []
   private readonly around: Around = newAround()
+  private readonly local: Around = newAround()
   private readonly material: MeshStandardMaterial
   private readonly throwns = new Map<Flight, Mesh>()
   private readonly clouds = new Map<Flight, Cell[]>()
@@ -70,8 +81,8 @@ export class Effects {
   private markedRound = -1
   private rays: Rays | null = null
 
-  constructor(air: Air, detail: { value: DataArrayTexture | null }, private readonly story: Story, private readonly lightAt: (x: number, y: number, z: number, into: Around) => void, private readonly sun: Point3) {
-    this.puffs = new Puffs(air, detail)
+  constructor(air: Air, detail: { value: DataArrayTexture | null }, private readonly story: Story, private readonly lightAt: (x: number, y: number, z: number, into: Around) => void, private readonly sun: Point3, behind: Behind) {
+    this.puffs = new Puffs(air, detail, undefined, true, behind)
     this.glows = new Puffs(air, detail, 160, false)
     this.material = thingMaterial({}, air, this.around)
     this.marks = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: holeTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), MARKS)
@@ -80,7 +91,8 @@ export class Effects {
     this.bomb = new Mesh(modelOf('Bombe').body, this.material)
     this.bomb.castShadow = this.bomb.receiveShadow = true
     this.bomb.visible = false
-    this.group.add(this.marks, this.bomb, this.puffs.mesh, this.glows.mesh, this.beams.mesh)
+    this.group.add(this.marks, this.bomb)
+    this.front.add(this.puffs.mesh, this.glows.mesh, this.beams.mesh)
   }
 
   setRays(rays: Rays | null) {
@@ -94,9 +106,12 @@ export class Effects {
     this.markTicks.length = 0
     const turn = new Quaternion()
     const matrix = new Matrix4()
+    const tone = new Color()
     for (const { tick, hits } of this.story.shotsIn(round, this.rays)) {
-      for (const [index, { at, normal, isWall }] of hits.entries()) {
+      for (const [index, hit] of hits.entries()) {
+        const { at, normal, isWall } = hit
         if (!isWall || this.markTicks.length >= MARKS) continue
+        this.marks.setColorAt(this.markTicks.length, tone.setScalar(this.dimOf(hit)))
         const size = 2.6 + chance(tick + index * 3.7) * 1.5
         turn.setFromUnitVectors(Z, normal).multiply(new Quaternion().setFromAxisAngle(Z, chance(tick * 1.7 + index) * 6.3))
         matrix.compose(at.clone().addScaledVector(normal, 0.12), turn, new Vector3(size, size, 1))
@@ -105,6 +120,7 @@ export class Effects {
       }
     }
     this.marks.instanceMatrix.needsUpdate = true
+    if (this.marks.instanceColor) this.marks.instanceColor.needsUpdate = true
   }
 
   update(scenery: Scenery) {
@@ -164,29 +180,67 @@ export class Effects {
     this.lamp.at.set(x, y, z)
   }
 
+  private dimAt(x: number, y: number, z: number): number {
+    this.lightAt(x, y, z, this.local)
+    const { r, g, b } = this.local.uAbove.value
+    const [sx, sy, sz] = this.sun
+    const isSunny = !this.rays || this.rays.open(x, y, z, sx, sy, sz, SKYWARD)
+    return Math.min(1, Math.max(DARKEST, (0.3 * r + 0.55 * g + 0.15 * b) * 0.62 + (isSunny ? 0.45 : 0)))
+  }
+
+  private dimOf(hit: Hit): number {
+    const { x, y, z } = hit.normal
+    return (hit.dim ??= this.dimAt(hit.at.x + x * 6, hit.at.y + y * 6, hit.at.z + z * 6))
+  }
+
+  private flare(muzzle: Vector3, ahead: Vector3, kick: number, bright: number, seed: number) {
+    const { x, y, z } = muzzle
+    const size = 4.6 + kick * 1.4
+    this.puffs.add('star', x, y, z, size, chance(seed) * 6.3, FLASH, bright, chance(seed + 1))
+    this.beams.flame(muzzle, muzzle.clone().addScaledVector(ahead, size * (2.4 + chance(seed + 2))), size * 0.5, FLASH, bright)
+    this.glow(x, y, z, size * 3, ORANGE, 0.16 * bright)
+  }
+
+  private crater(hit: Hit, time: number, seed: number) {
+    if (time > DUSTY + 8) return
+    const { at, normal } = hit
+    const dim = this.dimOf(hit)
+    const [dust, stone] = [DUST, STONE].map((tone) => tone.map((part) => part * dim)) as unknown as [Rgb, Rgb]
+    const left = 1 - time / DUSTY
+    const spread = 1 - Math.exp(-time / 5)
+    for (let puff = 0; left > 0 && puff < 5; puff++) {
+      const [a, b, c] = [chance(seed + puff * 1.7) - 0.5, chance(seed * 1.3 + puff) - 0.5, chance(seed * 2.1 + puff) - 0.5]
+      const out = (puff < 2 ? 14 - puff * 5 : 4.5) * spread
+      const side = (puff < 2 ? 3 : 10) * spread
+      this.puffs.add('dust', at.x + normal.x * out + a * side, at.y + normal.y * out + b * side, at.z + normal.z * out + c * side - time * time * 0.004, 1.4 + spread * (3 + puff * 0.8) + time * 0.1, seed + puff * 2.1, dust, 0.62 * left ** 1.5, chance(seed + puff * 5.3))
+    }
+    for (let chip = 0; chip < CHIPS; chip++) {
+      const way = [0, 1, 2].map((axis) => normal.getComponent(axis) * 1.1 + (chance(seed * 3.1 + chip * 7 + axis) - 0.5) * 1.5) as [number, number, number]
+      const speed = 1 + chance(seed + chip * 9.1) * 1.4
+      this.puffs.add('dust', at.x + way[0] * time * speed, at.y + way[1] * time * speed, at.z + way[2] * time * speed - time * time * 0.045, 0.3 + chance(seed + chip) * 0.34, seed + time * 0.3, stone, 1 - (time / (DUSTY + 8)) ** 3, chance(chip))
+    }
+  }
+
   private shots({ round, tick, muzzleOf, focus, isInside }: Scenery) {
-    for (const { tick: at, player, facts, eyes, ahead, hits, struck } of this.story.shotsIn(round, this.rays)) {
+    for (const { tick: at, player, facts, eyes, ahead, hits, struck, order } of this.story.shotsIn(round, this.rays)) {
       const time = tick - at
       if (time < 0) break
-      if (time > 30) continue
+      if (time > 32) continue
       const isOwn = isInside && player === focus
       const muzzle = (time < SHOWN && muzzleOf(player)) || eyes.clone().addScaledVector(ahead, 24).addScaledVector(Z, -5)
-      if (time < 2.4 && !isOwn && !facts.quiet && facts.hold !== 'zap') {
-        this.puffs.add('star', muzzle.x, muzzle.y, muzzle.z, 8 + facts.kick * 2.4, chance(at) * 6, FLASH, 1 - time / 2.6, chance(at + 1))
-        this.glow(muzzle.x, muzzle.y, muzzle.z, 34, ORANGE, 0.26 * (1 - time / 2.6))
-      }
-      if (time < 26 && !isOwn) {
+      if (time < FLARE && !isOwn && !facts.quiet && facts.hold !== 'zap') this.flare(muzzle, ahead, facts.kick, 1 - time / 2.6, at)
+      if (time < SHOWN && !isOwn) {
         const rise = muzzle.clone().addScaledVector(ahead, 4 + time * 0.5)
-        if (time < SHOWN) this.puffs.add('dust', rise.x, rise.y, rise.z + time * 0.12, 5 + time * 0.5, chance(at) * 6, [0.7, 0.7, 0.72], 0.14 * (1 - time / 26), chance(at + 2))
+        this.puffs.add('dust', rise.x, rise.y, rise.z + time * 0.12, 5 + time * 0.5, chance(at) * 6, GUNSMOKE, 0.14 * (1 - time / 26), chance(at + 2))
       }
       const [first] = hits
-      if (time < SHOWN && first && facts.hold !== 'zap') {
+      if (time < SHOWN && first && facts.hold !== 'zap' && (player === focus || order % EACH === 0)) {
         const target = struck ?? first.at
         const far = muzzle.distanceTo(target)
         const way = target.clone().sub(muzzle).normalize()
         const head = Math.min(far, TRACER * (time + 0.35))
         const tail = Math.max(isOwn ? 40 : 10, head - LONG)
-        if (tail < far) this.beams.add(muzzle.clone().addScaledVector(way, tail), muzzle.clone().addScaledVector(way, head), isOwn ? 0.45 : 0.6, isOwn ? 0.0006 : 0.0009, [1, 0.86, 0.5], (isOwn ? 0.4 : 0.85) * (facts.quiet ? 0.5 : 1))
+        if (tail < far) this.beams.add(muzzle.clone().addScaledVector(way, tail), muzzle.clone().addScaledVector(way, head), 0.35, isOwn ? 0.0006 : 0.0009, STREAK, (isOwn ? 0.3 : 0.7) * (facts.quiet ? 0.5 : 1))
       }
       if (facts.hold === 'zap' && time < 8 && first) {
         for (let arc = 0; arc < 5; arc++) {
@@ -196,13 +250,12 @@ export class Effects {
       }
       for (const [index, hit] of hits.entries()) {
         if (!hit.isWall || index > 4) continue
-        const { x, y, z } = hit.at.clone().addScaledVector(hit.normal, 2 + time * 0.35)
-        if (time < 26) this.puffs.add('dust', x, y, z - time * time * 0.004, 3 + time * 0.55, chance(at + index) * 6, DUST, 0.55 * (1 - time / 26) ** 1.4, chance(at + index * 2))
-        if (time < 5) {
+        this.crater(hit, time, at + index * 3.3)
+        if (time < 5 && chance(at + index * 5.9) > 0.7) {
           for (let spark = 0; spark < 3; spark++) {
             const out = hit.normal.clone().multiplyScalar(1.6).add(new Vector3(chance(at + spark) - 0.5, chance(at * 2 + spark) - 0.5, chance(at * 3 + spark) - 0.3)).multiplyScalar(2.6)
             const start = hit.at.clone().addScaledVector(out, time)
-            this.beams.add(start, start.clone().add(out), 0.16, 0.0007, [1, 0.72, 0.3], 0.8 * (1 - time / 5))
+            this.beams.add(start, start.clone().add(out), 0.14, 0.0006, [4, 2.4, 0.9], 0.7 * (1 - time / 5))
           }
         }
       }
@@ -290,8 +343,8 @@ export class Effects {
       const seed = chance(index * 1.31 + x)
       const drift = Math.sin(time * 0.012 + seed * 6) * 5
       const rim = 1 - Math.max(0, cell.far - 126) / 100
-      const bright = 0.98 + ((cell.x - x) * sx + (cell.y - y) * sy + (cell.z - z - 40) * sz) / 760
-      this.puffs.add('smoke', cell.x + (seed - 0.5) * 16 + drift, cell.y + (chance(index * 2.7 + y) - 0.5) * 16 - drift * 0.6, cell.z + (chance(index * 3.3) - 0.5) * 12, (46 + seed * 14) * (0.55 + grown * 0.45), seed * 6.28 + time * 0.0016 * (seed - 0.5), [bright, bright * 1.01, bright * 1.04], grown * 0.95 * rim * fade ** 1.5, seed)
+      const bright = (0.98 + ((cell.x - x) * sx + (cell.y - y) * sy + (cell.z - z - 40) * sz) / 760) * (cell.dim ??= 0.36 + 0.68 * this.dimAt(cell.x, cell.y, cell.z))
+      this.puffs.add('smoke', cell.x + (seed - 0.5) * 16 + drift, cell.y + (chance(index * 2.7 + y) - 0.5) * 16 - drift * 0.6, cell.z + (chance(index * 3.3) - 0.5) * 12, (46 + seed * 14) * (0.55 + grown * 0.45), seed * 6.28 + time * 0.0016 * (seed - 0.5), [bright, bright, bright * 1.01], grown * 0.95 * rim * fade ** 1.5, seed)
     }
   }
 

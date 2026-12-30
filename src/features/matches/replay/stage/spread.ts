@@ -13,6 +13,7 @@ export interface Cell {
   y: number
   z: number
   far: number
+  dim?: number
 }
 
 const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const
