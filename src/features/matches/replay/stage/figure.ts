@@ -12,6 +12,7 @@ export const SIDE_COLORS = { t: '#f5a524', ct: '#60a5fa' } as const
 export const ME = '#b8f03c'
 const ORDER = { ghost: 1, body: 2 } as const
 const LABEL = 30
+export const OVERHEAD = 15
 const RING = 11
 const LIFT = [1.2, 0.07] as const
 const wrist = new Vector3()
@@ -29,7 +30,7 @@ function gunOf(name: string) {
   return geometry
 }
 
-function nameSprite(name: string, color: string): Sprite {
+function nameSprite(name: string, color: string): { label: Sprite; half: number } {
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 96
@@ -47,7 +48,7 @@ function nameSprite(name: string, color: string): Sprite {
   texture.colorSpace = SRGBColorSpace
   const sprite = new Sprite(new SpriteMaterial({ map: texture, transparent: true, depthTest: false, sizeAttenuation: false, toneMapped: false }))
   sprite.renderOrder = 10
-  return sprite
+  return { label: sprite, half: (Math.min(490, paint.measureText(name).width) / 96) * (LABEL / 2) }
 }
 
 export interface Holding {
@@ -58,7 +59,7 @@ export interface Holding {
 
 export interface Showing {
   isAlive: boolean
-  isOwn: boolean
+  isUnseen: boolean
   hasLabel: boolean
   hasRing: boolean
   isFocused: boolean
@@ -73,6 +74,8 @@ export class Figure {
   readonly near: Around = newAround()
   private readonly around: Around = newAround()
   readonly label: Sprite
+  readonly half: number
+  clear = 0
   private readonly gun: Mesh
   private readonly second: Mesh
   private readonly steel: Steel
@@ -118,7 +121,9 @@ export class Figure {
     this.gun = held()
     this.second = held()
     this.body.renderOrder = ORDER.body
-    this.label = nameSprite(name, isMe ? ME : '#f5f5f5')
+    const { label, half } = nameSprite(name, isMe ? ME : '#f5f5f5')
+    this.label = label
+    this.half = half
     const flat = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false }
     this.paints = [new MeshBasicMaterial({ ...flat, opacity: 0.95 }), new MeshBasicMaterial({ ...flat, opacity: 0.22 })]
     const [line, sight] = [new Mesh(new RingGeometry(17, 21, 40), this.paints[0]), new Mesh(new CircleGeometry(92, 24, -0.42, 0.84), this.paints[1])]
@@ -132,7 +137,7 @@ export class Figure {
     front.add(this.signs)
   }
 
-  show(posture: Posture, outfit: Omit<Outfit, 'isMe'>, { name, look, gloves }: Holding, { isAlive, isOwn, hasLabel, hasRing, isFocused, isGhost, unit, away, yaw }: Showing, outside: Outside | null = null) {
+  show(posture: Posture, outfit: Omit<Outfit, 'isMe'>, { name, look, gloves }: Holding, { isAlive, isUnseen, hasLabel, hasRing, isFocused, isGhost, unit, away, yaw }: Showing, outside: Outside | null = null) {
     this.root.visible = this.signs.visible = true
     const geometry = bodyOf({ ...outfit, isMe: this.isMe })
     this.body.geometry = this.ghost.geometry = geometry
@@ -152,21 +157,25 @@ export class Figure {
     this.gun.matrixWorldNeedsUpdate = this.second.matrixWorldNeedsUpdate = true
     this.body.visible = this.gun.visible = !outside
     if (outside) this.second.visible = false
-    if (outside) this.actor.show(outside.body, outside.gun, outside.limbs, outside.names, outside.world, outside.at, { isUnseen: isOwn && isAlive, isGhost: isGhost && isAlive, isSilenced: outside.isSilenced, isPlain: outside.isPlain })
+    if (outside) this.actor.show(outside.body, outside.gun, outside.limbs, outside.names, outside.world, outside.at, { isUnseen, isGhost: isGhost && isAlive, isSilenced: outside.isSilenced, isPlain: outside.isPlain })
     else this.actor.hide()
-    for (const material of [this.material, this.steel.material]) material.colorWrite = material.depthWrite = !(isOwn && isAlive)
+    for (const material of [this.material, this.steel.material]) material.colorWrite = material.depthWrite = !isUnseen
     const color = this.isMe ? ME : SIDE_COLORS[outfit.side]
     this.tint.color.set(color)
     this.ghost.visible = isGhost && isAlive && !outside
     this.label.visible = hasLabel && isAlive
-    this.label.position.copy(posture.at.head).z += 15
+    this.label.position.copy(posture.at.head).z += OVERHEAD
     this.label.scale.set((LABEL * unit * 512) / 96, LABEL * unit, 1)
-    this.label.center.y = 0.1
     this.ring.visible = hasRing && isAlive
     for (const paint of this.paints) paint.color.set(color)
     this.ring.position.copy(posture.at.pelvis).z = Math.min(posture.at.ankleL.z, posture.at.ankleR.z) - 2
     this.ring.rotation.z = yaw
     this.ring.scale.setScalar(Math.max(1, (unit * away * RING) / 21) * (isFocused ? 1.35 : 1))
+  }
+
+  raise(lift: number) {
+    this.label.center.y = 0.1 - lift / LABEL
+    this.label.material.opacity = this.clear
   }
 
   hide() {

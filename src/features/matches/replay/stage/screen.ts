@@ -7,6 +7,7 @@ const SMOOTHING = 4
 const GLOWS = 4
 const GLOW_PART = 4
 const LEAST_LENS = 0.0001
+export const HITS = 4
 
 const SHADE = /* glsl */ `
   uniform sampler2D uDepth;
@@ -96,6 +97,7 @@ const WIDEN = /* glsl */ `
   }`
 
 const FINISH = /* glsl */ `
+  #define HITS ${HITS}
   uniform sampler2D uWorld;
   uniform sampler2D uShade;
   uniform sampler2D uGlow;
@@ -111,7 +113,7 @@ const FINISH = /* glsl */ `
   uniform vec4 uMarkExtra;
   uniform vec4 uMarkTint;
   uniform vec4 uMarkRim;
-  uniform vec4 uHurt;
+  uniform vec4 uHits[HITS];
   uniform float uGrey;
   uniform float uDead;
   uniform vec3 uView;
@@ -201,9 +203,18 @@ const FINISH = /* glsl */ `
       if (uMarkExtra.w > 0.0) color = mix(color, uMarkRim.rgb, marked(spot, uMarkExtra.w) * uMarkRim.a * uSight);
       color = mix(color, uMarkTint.rgb, marked(spot, 0.0) * uMarkTint.a * uSight);
     }
-    vec4 hurt = uHurt;
-    float side = max(max(hurt.x * smoothstep(0.35, 1.05, vAt.y), hurt.y * smoothstep(0.35, 1.05, vAt.x)), max(hurt.z * smoothstep(0.35, 1.05, -vAt.y), hurt.w * smoothstep(0.35, 1.05, -vAt.x)));
-    color = mix(color, vec3(0.72, 0.06, 0.04), clamp(side, 0.0, 0.8));
+    float reach = length(at) / uSize.y;
+    float ache = 0.0;
+    for (int hit = 0; hit < HITS; hit++) {
+      vec4 from = uHits[hit];
+      if (from.z <= 0.0) continue;
+      float turn = from.w > 3.0 ? 0.0 : acos(clamp(dot(at / max(length(at), 0.001), from.xy), -1.0, 1.0)) / from.w;
+      float thick = (from.w > 3.0 ? 0.004 : 0.0135) * sqrt(max(0.0, 1.0 - turn * turn));
+      float line = 1.0 - smoothstep(thick - 0.0016, thick + 0.0016, abs(reach - 0.185 - thick * 0.5));
+      float glow = exp(-abs(reach - 0.185) * 34.0) * (1.0 - smoothstep(0.2, 1.15, turn)) * 0.34;
+      ache = max(ache, max(line * step(0.0005, thick), glow) * from.z);
+    }
+    color = mix(color, vec3(0.88, 0.075, 0.05), clamp(ache, 0.0, 0.94));
     color = mix(color, vec3(0.1, 0.11, 0.13), uDead * (0.28 + 0.4 * smoothstep(0.5, 1.4, far)));
     color = mix(color, vec3(1.0), uFlash);
     gl_FragColor = vec4(color, 1.0);
@@ -229,7 +240,7 @@ export class Screen {
     uMarkExtra: { value: new Vector4() },
     uMarkTint: { value: new Vector4() },
     uMarkRim: { value: new Vector4() },
-    uHurt: { value: new Vector4(0, 0, 0, 0) },
+    uHits: { value: Array.from({ length: HITS }, () => new Vector4()) },
     uGrey: { value: 0 },
     uDead: { value: 0 },
     uView: { value: new Vector3(0, 0, 1) },

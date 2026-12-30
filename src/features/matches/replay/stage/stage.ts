@@ -16,14 +16,15 @@ import type { News, Task } from '../world/worker'
 import { World } from '../world/world'
 import { Effects } from './effects'
 import { type Fall, fallen, simulate } from './fall'
-import { Figure, type Holding } from './figure'
+import { Figure, type Holding, OVERHEAD } from './figure'
 import { factsOf, type GunLook, heldOf } from './guns'
 import { Lens } from './lens'
 import { Pace } from './pace'
+import { lifted, type Name } from './names'
 import { aimOf, type Doing, eyesOf, type Posture, RADIANS, smooth, standing } from './posture'
 import { chance, Puffs } from './puffs'
 import { recoilAt } from './recoil'
-import { Screen } from './screen'
+import { HITS, Screen } from './screen'
 import { Smokes } from './smoke'
 import { floorOf } from './spread'
 import { lastBefore, type Story } from './story'
@@ -66,7 +67,8 @@ const THROW = [-22, 10] as const
 const SWING = 28
 const PLANT = 205
 const JUMP = 48
-const HURT = 44
+const HURT = 58
+const ALL_ROUND = 4
 const FLY = 620
 const FLASH_LIGHT = 2.6
 const FLASH_POWER = 720
@@ -433,9 +435,33 @@ export class Stage {
     this.world.around(x, y, z, figure.near, pace)
     const isOwn = player === focus && (mode === 'eyes' || (mode === 'fly' && this.camera.position.distanceTo(eyesOf(pose)) < INSIDE))
     figure.show(posture, { side: this.sideOf(player), helmet: pose.helmet }, this.holdingOf(player, last, tick), {
-      isAlive, isOwn, hasLabel: isAbove || mode !== 'eyes', hasRing: isAbove, isFocused: player === focus, isGhost: (seesThrough || isAbove) && !isOwn,
+      isAlive, isUnseen: isOwn && (isAlive || this.isAt(posture)), hasLabel: isAbove || (player !== focus && (seesThrough || mode !== 'eyes')), hasRing: isAbove, isFocused: player === focus, isGhost: (seesThrough || isAbove) && !isOwn,
       unit: this.unit, away: this.camera.position.distanceTo(posture.at.pelvis), yaw: pose.yaw * RADIANS,
     }, outside)
+  }
+
+  private isAt({ at }: Posture) {
+    return [at.head, at.chest].some((part) => this.camera.position.distanceTo(part) < INSIDE)
+  }
+
+  private label(tick: number, isOpen: boolean, pace: number) {
+    const { camera, canvas } = this
+    const shown = this.figures.filter((figure) => {
+      const { label } = figure
+      if (label.visible) figure.clear = nearest(figure.clear, isOpen || this.sees(label.position, tick) ? 1 : 0, pace)
+      return (label.visible = label.visible && figure.clear > 0.02)
+    })
+    const lifts = lifted(shown.map(({ label, half }): Name => {
+      const { x, y } = label.position.clone().project(camera)
+      return { x: (x * canvas.clientWidth) / 2, y: (-y * canvas.clientHeight) / 2, half, far: camera.position.distanceTo(label.position) }
+    }))
+    for (const [index, figure] of shown.entries()) figure.raise(lifts[index]!)
+  }
+
+  private sees({ x, y, z }: Vector3, tick: number) {
+    const { x: fromX, y: fromY, z: fromZ } = this.camera.position
+    const open = [OVERHEAD, OVERHEAD + 24].some((down) => this.world.rays?.open(fromX, fromY, fromZ, x - fromX, y - fromY, z - down - fromZ, 1) ?? true)
+    return open && this.effects.clearTo(x, y, z - OVERHEAD, this.camera.position, tick) > 0.35
   }
 
   private landedOf(player: number, tick: number): number | null {
@@ -854,6 +880,7 @@ export class Stage {
     else this.fromDeath(focus!, end, tick)
     glass.frame(this.camera, this.close)
     this.camera.updateMatrixWorld()
+    this.label(tick, isAbove || wish.seesThrough, pace(14))
     this.world.open(isAbove ? this.cut : null)
 
     this.expose(pace(2.2), isAbove)
@@ -919,7 +946,7 @@ export class Stage {
     look.uFlash.value = isInside ? this.story.blindness(this.focus!, tick) : 0
     look.uDead.value = this.mode === 'eyes' && !isInside ? smooth(0, 30, tick - end) * 0.55 : 0
     look.uScope.value = look.uSight.value = 0
-    look.uHurt.value.set(0, 0, 0, 0)
+    for (const hit of look.uHits.value) hit.set(0, 0, 0, 0)
     const { x: middleX, y: middleY, zoom } = this.glass.view
     look.uView.value.set(middleX, middleY, zoom)
     if (!isInside || !pose) return
@@ -935,15 +962,15 @@ export class Stage {
       const { x, y } = look.uSize.value
       this.screen.mark(markOf((code && readCrosshair(code)) || PLAIN, Math.min(y, x * WIDE), moving, shooting))
     }
-    for (const [at, by, victim, damage] of this.recording.hurts ?? []) {
-      const since = tick - at
-      if (victim !== this.focus || since < 0 || since > HURT) continue
-      const strong = Math.min(0.75, 0.25 + damage / 70) * (1 - since / HURT)
-      const foe = by === null || by === victim ? null : poseAt(this.recording, this.round, by, at)
-      const turn = foe ? Math.atan2(foe.y - pose.y, foe.x - pose.x) - pose.yaw * RADIANS : 0
-      const sides = foe ? [Math.cos(turn), -Math.sin(turn), -Math.cos(turn), Math.sin(turn)] : [0.5, 0.5, 0.5, 0.5]
-      const old = look.uHurt.value.toArray()
-      look.uHurt.value.fromArray(old.map((value, side) => Math.max(value, Math.max(0, sides[side]!) * strong)))
+    let hits = 0
+    for (const wound of this.story.wounds[this.focus!]!.toReversed()) {
+      const since = tick - wound[0]
+      if (since < 0) continue
+      if (since > HURT || hits === HITS) break
+      const strong = Math.min(1, 0.62 + wound[3] / 130) * Math.min(1, (1 - since / HURT) * 1.8)
+      const source = this.story.sourceOf(this.round, wound)
+      const turn = source ? Math.atan2(source[1] - pose.y, source[0] - pose.x) - pose.yaw * RADIANS : 0
+      look.uHits.value[hits++]!.set(-Math.sin(turn), Math.cos(turn), source ? strong : strong * 0.6, source ? 0.36 + Math.min(1, wound[3] / 100) * 0.3 : ALL_ROUND)
     }
   }
 

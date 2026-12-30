@@ -13,6 +13,8 @@ const CALM = 2.4
 const PELLETS = 8
 const CLEARING = 0.4
 const DEFUSES = 17
+const SCORCH = { damage: 9, reach: 260, ticks: 460 }
+const BLAST = 6
 
 export interface Hit {
   at: Vector3
@@ -97,6 +99,19 @@ export class Story {
       if (victim === player && tick >= at && tick < at + ticks) most = Math.max(most, Math.min(1, (at + ticks - tick) / (ticks * CLEARING)))
     }
     return most
+  }
+
+  sourceOf(round: number, [at, by, victim, damage]: NonNullable<Recording['hurts']>[number]): readonly [number, number] | null {
+    const pose = this.poseOf(round, victim, at)
+    const blast = this.recording.grenades.find(({ kind, by: thrower, burst, path }) => {
+      if (thrower !== by || burst === null || at < burst || !path.length) return false
+      if (kind === 'he') return at - burst < BLAST
+      const [, x, y] = path.at(-1)!
+      return kind === 'fire' && pose !== null && damage <= SCORCH.damage && at - burst < SCORCH.ticks && Math.hypot(x - pose.x, y - pose.y) < SCORCH.reach
+    })
+    if (blast) return [blast.path.at(-1)![1], blast.path.at(-1)![2]]
+    const foe = by === null || by === victim ? null : this.poseOf(round, by, at)
+    return foe && [foe.x, foe.y]
   }
 
   spanOf(round: number, player: number): readonly [number, number] {
