@@ -81,9 +81,36 @@ const WORKS: Mood = {
   roofs: [['metal', 0x8d979c]],
 }
 
+const JUNGLE: Mood = {
+  ...STONE,
+  walls: [['boards', 0x9c8a5e], ['blocks', 0x9aa07c], ['plaster', 0xc4bd97], ['boards', 0x7f7a52]],
+  floors: [['boards', 0x94805a], ['paving', 0x8f9476]],
+  roofs: [['boards', 0xa8965f]],
+}
+
+const atNight = (mood: Mood): Mood => ({
+  ...mood,
+  sun: aim(118, 50),
+  sunlight: [1.02, 1.36, 1.96],
+  zenith: [0.03, 0.07, 0.17],
+  horizon: [0.14, 0.22, 0.35],
+  clouds: 0.36,
+})
+
 const KINDS: Record<string, Mood> = {
   ancient: STONE,
-  ancient_night: STONE,
+  ancient_night: atNight(STONE),
+  shoots: JUNGLE,
+  shoots_night: atNight(JUNGLE),
+  cbble: {
+    ...STONE,
+    walls: [['blocks', 0xb3a68f], ['blocks', 0x9f9688], ['plaster', 0xcdbfa8], ['blocks', 0xc0b096]],
+    ground: [['paving', 0xa59c8c], ['dirt', 0x7f8a55]],
+    floors: [['boards', 0x94714c], ['paving', 0x9a9184]],
+    roofs: [['tiles', 0x8d6a58]],
+  },
+  baggage: WORKS,
+  pool_day: { ...WORKS, sun: aim(-52, 47), clouds: 0.3, walls: [['tiles', 0xd9e2e0], ['plaster', 0xe6dcc8], ['concrete', 0xc6c9c8]], ground: [['paving', 0xcfc5b2]], floors: [['tiles', 0x9fc4cc], ['tiles', 0xe3dccd]] },
   anubis: { ...WARM, sun: aim(142, 44), walls: [['blocks', 0xd8bd8d], ['blocks', 0xc9a878], ['plaster', 0xe2cda2], ['blocks', 0xb99a70]] },
   nuke: WORKS,
   vertigo: WORKS,

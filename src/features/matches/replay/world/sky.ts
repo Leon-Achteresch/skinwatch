@@ -31,6 +31,10 @@ export function newSky(mood: Mood, air: Air, detail: { value: DataArrayTexture |
         vec3 light = skyAt(way);
         float near = max(dot(way, uSunWay), 0.0);
         light += uSunlight * (smoothstep(0.99965, 0.9998, near) * 9.0 + pow(near, 900.0) * 0.7);
+        vec3 grid = way * 170.0;
+        float luck = fract(sin(dot(floor(grid), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        float star = step(0.994, luck) * smoothstep(0.32, 0.0, length(fract(grid) - 0.5)) * (0.25 + 0.75 * fract(luck * 977.0));
+        light += star * smoothstep(0.02, 0.3, way.z) * (1.0 - smoothstep(0.05, 0.2, uZenith.g));
         if (way.z > 0.01) {
           vec2 at = way.xy / (way.z + 0.16) * 1.9 + uTime * vec2(0.004, 0.0025);
           float mass = puffy(at);

@@ -36,6 +36,14 @@ const bake = async (boxes: readonly Box[], care = { ...QUICK, edge: 60, passes: 
   return lighten(builder, care, async (points, normals) => shine(builder.eye, mood, care.passes, points, normals))
 }
 
+it.each(['de_ancient', 'ar_shoots'])('%s keeps its walls at night and gets darker', (map) => {
+  const [day, night] = [moodOf(map), moodOf(`${map}_night`)]
+  expect(night.walls).toBe(day.walls)
+  for (const part of ['sunlight', 'zenith', 'horizon'] as const) {
+    for (const axis of [0, 1, 2] as const) expect(night[part][axis]).toBeLessThan(day[part][axis])
+  }
+})
+
 describe('rays', () => {
   it('meet the same surface as a plain search through all triangles', () => {
     let seed = 7

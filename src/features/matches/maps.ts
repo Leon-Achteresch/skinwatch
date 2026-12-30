@@ -24,7 +24,7 @@ const NAMES: Record<string, string> = {
   cs_italy: 'Italy',
 }
 export const RADAR_SIZE = 1024
-const LIGHT_VERSION = 1
+const LIGHT_VERSION = 2
 const FOREVER = { staleTime: Infinity, gcTime: Infinity, retry: false } as const
 
 export const mapName = (map: string) => {
