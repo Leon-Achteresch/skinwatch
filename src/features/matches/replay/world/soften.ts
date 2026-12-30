@@ -1,10 +1,14 @@
-import { THING } from './build'
+import { CALM, THING } from './build'
 import type { Lit } from './pack'
 
 export const SOFT_REACH = 52
 const ALIKE = 0.62
 const ROUND = 0.42
 const FLAT = 0.9
+const WIDE = 0.26
+const UNEVEN = 0.2
+const CROWD = 20
+const LARGE = 2_500
 const BURIED = 4
 const SLOTS = 2 ** 19
 const PER = 7
@@ -15,6 +19,7 @@ function facings({ position, normal, index }: Pick<Lit, 'position' | 'normal' | 
   const count = position.length / 3
   const facing = new Float32Array(count * 3)
   const weight = new Float32Array(count)
+  const large = new Uint8Array(count)
   for (let at = 0; at < index.length; at += 3) {
     const a = index[at]! * 3
     const b = index[at + 1]! * 3
@@ -29,6 +34,7 @@ function facings({ position, normal, index }: Pick<Lit, 'position' | 'normal' | 
     const ny = uz * vx - ux * vz
     const nz = ux * vy - uy * vx
     const area = Math.sqrt(nx * nx + ny * ny + nz * nz) / 6
+    if (area * 3 >= LARGE) large[a / 3] = large[b / 3] = large[c / 3] = 1
     for (let corner = 0; corner < 3; corner++) {
       const to = corner === 0 ? a : corner === 1 ? b : c
       facing[to]! += nx
@@ -44,13 +50,13 @@ function facings({ position, normal, index }: Pick<Lit, 'position' | 'normal' | 
     for (let axis = 0; axis < 3; axis++) facing[at + axis] = (length > 0 ? facing[at + axis]! : normal[vertex * 4 + axis]!) * scale
     if (length === 0) weight[vertex] = 1e-3
   }
-  return { facing, weight }
+  return { facing, weight, large }
 }
 
 export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'> & { skin?: Uint8Array }, reach = SOFT_REACH) {
   const { position, normal, light, skin } = lit
   const count = position.length / 3
-  const { facing, weight } = facings(lit)
+  const { facing, weight, large } = facings(lit)
   const slots = new Int32Array(count)
   const starts = new Int32Array(SLOTS + 1)
   for (let vertex = 0; vertex < count; vertex++) {
@@ -77,7 +83,11 @@ export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>
   }
   const limit = reach * reach
   const fade = 1 / limit
+  const plane = new Float32Array(count * 3)
+  const isRough = new Uint8Array(count)
+  const isSolid = (vertex: number) => skin !== undefined && (skin[vertex * 4 + 3]! & THING) !== 0
   for (let vertex = 0; vertex < count; vertex++) {
+    if (large[vertex] || isSolid(vertex)) continue
     const at = vertex * 3
     const x = position[at]!
     const y = position[at + 1]!
@@ -88,9 +98,48 @@ export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>
     const cx = Math.floor(x / reach)
     const cy = Math.floor(y / reach)
     const cz = Math.floor(z / reach)
-    const isThing = skin !== undefined && skin[vertex * 4 + 3]! >= THING
-    const alike = isThing ? ROUND : ALIKE
-    const level = isThing ? ROUND : FLAT
+    let [nx, ny, nz, sum, crowd] = [0, 0, 0, 0, 0]
+    for (let cell = 0; cell < 27; cell++) {
+      const slot = slotOf(cx + (cell % 3) - 1, cy + (((cell / 3) | 0) % 3) - 1, cz + ((cell / 9) | 0) - 1)
+      const end = starts[slot + 1]!
+      for (let other = starts[slot]!; other < end; other++) {
+        const from = other * PER
+        const px = packed[from]! - x
+        const py = packed[from + 1]! - y
+        const pz = packed[from + 2]! - z
+        if (px * px + py * py + pz * pz >= limit) continue
+        const ox = packed[from + 3]!
+        const oy = packed[from + 4]!
+        const oz = packed[from + 5]!
+        if (ox * fx + oy * fy + oz * fz < WIDE) continue
+        const share = packed[from + 6]!
+        nx += ox * share
+        ny += oy * share
+        nz += oz * share
+        sum += share
+        crowd++
+      }
+    }
+    const length = Math.sqrt(nx * nx + ny * ny + nz * nz)
+    if (crowd < CROWD || sum === 0 || 1 - length / sum < UNEVEN) continue
+    isRough[vertex] = 1
+    plane[at] = nx / length
+    plane[at + 1] = ny / length
+    plane[at + 2] = nz / length
+  }
+  for (let vertex = 0; vertex < count; vertex++) {
+    const at = vertex * 3
+    const x = position[at]!
+    const y = position[at + 1]!
+    const z = position[at + 2]!
+    const fx = isRough[vertex] ? plane[at]! : facing[at]!
+    const fy = isRough[vertex] ? plane[at + 1]! : facing[at + 1]!
+    const fz = isRough[vertex] ? plane[at + 2]! : facing[at + 2]!
+    const cx = Math.floor(x / reach)
+    const cy = Math.floor(y / reach)
+    const cz = Math.floor(z / reach)
+    const alike = isRough[vertex] ? WIDE : isSolid(vertex) ? ROUND : ALIKE
+    const level = isRough[vertex] ? WIDE : isSolid(vertex) ? ROUND : FLAT
     let nx = 0
     let ny = 0
     let nz = 0
@@ -98,6 +147,7 @@ export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>
     let green = 0
     let blue = 0
     let sun = 0
+    let sunSum = 0
     let sum = 0
     for (let cell = 0; cell < 27; cell++) {
       const slot = slotOf(cx + (cell % 3) - 1, cy + (((cell / 3) | 0) % 3) - 1, cz + ((cell / 9) | 0) - 1)
@@ -127,7 +177,9 @@ export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>
         red += shades[other * 4]! * lit
         green += shades[other * 4 + 1]! * lit
         blue += shades[other * 4 + 2]! * lit
-        sun += shade * lit
+        const open = isRough[vertex] ? lit * shade : lit
+        sun += shade * open
+        sunSum += open
         sum += lit
       }
     }
@@ -142,6 +194,7 @@ export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>
     light[to] = Math.round(red / sum)
     light[to + 1] = Math.round(green / sum)
     light[to + 2] = Math.round(blue / sum)
-    light[to + 3] = Math.max(1, Math.round(sun / sum))
+    light[to + 3] = Math.max(1, Math.round(sun / sunSum))
   }
+  for (let vertex = 0; skin && vertex < count; vertex++) if (isRough[vertex]) skin[vertex * 4 + 3]! |= CALM
 }

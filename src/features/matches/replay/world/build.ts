@@ -20,6 +20,8 @@ const FOOT_STEP = 8
 const TURNS = 64 / (2 * Math.PI)
 const SLOPES = 32
 export const THING = 16
+export const CALM = 32
+export const FIXED = 64
 
 export function layOf(x: number, y: number, z: number, layer: number): readonly [number, number] {
   if (Math.abs(z) > FLOOR) return [0, 0]

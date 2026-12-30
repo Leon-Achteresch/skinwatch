@@ -1,4 +1,4 @@
-import { DISTRICT, district, FLOOR, HOUSE, pick, scramble, THING } from './build'
+import { CALM, DISTRICT, district, FIXED, FLOOR, HOUSE, pick, scramble, THING } from './build'
 import { BAKED_OUTER, LAYERS, type Mood, type Skin } from './moods'
 import type { Lit } from './pack'
 
@@ -13,17 +13,12 @@ const BRIGHT = 0.2
 const TILTED = 0.985
 const HIGH = 260
 const AREA = 512
-const TINY = 700
-const NEAR = 20
-const HOSTS = 2 ** 21
-const PRESS = 9
-const PROUD = 0.3
-const FACING = 0.8
 
 const tintOf = (skin: Uint8Array, vertex: number) => (skin[vertex * 4]! << 16) | (skin[vertex * 4 + 1]! << 8) | skin[vertex * 4 + 2]!
 const areaKey = (x: number, y: number) => (Math.floor(x / AREA) + 512) * 1_024 + Math.floor(y / AREA) + 512
 
-export function mend({ position, index, skin, light, normal }: Pick<Lit, 'position' | 'index' | 'skin' | 'light'> & { normal?: Int8Array }, mood: Mood, isLinking = false): number[] {
+export function mend({ position, index, skin, light }: Pick<Lit, 'position' | 'index' | 'skin' | 'light'>, mood: Mood) {
+  const isThing = (vertex: number) => (skin[vertex * 4 + 3]! & THING) !== 0
   const count = position.length / 3
   const parent = new Int32Array(count)
   for (let vertex = 0; vertex < count; vertex++) parent[vertex] = vertex
@@ -62,7 +57,7 @@ export function mend({ position, index, skin, light, normal }: Pick<Lit, 'positi
     area[face] = length / 2
     if (length < 1e-3) continue
     up[face] = z / length
-    if (skin[i * 4 + 3]! >= THING) {
+    if (isThing(i)) {
       for (const at of [a, b, c]) meet(placeKey(at), at / 3)
       continue
     }
@@ -115,65 +110,6 @@ export function mend({ position, index, skin, light, normal }: Pick<Lit, 'positi
     }
   }
 
-  const hostKeys = new Float64Array(isLinking ? HOSTS : 0).fill(-1)
-  const hostAt = new Int32Array(isLinking ? HOSTS : 0)
-  const nearKey = (x: number, y: number, z: number) => ((Math.floor(x / NEAR) + 4_096) * 8_192 + Math.floor(y / NEAR) + 4_096) * 8_192 + Math.floor(z / NEAR) + 4_096
-  const slotOf = (key: number) => {
-    let slot = (Math.imul(key | 0, 0x9e3779b1) ^ Math.imul((key / 4_294_967_296) | 0, 0x85ebca77)) & (HOSTS - 1)
-    while (hostKeys[slot] !== -1 && hostKeys[slot] !== key) slot = (slot + 1) & (HOSTS - 1)
-    return slot
-  }
-  const isTiny = (root: number) => size[root]! < TINY && skin[root * 4 + 3]! < THING
-  for (let vertex = 0; isLinking && vertex < count; vertex++) {
-    const root = find(vertex)
-    if (size[root]! < SMALL || skin[root * 4 + 3]! >= THING) continue
-    const key = nearKey(position[vertex * 3]!, position[vertex * 3 + 1]!, position[vertex * 3 + 2]!)
-    const slot = slotOf(key)
-    if (hostKeys[slot] === key && size[find(hostAt[slot]!)]! >= size[root]!) continue
-    hostKeys[slot] = key
-    hostAt[slot] = vertex
-  }
-  const hosts = new Map<number, number>()
-  for (let vertex = 0; isLinking && vertex < count; vertex++) {
-    const root = find(vertex)
-    if (!isTiny(root)) continue
-    const rise = level[root]! / size[root]!
-    for (let near = 0; near < 27; near++) {
-      const key = nearKey(position[vertex * 3]! + ((near % 3) - 1) * NEAR, position[vertex * 3 + 1]! + ((((near / 3) | 0) % 3) - 1) * NEAR, position[vertex * 3 + 2]! + (((near / 9) | 0) - 1) * NEAR)
-      const slot = slotOf(key)
-      if (hostKeys[slot] !== key) continue
-      const host = find(hostAt[slot]!)
-      if (Math.abs(level[host]! / size[host]! - rise) > 0.5) continue
-      const known = hosts.get(root)
-      if (known === undefined || size[host]! > size[known]!) hosts.set(root, host)
-    }
-  }
-  for (let vertex = 0; normal && vertex < count; vertex++) {
-    const host = hosts.get(find(vertex))
-    if (host === undefined) continue
-    const at = vertex * 3
-    let [best, depth, nx, ny, nz] = [Infinity, 0, 0, 0, 0]
-    for (let near = 0; near < 27; near++) {
-      const key = nearKey(position[at]! + ((near % 3) - 1) * NEAR, position[at + 1]! + ((((near / 3) | 0) % 3) - 1) * NEAR, position[at + 2]! + (((near / 9) | 0) - 1) * NEAR)
-      const slot = slotOf(key)
-      if (hostKeys[slot] !== key || find(hostAt[slot]!) !== host) continue
-      const other = hostAt[slot]!
-      const [ox, oy, oz] = [normal[other * 4]! / 127, normal[other * 4 + 1]! / 127, normal[other * 4 + 2]! / 127]
-      if ((ox * normal[vertex * 4]! + oy * normal[vertex * 4 + 1]! + oz * normal[vertex * 4 + 2]!) / 127 < FACING) continue
-      const [dx, dy, dz] = [position[at]! - position[other * 3]!, position[at + 1]! - position[other * 3 + 1]!, position[at + 2]! - position[other * 3 + 2]!]
-      const far = dx * dx + dy * dy + dz * dz
-      if (far >= best) continue
-      best = far
-      depth = dx * ox + dy * oy + dz * oz
-      nx = ox
-      ny = oy
-      nz = oz
-    }
-    if (best === Infinity || Math.abs(depth) > PRESS) continue
-    position[at]! -= nx * (depth - PROUD)
-    position[at + 1]! -= ny * (depth - PROUD)
-    position[at + 2]! -= nz * (depth - PROUD)
-  }
   const deepest = (x: number, y: number) => {
     let ground = Infinity
     for (const dx of [-AREA, 0, AREA]) for (const dy of [-AREA, 0, AREA]) ground = Math.min(ground, lowest.get(areaKey(x + dx, y + dy)) ?? Infinity)
@@ -187,7 +123,7 @@ export function mend({ position, index, skin, light, normal }: Pick<Lit, 'positi
     return kind ? pick(kind, scramble(Math.min(width, depth), Math.max(width, depth), height)) : null
   }
   const dress = (root: number): Skin | null => {
-    if (skin[root * 4 + 3]! >= THING) return thing(root)
+    if (isThing(root)) return thing(root)
     const whole = size[root]!
     const rise = level[root]! / whole
     const [x, y, z] = [0, 1, 2].map((axis) => (low[root * 3 + axis]! + high[root * 3 + axis]!) / 2) as [number, number, number]
@@ -201,14 +137,26 @@ export function mend({ position, index, skin, light, normal }: Pick<Lit, 'positi
   }
   const dressed = new Map<number, Skin | null>()
   for (let vertex = 0; vertex < count; vertex++) {
-    const own = find(vertex)
-    const root = hosts.get(own) ?? own
+    if (skin[vertex * 4 + 3]! & FIXED) continue
+    const root = find(vertex)
     let now = dressed.get(root)
     if (now === undefined) dressed.set(root, (now = dress(root)))
     if (!now) continue
     const [name, tint] = now
     for (let part = 0; part < 3; part++) skin[vertex * 4 + part] = (tint >> (16 - part * 8)) & 255
-    skin[vertex * 4 + 3] = LAYERS.indexOf(name) + (skin[vertex * 4 + 3]! >= THING ? THING : 0)
+    skin[vertex * 4 + 3] = LAYERS.indexOf(name) + (isThing(vertex) ? THING : 0) + (skin[vertex * 4 + 3]! & CALM)
   }
-  return [...hosts].flatMap(([root, host]) => [root, host, host])
+}
+
+export function hold(lit: Pick<Lit, 'position' | 'index' | 'skin' | 'light'>, mood: Mood, change: () => void) {
+  const before = lit.skin.slice()
+  mend({ ...lit, skin: before }, mood)
+  change()
+  const after = lit.skin.slice()
+  mend({ ...lit, skin: after }, mood)
+  for (let at = 0; at < before.length; at += 4) {
+    if (before[at] === after[at] && before[at + 1] === after[at + 1] && before[at + 2] === after[at + 2] && before[at + 3] === (after[at + 3]! & ~CALM)) continue
+    lit.skin.set(before.subarray(at, at + 3), at)
+    lit.skin[at + 3] = before[at + 3]! | (lit.skin[at + 3]! & CALM) | FIXED
+  }
 }
