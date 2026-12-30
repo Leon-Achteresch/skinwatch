@@ -1,3 +1,5 @@
+mod loader;
+
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -5,6 +7,8 @@ use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures::future::{BoxFuture, FutureExt, join_all};
+use loader::Loader;
+pub use loader::{MatchSource, Missed};
 use serde_json::Value;
 use skinwatch_core::message::Message;
 use skinwatch_core::now_ms;
@@ -48,6 +52,7 @@ impl Secrets for NoKeys {
 #[derive(Clone)]
 struct Room {
     engine: Arc<Engine>,
+    folder: PathBuf,
     events: broadcast::Sender<ServerEvent>,
 }
 
@@ -60,6 +65,7 @@ pub struct Accounts {
     folder: PathBuf,
     archives: Option<Archives>,
     messages: broadcast::Sender<Addressed>,
+    loader: Loader,
 }
 
 fn message(event: &EngineEvent) -> Option<Message> {
@@ -107,11 +113,13 @@ impl Accounts {
         events: UnboundedReceiver<EngineEvent>,
         data_dir: &Path,
         archives: Option<Archives>,
+        source: Option<Arc<dyn MatchSource>>,
     ) -> Self {
         let messages = broadcast::Sender::new(MESSAGES);
         Self {
             owner: Room {
                 engine: owner,
+                folder: data_dir.into(),
                 events: forward(events, EVENTS_FOR_OWNER, None, messages.clone()),
             },
             guests: Mutex::default(),
@@ -119,6 +127,7 @@ impl Accounts {
             folder: data_dir.join(FOLDER),
             archives,
             messages,
+            loader: Loader::new(source),
         }
     }
 
@@ -156,17 +165,19 @@ impl Accounts {
             return Ok(room.clone());
         }
         let folder = self.folder.join(id);
+        let own = folder.clone();
         let archive = self.archives.as_ref().map(|open| open(id));
         let main = Arc::clone(&self.owner.engine);
         let (sender, received) = unbounded_channel();
         let engine = spawn_blocking(move || {
-            create_private_dir(&folder).map_err(|_| unavailable())?;
-            let config = EngineConfig::guest(folder, main, archive);
+            create_private_dir(&own).map_err(|_| unavailable())?;
+            let config = EngineConfig::guest(own, main, archive);
             Engine::open(config, Arc::new(NoKeys), sender)
         });
         let engine = engine.await.map_err(|_| unavailable())??;
         let room = Room {
             engine: Arc::clone(&engine),
+            folder,
             events: forward(
                 received,
                 EVENTS_PER_GUEST,
@@ -177,6 +188,14 @@ impl Accounts {
         let running = tokio::spawn(async move { engine.run().await });
         guests.insert(id.into(), (room.clone(), running));
         Ok(room)
+    }
+
+    async fn rooms(&self) -> Vec<Room> {
+        let guests = self.guests.lock().await;
+        let leaving = self.leaving();
+        let staying = guests.iter().filter(|(id, _)| !leaving.contains(*id));
+        let staying = staying.map(|(_, (room, _))| room.clone());
+        [self.owner.clone()].into_iter().chain(staying).collect()
     }
 
     pub async fn wake(&self, devices: &[Device]) {
@@ -201,6 +220,7 @@ impl Accounts {
             self.leaving().insert(guest.into());
             self.open(&mut guests, guest).await?.engine
         };
+        self.loader.rest().await;
         let erased = engine.erase_account().await;
         self.shut(guest).await;
         erased?;
@@ -219,13 +239,11 @@ impl Accounts {
         join_all(guests.into_values().map(|(_, running)| running)).await;
     }
 
-    async fn awaiting(&self, query: &str) -> Arc<Engine> {
+    async fn awaiting(&self, query: &str) -> Room {
         let guests = self.guests.lock().await;
-        let rooms = guests.values().map(|(room, _)| room);
-        let waits = rooms
-            .map(|room| &room.engine)
-            .find(|engine| engine.expects_login(query));
-        Arc::clone(waits.unwrap_or(&self.owner.engine))
+        let mut rooms = guests.values().map(|(room, _)| room);
+        let waits = rooms.find(|room| room.engine.expects_login(query));
+        waits.unwrap_or(&self.owner).clone()
     }
 }
 
@@ -247,7 +265,12 @@ impl Backend for Arc<Accounts> {
         let accounts = Arc::clone(self);
         async move {
             let room = accounts.room(guest.as_deref()).await?;
-            room.engine.dispatch(&command, args).await
+            if let Some(answer) = accounts.run_loader(&room, &command, &args).await {
+                return answer;
+            }
+            let mut answer = room.engine.dispatch(&command, args).await;
+            accounts.after(&room, &command, &mut answer).await;
+            answer
         }
         .boxed()
     }
@@ -269,8 +292,10 @@ impl Backend for Arc<Accounts> {
     fn finish_steam_login(&self, query: String) -> Answer<()> {
         let accounts = Arc::clone(self);
         async move {
-            let engine = accounts.awaiting(&query).await;
-            engine.steam_finish_login(&query).await
+            let room = accounts.awaiting(&query).await;
+            let answer = room.engine.steam_finish_login(&query).await;
+            accounts.follow_steam(&room).await;
+            answer
         }
         .boxed()
     }

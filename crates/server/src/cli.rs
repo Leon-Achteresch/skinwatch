@@ -2,19 +2,19 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io;
 use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+use std::{fmt, io};
 
 use axum::body::Bytes;
 use skinwatch_engine::{Engine, EngineConfig, EngineError, Secrets};
 use skinwatch_server::{
-    Accounts, Archives, Asset, Assets, LoginConfig, Server, ServerConfig, create_private_dir,
-    random_hex, write_private,
+    Accounts, Archives, Asset, Assets, LoginConfig, MatchSource, Server, ServerConfig,
+    create_private_dir, random_hex, write_private,
 };
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
@@ -23,9 +23,12 @@ use tokio_postgres::config::{Config as Database, SslMode};
 use url::Url;
 
 use crate::database::{AccountDatabase, OWNER, PriceDatabase};
+use crate::read_demo;
+use crate::steam_bot::{self, SteamBot};
 
 const USAGE: &str = "\
 skinwatch-server [OPTIONEN]   startet den Server
+skinwatch-server steam-login  meldet das Steam-Konto an, das neue Matches holt
 
   --data-dir ORDNER     SKINWATCH_DATA_DIR    Datenordner (Pflicht)
   --bind ADRESSE        SKINWATCH_BIND        Standard: 127.0.0.1:47800
@@ -42,6 +45,9 @@ Passwort vergessen, E-Mail ändern und Konto löschen anbieten (nur als Umgebung
 
 Skins drehbar in 3D zeigen (nur als Umgebungsvariable):
   SKINWATCH_VIEWER_DIR      Ordner aus viewer3d/README.md, ohne ihn gibt es nur Bilder
+
+Neue Matches von selbst laden (nur als Umgebungsvariable, dazu einmal steam-login):
+  SKINWATCH_STEAM_KEY       Schlüssel von https://steamcommunity.com/dev/apikey
 
 Konto und Preise in Postgres speichern (nur als Umgebungsvariable):
   DATABASE_URL              postgres://benutzer:passwort@db:5432/postgres
@@ -62,14 +68,33 @@ pub fn main() -> ExitCode {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
-    let done = Options::read(args, |name| std::env::var_os(name))
-        .and_then(|options| tokio::runtime::Runtime::new()?.block_on(run(options)));
+    if args.next_if(|arg| arg == read_demo::COMMAND).is_some() {
+        let url = args.next().unwrap_or_default();
+        return read_demo::main(&url.to_string_lossy());
+    }
+    let wants_login = args.next_if(|arg| arg == steam_bot::COMMAND).is_some();
+    let done = Options::read(args, |name| std::env::var_os(name)).and_then(|options| {
+        let runtime = tokio::runtime::Runtime::new()?;
+        match wants_login {
+            true => runtime.block_on(steam_bot::log_in(&options.data_dir)),
+            false => runtime.block_on(run(options)),
+        }
+    });
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[derive(PartialEq)]
+struct SteamKey(String);
+
+impl fmt::Debug for SteamKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("SteamKey")
     }
 }
 
@@ -80,6 +105,7 @@ struct Options {
     public_url: Option<Url>,
     assets: PathBuf,
     viewer: Option<PathBuf>,
+    steam_key: Option<SteamKey>,
     login: LoginConfig,
     database: Option<Database>,
 }
@@ -160,6 +186,7 @@ impl Options {
                 .map_err(|_| "--public-url ist keine gültige Adresse.")?,
             assets: value("SKINWATCH_ASSETS").unwrap_or("dist".into()).into(),
             viewer: text("SKINWATCH_VIEWER_DIR").map(PathBuf::from),
+            steam_key: text("SKINWATCH_STEAM_KEY").map(SteamKey),
             login: read_login(text)?,
             database: text("DATABASE_URL")
                 .map(|url| read_database(&url))
@@ -192,7 +219,20 @@ async fn run(options: Options) -> Result<(), Failure> {
     if let Some(notice) = engine.startup_notice() {
         eprintln!("{notice}");
     }
-    let accounts = Accounts::new(Arc::clone(&engine), received, &options.data_dir, archives);
+    let source = options.steam_key.and_then(|SteamKey(key)| {
+        let bot = SteamBot::load(&options.data_dir, key, options.viewer.clone());
+        if bot.is_none() {
+            eprintln!("Neue Matches lädt der Server erst nach: skinwatch-server steam-login");
+        }
+        Some(Arc::new(bot?) as Arc<dyn MatchSource>)
+    });
+    let accounts = Accounts::new(
+        Arc::clone(&engine),
+        received,
+        &options.data_dir,
+        archives,
+        source,
+    );
     let accounts = Arc::new(accounts);
     let encrypted = options
         .public_url
@@ -220,6 +260,7 @@ async fn run(options: Options) -> Result<(), Failure> {
     let devices = server.devices();
     let woken = Arc::clone(&accounts);
     tokio::spawn(async move { woken.wake(&devices).await });
+    tokio::spawn(Arc::clone(&accounts).load_matches());
     let stop = async {
         tokio::select! {
             _ = interrupted.recv() => {}
@@ -419,6 +460,7 @@ mod tests {
             public_url: None,
             assets: "dist".into(),
             viewer: None,
+            steam_key: None,
             login: LoginConfig {
                 supabase_url: Url::parse("https://supabase.example").unwrap(),
                 supabase_key: "anon-geheim".into(),
@@ -455,11 +497,13 @@ mod tests {
     fn login_and_database_come_from_the_environment_and_stay_hidden() {
         let database = ("DATABASE_URL", "postgres://sw:pg-geheim@db:5432/postgres");
         let admin = ("SKINWATCH_SUPABASE_ADMIN_KEY", " admin-geheim\n");
+        let steam = ("SKINWATCH_STEAM_KEY", "steam-geheim");
         let args = ["--data-dir", "/a"];
-        let read = options(&args, &[&LOGIN[..], &[database, admin]].concat()).unwrap();
+        let read = options(&args, &[&LOGIN[..], &[database, admin, steam]].concat()).unwrap();
         assert_eq!(read.login.supabase_key, "anon-geheim");
         assert_eq!(read.login.admin_key.as_deref(), Some("admin-geheim"));
         assert!(read.database.is_some());
+        assert_eq!(read.steam_key, Some(SteamKey("steam-geheim".into())));
         assert!(!format!("{read:?}").contains("geheim"));
 
         let empty = LOGIN.map(|(name, _)| (name, ""));

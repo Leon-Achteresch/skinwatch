@@ -4,13 +4,20 @@ version.workspace = true
 edition.workspace = true
 
 [features]
-default = ["database"]
+default = ["database", "matches"]
 database = ["dep:async-trait", "dep:tokio-postgres"]
+matches = [
+    "dep:skinwatch-demo",
+    "dep:steam-vent",
+    "dep:steam-vent-proto-csgo",
+    "dep:steam-vent-proto-steam",
+    "tokio/process",
+]
 
 [[bin]]
 name = "skinwatch-server"
 path = "src/main.rs"
-required-features = ["database"]
+required-features = ["database", "matches"]
 
 [dependencies]
 async-trait = { workspace = true, optional = true }
@@ -32,8 +39,13 @@ hmac = "0.13"
 sha2 = "0.11"
 subtle = "2"
 skinwatch-core.workspace = true
+skinwatch-demo = { workspace = true, optional = true }
 skinwatch-engine.workspace = true
 skinwatch-matches.workspace = true
+skinwatch-steam.workspace = true
+steam-vent = { version = "0.5.0", optional = true }
+steam-vent-proto-csgo = { version = "0.5.2", optional = true }
+steam-vent-proto-steam = { version = "0.5.2", optional = true }
 
 [dev-dependencies]
 async-trait.workspace = true

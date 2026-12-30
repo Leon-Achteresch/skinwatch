@@ -1,4 +1,4 @@
-import { Bell, Bot, Boxes, Globe, KeyRound, List, type LucideIcon, Mail, MonitorSmartphone, Swords } from 'lucide-react'
+import { Bell, Bot, Boxes, CloudDownload, Globe, KeyRound, List, type LucideIcon, Mail, MonitorSmartphone, Swords } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Card } from '@/components/ui/Display'
 import { Block, OperatorText } from './parts'
@@ -49,6 +49,14 @@ const KEPT: { icon: LucideIcon; title: string; what: string; why: string; basis:
     until: 'Bis du das Match löschst oder dein Konto gelöscht wird',
   },
   {
+    icon: CloudDownload,
+    title: 'Matches von selbst laden',
+    what: 'Nur wenn du es einschaltest: dein Zugangscode für den Match-Verlauf von Steam, der letzte Match-Code und wann der Server zuletzt nachgesehen hat. Die Demo läuft nur durch den Arbeitsspeicher des Servers, gespeichert wird nur die Auswertung. Es bleiben höchstens die neuesten 60 Matches, die neuesten 15 davon in 3D.',
+    why: 'Damit neue Matches von selbst ankommen, auch wenn dein Computer aus ist',
+    basis: CONSENT,
+    until: 'Bis du es ausschaltest, Steam trennst oder dein Konto gelöscht wird. Der Code ist dann sofort weg, die Matches bleiben, bis du sie löschst.',
+  },
+  {
     icon: Bell,
     title: 'Mitteilungen im Browser',
     what: 'Nur wenn du sie einschaltest: die Adresse, unter der dein Browser Mitteilungen annimmt, und zwei Schlüssel zum Verschlüsseln.',
@@ -85,7 +93,7 @@ const KEPT: { icon: LucideIcon; title: string; what: string; why: string; basis:
 const RECEIVERS: { name: string; text: string }[] = [
   {
     name: 'Steam (Valve Corporation, USA)',
-    text: 'Bist du angemeldet, lädt dein Gerät die Bilder der Skins direkt von Steam. Dabei sieht Steam deine IP-Adresse. Verbindest du dein Profil, fragt der Server Steam nach deinem Namen, deinem Bild und deinem Inventar.',
+    text: 'Bist du angemeldet, lädt dein Gerät die Bilder der Skins direkt von Steam. Dabei sieht Steam deine IP-Adresse. Verbindest du dein Profil, fragt der Server Steam nach deinem Namen, deinem Bild und deinem Inventar. Schaltest du das Laden von Matches ein, schickt er Steam außerdem deine SteamID und deinen Zugangscode und lädt die Demos dort herunter.',
   },
   {
     name: 'CSFloat',
@@ -110,7 +118,7 @@ const RIGHTS: { name: string; text: ReactNode }[] = [
   { name: 'Löschen', text: 'Art. 17 DSGVO. Dein Konto löschst du ebenfalls unter Einstellungen, Daten. Bietet die App das nicht an, schreib dem Betreiber.' },
   { name: 'Berichtigen', text: 'Art. 16 DSGVO. E-Mail, Profil und Listen kannst du selbst ändern.' },
   { name: 'Einschränken', text: 'Art. 18 DSGVO. Du kannst verlangen, dass deine Daten vorerst nur noch gespeichert und nicht weiter benutzt werden.' },
-  { name: 'Einwilligung widerrufen', text: 'Art. 7 Abs. 3 DSGVO. Schalte die Mitteilungen einfach aus. Was vorher verschickt wurde, bleibt rechtmäßig.' },
+  { name: 'Einwilligung widerrufen', text: 'Art. 7 Abs. 3 DSGVO. Schalte die Mitteilungen oder das Laden von Matches einfach aus. Was vorher passiert ist, bleibt rechtmäßig.' },
   { name: 'Beschwerde', text: 'Art. 77 DSGVO. Du kannst dich bei einer Datenschutzbehörde beschweren, zum Beispiel in dem Bundesland, in dem du wohnst.' },
 ]
 
@@ -181,7 +189,7 @@ export const Privacy = () => (
       <p className="pt-2">
         Diese Firmen sitzen in den USA oder verarbeiten Daten dort. Für Firmen, die nach dem EU-US Data Privacy Framework zertifiziert sind, gilt ein
         Angemessenheitsbeschluss der EU (Art. 45 DSGVO). Sonst ist die Übermittlung nötig, damit die Funktion arbeitet, die du benutzt (Art. 49 Abs. 1
-        Buchst. b DSGVO), bei Mitteilungen beruht sie auf deiner Einwilligung (Art. 49 Abs. 1 Buchst. a DSGVO).
+        Buchst. b DSGVO), bei Mitteilungen und beim Laden von Matches beruht sie auf deiner Einwilligung (Art. 49 Abs. 1 Buchst. a DSGVO).
       </p>
       <p>Öffnest du einen Marktplatz aus Skinwatch heraus, gilt dort die Datenschutzerklärung dieser Seite.</p>
     </Block>

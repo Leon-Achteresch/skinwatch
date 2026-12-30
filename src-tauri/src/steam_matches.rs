@@ -11,9 +11,9 @@ use futures::{StreamExt, stream};
 use serde_json::{Value, json};
 use skinwatch_client::{Client, ClientError};
 use skinwatch_core::http::{Http, HttpError};
+use skinwatch_steam::demo::{DOWNLOAD_LIMIT, LARGEST_DEMO, Parts, is_demo};
 use tauri::{AppHandle, Emitter, Manager, async_runtime};
 use tokio::sync::{Mutex, Semaphore};
-use tokio::time::sleep;
 use url::Url;
 
 use crate::session::Shell;
@@ -22,11 +22,6 @@ use crate::steam_window::{self, SteamMatch};
 const DONE: &str = "steam-matches.json";
 pub const LOOKED: &str = "steam-matches-looked";
 const LOOK_AGAIN: Duration = Duration::from_secs(6 * 60 * 60);
-const DOWNLOAD_LIMIT: Duration = Duration::from_secs(3 * 60);
-const LARGEST_DEMO: usize = 1_000_000_000;
-const PART: usize = 16 * 1024 * 1024;
-const TRIES: usize = 5;
-const RETRY_AFTER: Duration = Duration::from_secs(1);
 const MOST: usize = 60;
 const AT_ONCE: usize = 5;
 const READ_AT_ONCE: usize = 2;
@@ -185,37 +180,12 @@ impl Loader<'_> {
 }
 
 async fn download(http: &Http, url: &str) -> Result<Vec<u8>, HttpError> {
+    let mut parts = Parts::new(http, url);
     let mut demo = Vec::new();
-    loop {
-        let range = format!("bytes={}-{}", demo.len(), demo.len() + PART - 1);
-        let part = match part(http, url, &range).await {
-            Err(HttpError::Status(416)) if !demo.is_empty() => return Ok(demo),
-            part => part?,
-        };
-        demo.extend_from_slice(&part);
-        if part.len() != PART {
-            return Ok(demo);
-        }
-        if demo.len() > LARGEST_DEMO {
-            return Err(HttpError::TooLarge);
-        }
+    while let Some(part) = parts.next().await? {
+        demo.extend(part);
     }
-}
-
-async fn part(http: &Http, url: &str, range: &str) -> Result<Vec<u8>, HttpError> {
-    let mut tries = 0;
-    loop {
-        tries += 1;
-        match http.get(url, &[("range", range)]).await {
-            Ok(part) => return Ok(part.body),
-            Err(HttpError::Timeout | HttpError::Network(_) | HttpError::Decode(_))
-                if tries < TRIES =>
-            {
-                sleep(RETRY_AFTER).await;
-            }
-            Err(error) => return Err(error),
-        }
-    }
+    Ok(demo)
 }
 
 async fn in_background<T: Send + 'static>(
@@ -237,39 +207,9 @@ fn played_at(text: &str) -> i64 {
     )
 }
 
-fn is_demo(address: &str) -> bool {
-    let Ok(url) = Url::parse(address) else {
-        return false;
-    };
-    let number = url.host_str().and_then(|host| {
-        host.strip_prefix("replay")?
-            .strip_suffix(".valve.net")
-            .filter(|number| !number.is_empty())
-    });
-    number.is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
-        && ["http", "https"].contains(&url.scheme())
-        && url.path().starts_with("/730/")
-        && url.path().ends_with(".dem.bz2")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_demos_of_valve_are_loaded() {
-        for (address, allowed) in [
-            ("http://replay184.valve.net/730/0036_12.dem.bz2", true),
-            ("https://replay1.valve.net/730/1_2.dem.bz2", true),
-            ("http://replay.valve.net/730/1_2.dem.bz2", false),
-            ("http://replay1.valve.net.example.org/730/1.dem.bz2", false),
-            ("http://127.0.0.1/730/1_2.dem.bz2", false),
-            ("file:///730/1_2.dem.bz2", false),
-            ("http://replay1.valve.net/730/1.exe", false),
-        ] {
-            assert_eq!(is_demo(address), allowed, "{address}");
-        }
-    }
 
     #[test]
     fn a_deleted_match_only_comes_back_when_asked() {
@@ -295,39 +235,6 @@ mod tests {
         let file = fs::File::options().write(true).open(&looked).unwrap();
         file.set_modified(past).unwrap();
         assert!(!is_fresh(&looked));
-    }
-
-    #[tokio::test]
-    async fn a_demo_survives_cut_connections() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let demo: Vec<u8> = (0..PART * 2 + 5).map(|at| (at % 251) as u8).collect();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/", listener.local_addr().unwrap());
-        let served = demo.clone();
-        tokio::spawn(async move {
-            for count in 0..100 {
-                let (mut stream, _) = listener.accept().await.unwrap();
-                let mut asked = vec![0; 4096];
-                let size = stream.read(&mut asked).await.unwrap();
-                let asked = String::from_utf8_lossy(&asked[..size]).to_lowercase();
-                let start = asked.split("bytes=").nth(1).unwrap();
-                let start: usize = start.split('-').next().unwrap().parse().unwrap();
-                let part = &served[start..served.len().min(start + PART)];
-                let head = format!(
-                    "HTTP/1.1 206 Partial Content\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                    part.len()
-                );
-                let sent = if count % 2 == 0 {
-                    part.len() / 2
-                } else {
-                    part.len()
-                };
-                let _ = stream.write_all(head.as_bytes()).await;
-                let _ = stream.write_all(&part[..sent]).await;
-            }
-        });
-        let http = Http::new(DOWNLOAD_LIMIT, LARGEST_DEMO);
-        assert!(download(&http, &url).await.unwrap() == demo);
     }
 
     #[test]

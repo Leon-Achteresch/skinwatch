@@ -6,6 +6,10 @@ use url::Url;
 use crate::EngineError;
 
 const EXAMPLE_ITEM: &str = "AK-47 | Redline (Field-Tested)";
+const STEAM: [&str; 2] = [
+    "https://steamcommunity.com",
+    "https://help.steampowered.com",
+];
 const PROJECT: &str = "https://github.com/Leon-Achteresch/skinwatch";
 
 pub fn known_hosts(markets: &[SharedMarket]) -> HashSet<String> {
@@ -20,7 +24,7 @@ pub fn known_hosts(markets: &[SharedMarket]) -> HashSet<String> {
     });
     links
         .flatten()
-        .chain(["https://steamcommunity.com".to_owned()])
+        .chain(STEAM.map(str::to_owned))
         .filter_map(|link| Some(Url::parse(&link).ok()?.host_str()?.to_owned()))
         .collect()
 }

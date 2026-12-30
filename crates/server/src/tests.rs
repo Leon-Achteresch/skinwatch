@@ -30,6 +30,7 @@ use crate::{
 };
 
 mod accounts;
+mod matches;
 mod mcp;
 mod push;
 mod self_service;

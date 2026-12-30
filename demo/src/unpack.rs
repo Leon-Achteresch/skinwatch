@@ -10,6 +10,15 @@ fn read(packed: impl Read) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+pub fn unpack_stream(packed: impl Read, largest: u64) -> Result<Vec<u8>, DemoError> {
+    let mut bytes = Vec::new();
+    let packed = bzip2_rs::DecoderReader::new(packed);
+    match packed.take(largest + 1).read_to_end(&mut bytes) {
+        Ok(size) if size as u64 <= largest => Ok(bytes),
+        _ => Err(DemoError::Damaged),
+    }
+}
+
 pub fn unpack(bytes: Vec<u8>) -> Result<Vec<u8>, DemoError> {
     let unpacked = match bytes.get(..4) {
         Some([b'B', b'Z', b'h', _]) => read(bzip2_rs::DecoderReader::new(&bytes[..])),

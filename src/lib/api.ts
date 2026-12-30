@@ -71,6 +71,18 @@ export interface CopiedLists {
   missed: number
 }
 
+export interface MatchLoading {
+  available: boolean
+  active: boolean
+  loading: boolean
+  since: number | null
+  lookedAt: number | null
+  loaded: number
+  problem: 'access' | 'steam' | null
+  matches: number
+  replays: number
+}
+
 export interface Device {
   id: string
   name: string
@@ -178,6 +190,9 @@ export interface Commands {
   pro_values: { args: undefined; result: Pros }
   match_knowledge: { args: undefined; result: Topic[] }
   load_steam_matches: { args: { ask: boolean }; result: SteamMatches }
+  match_loading: { args: undefined; result: MatchLoading }
+  start_match_loading: { args: { access: string; code: string; agreed: boolean }; result: MatchLoading }
+  stop_match_loading: { args: undefined; result: MatchLoading }
   list_looks: { args: undefined; result: Look[] }
   save_look: { args: { look: LookDraft }; result: Look }
   answer_look: { args: { answer: LookAnswer }; result: Look }
@@ -254,6 +269,7 @@ export interface Events {
   'looks-updated': null
   'matches-updated': null
   'steam-matches': { ready: number; total: number } | null
+  'match-loading': MatchLoading
   'trade-ups-updated': null
   'profile-updated': null
   alert: AlertEvent

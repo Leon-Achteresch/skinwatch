@@ -6,7 +6,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
-    mem_limit: 1g
+    mem_limit: 2g
     ulimits:
       nofile: 4096
     environment:
@@ -18,6 +18,7 @@ services:
       - SKINWATCH_OWNER=${SKINWATCH_OWNER}
       - DATABASE_URL=${DATABASE_URL}
       - SKINWATCH_VIEWER_DIR=/viewer
+      - SKINWATCH_STEAM_KEY=${SKINWATCH_STEAM_KEY:-}
     healthcheck:
       test: ['CMD-SHELL', "timeout 2 bash -c '</dev/tcp/127.0.0.1/47800'"]
       interval: 15s

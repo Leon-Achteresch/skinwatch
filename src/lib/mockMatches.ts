@@ -10,7 +10,7 @@ import type { PlayerStats } from '@/bindings/PlayerStats'
 import type { Pros } from '@/bindings/Pros'
 import type { Topic } from '@/bindings/Topic'
 import type { Training } from '@/bindings/Training'
-import type { AppError, Commands } from './api'
+import type { AppError, Commands, MatchLoading } from './api'
 
 const NAMES = ['Du', 'Nordlicht', 'Bäcker', 'Pixel', 'Moritz B', 'Sturm', 'Kiesel', 'Falke', 'Lampe', 'Otter']
 const PLACES = ['', 'Mid', 'BombsiteA', 'BombsiteB', 'Palace', 'Connector']
@@ -129,10 +129,12 @@ const PROS: Pros = { matches: 15, players: 40, events: ['Beispielturnier'], sour
 
 type MatchCommands =
   | 'list_matches' | 'save_match' | 'get_match' | 'get_replay' | 'remove_match' | 'set_match_player' | 'get_training' | 'save_match_review' | 'study_map' | 'pro_values' | 'match_knowledge' | 'load_steam_matches'
+  | 'match_loading' | 'start_match_loading' | 'stop_match_loading'
 
 export function mockMatches({ now, empty, changed }: { now: number; empty: boolean; changed: () => void }): { [K in MatchCommands]: (args: Commands[K]['args']) => Commands[K]['result'] } {
   const missing = () => ({ code: 'not_found', message: 'Dieses Match gibt es nicht mehr.' }) satisfies AppError
   const replays = new Map<string, string>()
+  let loading: MatchLoading = { available: true, active: false, loading: false, since: null, lookedAt: null, loaded: 0, problem: null, matches: 60, replays: 15 }
   let games: MatchDetails[] = empty
     ? []
     : MAPS.map((map, index) => {
@@ -179,5 +181,11 @@ export function mockMatches({ now, empty, changed }: { now: number; empty: boole
     pro_values: () => PROS,
     match_knowledge: () => TOPICS,
     load_steam_matches: () => ({ found: games.length, loaded: 0, failed: 0 }),
+    match_loading: () => loading,
+    start_match_loading: ({ access }) => {
+      if (!/^\w{4}-\w{5}-\w{4}$/.test(access)) throw { code: 'invalid_access', message: 'Der Zugangscode hat die Form ABCD-12345-EFGH.' } satisfies AppError
+      return (loading = { ...loading, active: true, since: now, lookedAt: now })
+    },
+    stop_match_loading: () => (loading = { ...loading, active: false, since: null, lookedAt: null }),
   }
 }

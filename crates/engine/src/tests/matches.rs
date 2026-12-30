@@ -1,11 +1,11 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::json;
-use skinwatch_matches::{MatchReport, MatchReview, ReviewNote};
+use skinwatch_matches::{MatchCard, MatchReport, MatchReview, ReviewNote};
 
 use super::commands::code;
 use super::*;
-use crate::matches::MatchDraft;
+use crate::matches::{MatchDraft, oldest_own};
 
 const REPLAY: &[u8] = &[0x1f, 0x8b, 1, 2, 3];
 
@@ -22,6 +22,7 @@ fn draft(id: &str) -> MatchDraft {
         played_at: None,
         reference: false,
         title: None,
+        makes_room: false,
     }
 }
 
@@ -123,4 +124,33 @@ async fn broken_matches_are_refused() {
         assert_eq!(code(answer), "not_found", "{name}");
     }
     assert!(app.engine.list_matches().await.unwrap().is_empty());
+}
+
+#[test]
+fn a_full_shelf_gives_up_its_oldest_own_match_but_no_notes_before_that() {
+    let card = |reference: bool, reviewed: bool| -> MatchCard {
+        serde_json::from_value(json!({
+            "id": "e1a5e1a5", "map": "de_mirage", "playedAt": 0, "addedAt": 0, "seconds": 0,
+            "me": null, "names": [], "score": [0, 0], "team": null, "stats": null, "rank": null,
+            "rankChange": null, "areas": [], "hasReplay": false, "reviewed": reviewed,
+            "reference": reference, "title": null,
+        }))
+        .unwrap()
+    };
+    let (own, noted, pro) = (card(false, false), card(false, true), card(true, false));
+    for (cards, expected) in [
+        (
+            vec![own.clone(), own.clone(), noted.clone(), pro.clone()],
+            Some(1),
+        ),
+        (
+            vec![pro.clone(), noted.clone(), noted, pro.clone()],
+            Some(2),
+        ),
+        (vec![pro.clone(), pro], None),
+        (vec![], None),
+    ] {
+        assert_eq!(oldest_own(&cards, 1), expected);
+        assert_eq!(oldest_own(&cards, 0), None);
+    }
 }
