@@ -12,6 +12,7 @@ import { Effects } from './effects'
 import { type Fall, fallen, simulate } from './fall'
 import { Figure, type Holding } from './figure'
 import { factsOf, type GunLook, heldOf } from './guns'
+import { Lens } from './lens'
 import { Pace } from './pace'
 import { aimOf, type Doing, eyesOf, type Posture, RADIANS, smooth, standing } from './posture'
 import { chance, Puffs } from './puffs'
@@ -29,6 +30,7 @@ export interface Wish {
   mode: CameraMode
   focus: number | null
   seesThrough: boolean
+  isHeld?: boolean
 }
 
 export interface Progress {
@@ -65,6 +67,10 @@ const SHOWN = { small: 3, large: 2 }
 const MOST_PIXELS = 3_300_000
 const MOST_SHOWN = 8_300_000
 const WIDE = 0.72
+const BEHIND = Math.hypot(112, 22)
+const INSIDE = 34
+const DOLLY = 12
+const FLIGHT = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight'])
 
 const nearest = (from: number, to: number, share: number) => from + (to - from) * share
 
@@ -101,6 +107,7 @@ export class Stage {
   private readonly lit = newAround()
   private readonly near = newAround()
   private readonly screen: Screen
+  private readonly glass: Lens
   private readonly pace = new Pace(() => (this.isStale = true))
   private environment!: Texture
   private readonly resize: ResizeObserver
@@ -123,6 +130,9 @@ export class Stage {
   private isStale = false
   private unit = 1
   private isRaised = false
+  private isLooking = false
+  private dolly = 1
+  private high = OVERVIEW
   private readonly isStill = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly story: Story, private readonly me: number | null, private readonly isSmall: boolean) {
@@ -153,6 +163,7 @@ export class Stage {
     const sun = new SunLight(new Color(...mood.sunlight), Math.PI)
     sun.position.set(...mood.sun)
     inner.add(this.view.root, this.flash.mesh, sun)
+    this.glass = new Lens(canvas, (factor, x, y) => this.zoom(factor, x, y), this.isStill)
     this.above = new OrbitControls(this.camera, canvas)
     Object.assign(this.above, { enableDamping: true, dampingFactor: 0.12, maxPolarAngle: 1.45, minDistance: 160, maxDistance: 9_000, zoomToCursor: true })
     this.around = new OrbitControls(this.orbit, canvas)
@@ -179,12 +190,39 @@ export class Stage {
 
   private readonly press = ({ type, code, metaKey, ctrlKey }: KeyboardEvent) => {
     if (metaKey || ctrlKey) this.release()
-    else if (type === 'keydown' && this.mode === 'fly') this.keys.add(code)
+    else if (type === 'keydown' && FLIGHT.has(code)) this.keys.add(code)
     else this.keys.delete(code)
   }
 
   get isSteered() {
-    return this.keys.size > 0
+    return (this.mode === 'fly' && this.keys.size > 0) || this.glass.isMoving || this.dolly !== 1
+  }
+
+  private get far() {
+    return this.above.enabled ? this.camera.position.distanceTo(this.above.target) : this.orbit.position.length()
+  }
+
+  get zoomed() {
+    if (this.above.enabled) return this.high / this.far
+    return this.mode === 'follow' ? BEHIND / this.far : this.glass.level
+  }
+
+  zoom(factor: number, x = 0, y = 0) {
+    if (this.above.enabled || this.mode === 'follow') this.dolly *= factor
+    else this.glass.zoom(factor, x, y)
+  }
+
+  unzoom() {
+    this.glass.home()
+    this.dolly = this.above.enabled || this.mode === 'follow' ? 1 / this.zoomed : 1
+  }
+
+  private pull(seconds: number) {
+    const { dolly } = this
+    if (dolly === 1) return 1
+    const step = this.isStill || Math.abs(Math.log(dolly)) < 0.004 ? dolly : dolly ** (1 - Math.exp(-seconds * DOLLY))
+    this.dolly = dolly / step
+    return 1 / step
   }
 
   private fit() {
@@ -320,7 +358,7 @@ export class Stage {
     this.postures[player] = posture
     const { x, y, z } = posture.at.chest
     this.world.around(x, y, z, figure.near, pace)
-    const isOwn = mode === 'eyes' && player === focus
+    const isOwn = player === focus && (mode === 'eyes' || (mode === 'fly' && this.camera.position.distanceTo(eyesOf(pose)) < INSIDE))
     const last = fall ? (poseAt(this.recording, this.round, player, end) ?? pose) : pose
     figure.show(posture, { side: this.sideOf(player), helmet: pose.helmet }, this.holdingOf(player, last, tick), {
       isAlive, isOwn, hasLabel: isAbove || mode !== 'eyes', hasRing: isAbove, isFocused: player === focus, isGhost: (seesThrough || isAbove) && !isOwn,
@@ -396,7 +434,9 @@ export class Stage {
   private lens(fov: number, pace = 1) {
     this.fov = nearest(this.fov, fov, pace)
     const wanted = this.widened(this.fov)
-    this.unit = (2 * Math.tan((wanted / 2) * RADIANS)) / Math.max(1, this.canvas.clientHeight)
+    const tall = Math.tan((wanted / 2) * RADIANS)
+    this.unit = (2 * tall) / Math.max(1, this.canvas.clientHeight) / this.glass.view.zoom
+    Object.assign(this.glass.reach, { x: tall * this.camera.aspect, y: tall })
     if (Math.abs(this.camera.fov - wanted) < 0.01) return
     this.camera.fov = wanted
     this.camera.updateProjectionMatrix()
@@ -439,8 +479,17 @@ export class Stage {
     const facts = factsOf(pose.weapon)
     const eyes = eyesOf(pose)
     const { nod, roll, sway } = this.isStill ? { nod: 0, roll: 0, sway: 0 } : this.jolt(player, pose, eyes, tick)
-    this.aim(eyes, pose.yaw + sway, pose.pitch - nod, roll)
-    this.lens(pose.zoom && facts.zooms ? (facts.zooms[pose.zoom - 1] ?? facts.zooms.at(-1)!) : FOV, pace)
+    const { turn } = this.glass
+    const [yaw, pitch] = [pose.yaw + sway, pose.pitch - nod]
+    turn.pitch = Math.max(-89 - pitch, Math.min(89 - pitch, turn.pitch))
+    this.isLooking = turn.yaw !== 0 || turn.pitch !== 0
+    this.aim(eyes, yaw + turn.yaw, pitch + turn.pitch, roll)
+    const seen = aimOf(yaw, pitch).ahead.applyQuaternion(this.camera.quaternion.clone().invert())
+    const { x, y } = this.glass.reach
+    if (!this.isLooking) this.screen.look.uAim.value.set(0, 0)
+    else if (seen.z < 0) this.screen.look.uAim.value.set(seen.x / (-seen.z * x), seen.y / (-seen.z * y))
+    else this.screen.look.uAim.value.set(9, 9)
+    this.lens(pose.zoom && facts.zooms && !this.isLooking ? (facts.zooms[pose.zoom - 1] ?? facts.zooms.at(-1)!) : FOV, pace)
   }
 
   private limited(from: Vector3, way: Vector3, far: number) {
@@ -468,12 +517,13 @@ export class Stage {
     this.lens(FOV)
   }
 
-  private fromBehind(pose: Pose, pace: number, isNew: boolean) {
+  private fromBehind(pose: Pose, pace: number, isNew: boolean, seconds: number) {
     const posture = this.focus === null ? null : this.postures[this.focus]
     if (isNew || Math.abs(pose.yaw - this.yaw) > 200) this.yaw = pose.yaw
     this.yaw = nearest(this.yaw, pose.yaw, pace)
     const center = posture ? posture.at.neck.clone() : eyesOf(pose)
     if (pose.alive) center.set(pose.x, pose.y, eyesOf(pose).z + 7).addScaledVector(aimOf(this.yaw, 0).left, -13)
+    if (this.dolly !== 1) this.orbit.position.multiplyScalar(this.pull(seconds)).clampLength(this.around.minDistance, this.around.maxDistance)
     const offset = this.orbit.position.clone().applyAxisAngle(new Vector3(0, 0, 1), this.yaw * RADIANS)
     const far = offset.length()
     offset.normalize()
@@ -494,10 +544,10 @@ export class Stage {
       .addScaledVector(this.camera.up, (has('KeyE') - has('KeyQ')) * step)
     this.reach = far
     this.camera.lookAt(this.camera.position.clone().add(way))
-    this.lens(FOV)
+    this.lens(FOV, 1 - Math.exp(-seconds * 12))
   }
 
-  private fromAbove(isNew: boolean, pace: number) {
+  private fromAbove(isNew: boolean, pace: number, seconds: number) {
     const alive = this.poses.filter((pose) => pose !== null && pose.alive).map((pose) => pose!)
     const seen = alive.length ? alive : this.poses.filter((pose) => pose !== null)
     if (seen.length) {
@@ -507,8 +557,12 @@ export class Stage {
         const { middle, eye } = overview(seen, this.widened(FOV_ABOVE), this.camera.aspect)
         this.above.target.copy(middle)
         this.camera.position.copy(eye)
+        this.high = eye.distanceTo(middle)
+        this.dolly = 1
       }
     }
+    const { target, minDistance, maxDistance } = this.above
+    if (this.dolly !== 1) this.camera.position.sub(target).multiplyScalar(this.pull(seconds)).clampLength(minDistance, maxDistance).add(target)
     this.lens(FOV_ABOVE)
     this.above.update()
   }
@@ -516,7 +570,8 @@ export class Stage {
   private enter(mode: CameraMode, before: CameraMode | null) {
     this.around.minDistance = mode === 'fly' ? 20 : 46
     this.around.maxDistance = mode === 'fly' ? 2_000 : 900
-    this.keys.clear()
+    this.dolly = 1
+    if (mode !== 'eyes') this.glass.straighten()
     if (mode === 'follow') this.orbit.position.set(-112, 0, 22)
     if (mode === 'fly') {
       const way = this.camera.getWorldDirection(new Vector3())
@@ -543,6 +598,7 @@ export class Stage {
     if (this.isStale) this.fit()
     this.last = now
     const hasJumped = round !== this.round || Math.abs(tick - this.tick) > JUMP || focus !== this.focus
+    if (round !== this.round || focus !== this.focus) this.glass.straighten()
     const isNew = mode !== this.mode
     this.round = round
     this.tick = tick
@@ -562,11 +618,19 @@ export class Stage {
     this.isRaised = this.above.enabled = isAbove
     this.around.enabled = !isAbove && mode !== 'eyes'
     this.around.update()
-    if (isAbove) this.fromAbove(isRising, pace(5))
+    const { glass } = this
+    glass.isOn = !isAbove && mode === 'eyes'
+    glass.canTurn = isInside && !!wish.isHeld
+    if (isAbove || mode === 'follow') glass.reset()
+    else this.dolly = 1
+    glass.step(seconds, !wish.isHeld)
+    if (!isInside) this.isLooking = false
+    if (isAbove) this.fromAbove(isRising, pace(5), seconds)
     else if (mode === 'fly') this.flying(seconds)
-    else if (mode === 'follow') this.fromBehind(pose!, pace(7), hasJumped || isNew)
+    else if (mode === 'follow') this.fromBehind(pose!, pace(7), hasJumped || isNew, seconds)
     else if (isInside) this.fromEyes(focus!, pose!, tick, pace(26))
     else this.fromDeath(focus!, end, tick)
+    glass.frame(this.camera, this.close)
     this.camera.updateMatrixWorld()
     this.world.open(isAbove ? this.cut : null)
 
@@ -629,10 +693,12 @@ export class Stage {
     look.uDead.value = this.mode === 'eyes' && !isInside ? smooth(0, 30, tick - end) * 0.55 : 0
     look.uScope.value = look.uSight.value = 0
     look.uHurt.value.set(0, 0, 0, 0)
+    const { x: middleX, y: middleY, zoom } = this.glass.view
+    look.uView.value.set(middleX, middleY, zoom)
     if (!isInside || !pose) return
     const facts = factsOf(pose.weapon)
     const isSniper = (facts.zooms?.length ?? 0) > 1
-    if (pose.zoom && facts.zooms) look.uScope.value = isSniper ? 1 : 2
+    if (pose.zoom && facts.zooms && !this.isLooking) look.uScope.value = isSniper ? 1 : 2
     else if (!isSniper) look.uSight.value = 1
     if (look.uSight.value) {
       const shot = this.story.since(this.story.shots[this.focus!]!, tick)
@@ -662,7 +728,7 @@ export class Stage {
     screen.darken(camera)
     renderer.autoClear = false
     if (this.front.children.length) renderer.render(this.front, camera)
-    if (isInside && !(pose!.zoom && factsOf(pose!.weapon).zooms)) {
+    if (isInside && (this.isLooking || !(pose!.zoom && factsOf(pose!.weapon).zooms))) {
       close.position.copy(camera.position)
       close.quaternion.copy(camera.quaternion)
       close.updateMatrixWorld()
@@ -694,6 +760,7 @@ export class Stage {
     this.canvas.ownerDocument.removeEventListener('keyup', this.press)
     window.removeEventListener('blur', this.release)
     this.canvas.removeEventListener('webglcontextrestored', this.reflect)
+    this.glass.dispose()
     this.above.dispose()
     this.around.dispose()
     for (const figure of this.figures) figure.dispose()

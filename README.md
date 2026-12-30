@@ -210,6 +210,10 @@ In der 3D-Ansicht siehst du das Match aus den Augen jedes Spielers, von hinten, 
 |---|---|
 | `1` bis `0` | Spieler wählen |
 | Leertaste, Pfeil links und rechts | anhalten, 3 Sekunden springen |
+| Umschalt mit Pfeil links oder rechts | anhalten und ein Bild zurück oder vor |
+| Mausrad, Kneifen, `+`, `-`, `Z` | zoomen in jeder Kamera, zurück auf 1× |
+| Ziehen | Ausschnitt verschieben, im Stand umsehen |
+| `W` `A` `S` `D` im Stand | von dieser Stelle losfliegen, im Flug dazu `Q` `E` für runter und hoch |
 | `N`, `P` | nächste, vorige Runde |
 | `V` | Kamera wechseln |
 | `H`, `E` | nur Highlights, nur Fehler abspielen |
