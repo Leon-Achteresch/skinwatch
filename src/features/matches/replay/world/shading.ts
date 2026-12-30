@@ -44,6 +44,7 @@ export const inject = (source: string, from: string, to: string) => {
 }
 
 export const FILL = '1.42'
+export const SOLID = [0.03, 0.03, 0.034] as const
 export const SUN_LINE = 'getSunLightInfo( sunLight, directLight );'
 const TAPS = [[0.316, 0], [-0.404, 0.37], [0.062, -0.704], [0.509, 0.664], [-0.934, -0.165]] as const
 const PCF = /shadow = \(\s*texture\( shadowMap, vec3\( shadowCoord\.xy \+ vogelDiskSample[^;]+\* 0\.2;/
@@ -52,6 +53,7 @@ export const SHADOWS = ShaderChunk.shadowmap_pars_fragment.replace(PCF, `
   mat2 spin = mat2(turn.x, turn.y, -turn.y, turn.x);
   shadow = (${TAPS.map(([x, y]) => `texture(shadowMap, vec3(shadowCoord.xy + spin * vec2(${x.toFixed(3)}, ${y.toFixed(3)}) * radius, shadowCoord.z))`).join(' + ')}) * 0.2;`)
 if (SHADOWS === ShaderChunk.shadowmap_pars_fragment) throw new Error('shader part missing: shadow taps')
+const MAP_SHADOWS = inject(SHADOWS, 'vSunShadowWorldNormal * sunLightShadow.shadowNormalBias', 'vSunShadowWorldNormal * mix(3.2, sunLightShadow.shadowNormalBias, smoothstep(0.3, 0.7, abs(vSunShadowWorldNormal.z)))')
 
 export interface MapLook {
   color: DataArrayTexture
@@ -179,7 +181,7 @@ export function mapMaterial({ color, detail, air, reach, cut }: MapLook, isCut: 
       normal = normalize((viewMatrix * vec4(leaning, 0.0)).xyz) * (gl_FrontFacing ? 1.0 : -1.0);
     `)
     const sunny = hasShadows ? 'mix(smoothstep(0.0, 0.1, vLit.a), vLit.a, smoothstep(uReach * 0.72, uReach * 0.94, vViewPosition.z))' : 'vLit.a'
-    fragment = inject(fragment, '#include <shadowmap_pars_fragment>', SHADOWS)
+    fragment = inject(fragment, '#include <shadowmap_pars_fragment>', MAP_SHADOWS)
     fragment = inject(fragment, '#include <lights_fragment_begin>', inject(ShaderChunk.lights_fragment_begin, SUN_LINE, `${SUN_LINE}
       float sunny = mix(${sunny}, vLit.a, vCalm);
       directLight.color *= sunny;
@@ -197,7 +199,7 @@ export function mapMaterial({ color, detail, air, reach, cut }: MapLook, isCut: 
       reflectedLight.indirectSpecular = skyAt(reflect(seen, leaning)) * (0.032 + smoothness * (0.02 + edge * edge * edge * edge * 0.6)) * min(1.0, dot(vLit.rgb, vec3(0.6)));
     `)
     fragment = inject(fragment, '#include <opaque_fragment>', `
-      ${isCut ? 'if (!gl_FrontFacing) outgoingLight = vec3(0.03, 0.03, 0.034);' : 'outgoingLight = hazed(outgoingLight, vSpot - cameraPosition);'}
+      ${isCut ? `if (!gl_FrontFacing) outgoingLight = vec3(${SOLID.join(', ')});` : 'outgoingLight = hazed(outgoingLight, vSpot - cameraPosition);'}
       #include <opaque_fragment>`)
     shader.fragmentShader = `
       #undef USE_ENVMAP

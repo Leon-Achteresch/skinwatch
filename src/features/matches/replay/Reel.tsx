@@ -71,7 +71,7 @@ export function Reel({ list, phase, isReady, isSlow, isTight, report, me, onTurn
           {isSlow && <span className="text-dim shrink-0 pl-1 text-xs max-md:hidden">Zeitlupe</span>}
           {!isCard && clip.change !== null && (
             <span title="So hat sich die Siegchance geändert" className={cx('money ml-auto shrink-0 pl-2 font-semibold', kind.text)}>
-              {percent(clip.change, clip.good)}
+              {percent(clip.change, clip.good)} <span className="text-dim text-xs font-normal max-md:sr-only">Siegchance</span>
             </span>
           )}
           <Step label="Nächste Szene (.)" disabled={list.at === list.clips.length - 1} onClick={() => onStep(1)}>

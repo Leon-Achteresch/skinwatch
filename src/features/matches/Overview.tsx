@@ -271,7 +271,11 @@ function CostRow({ clip, map, time, onPlay }: { clip: Clip; map: string; time: s
               {clip.title}
             </button>
           </h4>
-          {clip.change !== null && <span className="money text-warn shrink-0 font-semibold">{percent(clip.change, false)}</span>}
+          {clip.change !== null && (
+            <span className="money text-warn shrink-0 font-semibold">
+              {percent(clip.change, false)} <span className="text-dim text-xs font-normal max-sm:sr-only">Siegchance</span>
+            </span>
+          )}
         </div>
         <p className="money text-dim text-xs">
           Runde {clip.round}, {time}

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { readCrosshair } from './crosshair'
+import { readCrosshair, unsteady } from './crosshair'
 
 const LETTERS = 'ABCDEFGHJKLMNOPQRSTUVWXYZabcdefhijkmnopqrstuvwxyz23456789'
 
@@ -41,4 +41,18 @@ it('reads the short lived codes between the two', () => {
 it('refuses what is not a crosshair', () => {
   const broken = 'CSvbPubOq37zTGqtsPTP5QTrp5CB4xFXiKRLfzJsm49ZRf'
   expect(['', 'CSGO-abc', broken, codeOf([9, ...Array<number>(30).fill(0)], 44)].map(readCrosshair)).toEqual([null, null, null, null])
+})
+
+const scoped = { weapon: 'AWP', vx: 0, vy: 0, airborne: false }
+
+it('keeps the scope steady when standing still for a moment', () => {
+  expect(unsteady(scoped, 4)).toBeCloseTo(0.8)
+  expect(unsteady(scoped, Infinity)).toBe(0)
+})
+
+it('forgives slow steps and blurs the scope while running or jumping', () => {
+  expect(unsteady({ ...scoped, vx: 30 }, Infinity)).toBe(0)
+  expect(unsteady({ ...scoped, vx: 60, vy: 90 }, Infinity)).toBe(1)
+  expect(unsteady({ ...scoped, weapon: 'SSG 08', vx: 60, vy: 30 }, Infinity)).toBe(0)
+  expect(unsteady({ ...scoped, airborne: true }, Infinity)).toBe(1)
 })

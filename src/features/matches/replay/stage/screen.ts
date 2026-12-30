@@ -106,6 +106,7 @@ const FINISH = /* glsl */ `
   uniform vec2 uSize;
   uniform float uFlash;
   uniform float uScope;
+  uniform float uBlur;
   uniform float uSight;
   uniform vec4 uMark;
   uniform vec4 uMarkExtra;
@@ -122,10 +123,6 @@ const FINISH = /* glsl */ `
     mixed = (mixed ^ (mixed >> 16)) * 2246822519u;
     mixed = (mixed ^ (mixed >> 13)) * 3266489917u;
     return float(mixed >> 8) / 16777215.0;
-  }
-  float bar(vec2 at, vec2 middle, vec2 half_) {
-    vec2 away = abs(at - middle) - half_;
-    return 1.0 - smoothstep(-0.5 / uView.z, 0.5 / uView.z, max(away.x, away.y));
   }
   float box(vec2 at, vec2 low, vec2 high, float grow) {
     vec2 inside = step(low - grow, at) * step(at, high + grow);
@@ -178,23 +175,19 @@ const FINISH = /* glsl */ `
     vec2 at = (gl_FragCoord.xy - uSize * 0.5) / uView.z + moved;
     float unit = uSize.y / 900.0;
     color = mix(color, vec3(0.62, 0.64, 0.66), uGrey);
-    if (uScope > 0.5) {
+    if (uScope > 1.5) {
       float round = length(at) / (uSize.y * 0.5);
-      float hole = uScope > 1.5 ? 0.62 : 0.93;
-      float ring = smoothstep(hole - 0.004 / uView.z, hole + 0.004 / uView.z, round);
-      float shade = smoothstep(hole - 0.22, hole, round) * 0.55;
-      float line = 0.0;
-      if (uScope < 1.5) {
-        line = max(bar(at, vec2(0.0), vec2(uSize.y, 0.6 * unit)), bar(at, vec2(0.0), vec2(0.6 * unit, uSize.y)));
-        line = max(line, bar(abs(at), vec2(uSize.y * 0.36, 0.0), vec2(uSize.y * 0.13, 2.4 * unit)));
-        line = max(line, bar(at, vec2(0.0, -uSize.y * 0.36), vec2(2.4 * unit, uSize.y * 0.13)));
-      }
-      color = mix(color, vec3(0.0), max(shade, line * 0.92));
-      color = mix(color, vec3(0.012, 0.013, 0.016), ring * (uScope > 1.5 ? 0.94 : 1.0));
-      if (uScope > 1.5) {
-        color = mix(color, vec3(1.0, 0.22, 0.1), (1.0 - smoothstep(1.4 * unit, 2.4 * unit, length(at))) * 0.95);
-        color = mix(color, vec3(1.0, 0.22, 0.1), (smoothstep(25.0 * unit, 26.0 * unit, length(at)) - smoothstep(27.0 * unit, 28.0 * unit, length(at))) * 0.75);
-      }
+      color = mix(color, vec3(0.0), smoothstep(0.4, 0.62, round) * 0.55);
+      color = mix(color, vec3(0.012, 0.013, 0.016), smoothstep(0.62 - 0.004 / uView.z, 0.62 + 0.004 / uView.z, round) * 0.94);
+      color = mix(color, vec3(1.0, 0.22, 0.1), (1.0 - smoothstep(1.4 * unit, 2.4 * unit, length(at))) * 0.95);
+      color = mix(color, vec3(1.0, 0.22, 0.1), (smoothstep(25.0 * unit, 26.0 * unit, length(at)) - smoothstep(27.0 * unit, 28.0 * unit, length(at))) * 0.75);
+    } else if (uScope > 0.5) {
+      float round = length(at) / (uSize.y * 0.5);
+      vec2 near = 1.0 - smoothstep(vec2(0.0), vec2(0.7 * unit + 0.5 / uView.z + uBlur * uSize.y * 0.035), abs(at));
+      near *= mix(0.95, 0.5, smoothstep(0.0, 0.3, uBlur));
+      color *= (1.0 - near.x) * (1.0 - near.y);
+      color *= 1.0 - smoothstep(0.35, 0.8, round) * 0.2;
+      color *= 1.0 - smoothstep(0.76, 0.85, round);
     }
     if (uSight > 0.0) {
       vec2 spot = at + uSize * 0.5 - floor(uSize * 0.5) - uMarkExtra.z;
@@ -233,6 +226,7 @@ export class Screen {
     uSize: { value: new Vector2(1, 1) },
     uFlash: { value: 0 },
     uScope: { value: 0 },
+    uBlur: { value: 0 },
     uSight: { value: 0 },
     uMark: { value: new Vector4() },
     uMarkExtra: { value: new Vector4() },

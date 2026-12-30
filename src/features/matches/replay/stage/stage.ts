@@ -2,7 +2,7 @@ import { ACESFilmicToneMapping, AdditiveBlending, Color, CustomBlending, GridHel
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { SunLight } from 'three/addons/lights/SunLight.js'
 import type { MatchReport } from '@/bindings/MatchReport'
-import { markOf, PLAIN, readCrosshair } from '../crosshair'
+import { markOf, PLAIN, readCrosshair, unsteady } from '../crosshair'
 import { agentAt, crosshairAt, glovesAt, type Pose, poseAt, type Recording, seatAt, type Skin } from '../decode'
 import { Witness } from '../original/deeds'
 import { Blaze, type Grip } from '../original/blaze'
@@ -10,7 +10,7 @@ import { Cast, type Outside } from '../original/cast'
 import { gripOf } from '../original/fire'
 import { FirstPerson, leanOf } from '../original/first'
 import { type Piece, Wardrobe } from '../original/wardrobe'
-import { inWorld, newAround, newDyes, thingMaterial } from '../world/shading'
+import { inWorld, newAround, newDyes, SOLID, thingMaterial } from '../world/shading'
 import { newSky } from '../world/sky'
 import type { News, Task } from '../world/worker'
 import { World } from '../world/world'
@@ -98,6 +98,8 @@ const PATIENCE = 9_000
 const STAND_IN = 1_500
 const TURNED = 0.02
 const LAGGING = 6
+const EMPTY = new Color(...SOLID)
+const SCOPING = [4, 8, 12, 16] as const
 const BURNING = 4
 const PAIR = 'weapon_elite'
 const AGENTS = { t: 5036, ct: 5037 } as const
@@ -521,7 +523,7 @@ export class Stage {
 
   private get isDressed() {
     const { wardrobe, poses, outsides, focus } = this
-    return wardrobe !== 'opening' && (!wardrobe || poses.every((pose, player) => !pose?.alive || player === focus || outsides[player]))
+    return wardrobe !== 'opening' && (!wardrobe || poses.every((pose, player) => !pose?.alive || player === focus || outsides[player]?.isWhole))
   }
 
   private original(player: number, pose: Pose, tick: number, moves: Moves): boolean {
@@ -887,6 +889,7 @@ export class Stage {
     this.camera.updateMatrixWorld()
     this.label(tick, isAbove || wish.seesThrough, pace(14))
     this.world.open(isAbove ? this.cut : null)
+    this.scene.background = isAbove ? EMPTY : null
 
     this.expose(pace(2.2), isAbove)
     if (isInside) this.hands(focus!, pose!, tick)
@@ -957,8 +960,10 @@ export class Stage {
     if (!isInside || !pose) return
     const facts = factsOf(pose.weapon)
     const isSniper = (facts.zooms?.length ?? 0) > 1
-    if (pose.zoom && facts.zooms && !this.isLooking) look.uScope.value = isSniper ? 1 : 2
-    else if (!isSniper) look.uSight.value = 1
+    if (pose.zoom && facts.zooms && !this.isLooking) {
+      look.uScope.value = isSniper ? 1 : 2
+      look.uBlur.value = unsteady(pose, SCOPING.find((back) => !poseAt(this.recording, this.round, this.focus!, tick - back)?.zoom) ?? Infinity)
+    } else if (!isSniper) look.uSight.value = 1
     if (look.uSight.value) {
       const shot = this.story.since(this.story.shots[this.focus!]!, tick)
       const moving = Math.min(1, Math.hypot(pose.vx, pose.vy) / 250) * 7 * (1 - pose.duck * 0.5) + (pose.airborne ? 11 : 0)

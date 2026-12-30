@@ -143,7 +143,7 @@ export const Jump = ({ change }: { change: number }) => (
     exit={{ opacity: 0, transition: { duration: 0.15 } }}
     className={cx('money text-canvas flex h-7 items-center gap-1.5 rounded-full pr-3 pl-2.5 text-sm font-semibold [&_svg]:size-4', change > 0 ? 'bg-accent' : 'bg-warn')}
   >
-    {change > 0 ? <TrendingUp aria-hidden /> : <TrendingDown aria-hidden />} {percent(change)}
+    {change > 0 ? <TrendingUp aria-hidden /> : <TrendingDown aria-hidden />} {percent(change)} <span className="font-medium max-md:sr-only">Siegchance</span>
   </motion.p>
 )
 

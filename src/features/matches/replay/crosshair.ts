@@ -1,3 +1,5 @@
+import type { Pose } from './decode'
+
 export type Shape = 'cross' | 'circle' | 'dot' | 'square' | 'corners'
 export type Tint = [number, number, number, number]
 
@@ -139,4 +141,13 @@ export function readCrosshair(code: string): Crosshair | null {
   const crosshair = read && read.height > 0 ? read : null
   known.set(code, crosshair)
   return crosshair
+}
+
+const SCOPED: Record<string, number> = { 'SSG 08': 230 }
+const SETTLED = 20
+
+export function unsteady({ weapon, vx, vy, airborne }: Pick<Pose, 'weapon' | 'vx' | 'vy' | 'airborne'>, sinceScoped: number): number {
+  if (airborne) return 1
+  const pace = Math.hypot(vx, vy) / (SCOPED[weapon] ?? 110)
+  return Math.max(1 - sinceScoped / SETTLED, Math.min(1, Math.max(0, (pace - 0.34) / 0.61)) ** 0.5)
 }

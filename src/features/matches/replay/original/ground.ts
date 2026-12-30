@@ -1,5 +1,5 @@
 import { type DataTexture, type Texture, Vector3 } from 'three'
-import { type Behind, chance } from '../stage/puffs'
+import { type Behind, chance, type Rgb } from '../stage/puffs'
 import { type Cell, FIRE } from '../stage/spread'
 import { type Cut, cutOf, type FireBook, type Bed, type Spark } from './fire'
 import { Flames, rampSheet, shadeAt } from './flames'
@@ -15,7 +15,8 @@ const FAR = 250
 const CORE = { each: 1.05, most: 88, life: [0.95, 1.6], size: [30, 48], rise: 30, power: 4.4, veil: 0.35 } as const
 const TONGUE = { each: 0.85, most: 70, life: [0.95, 1.3], size: [32, 52], rise: 36, power: 2.2, veil: 0.45 } as const
 const RIM = { each: 1.7, most: 90, life: [0.5, 1.4], size: [18, 28], long: [30, 52], veil: 0.4 } as const
-const RIMS = { t: 4.6, ct: 1.5 } as const
+const RIMS = { t: 3, ct: 1.5 } as const
+const SOFTENED = [-0.1, -0.05, 0, 0.05, 0.1] as const
 const FLOOR = { each: 0.42, most: 34, life: [1.3, 2.2], size: [30, 50], power: 2, veil: 0 } as const
 const HOTTER = { ct: { core: [0.1, 0.96] }, t: {} } as const
 const GONE = [0, 0, 0.5, 0.72] as const
@@ -49,9 +50,16 @@ const mix = (from: number, to: number, part: number) => from + (to - from) * par
 const clamp = (value: number) => Math.min(1, Math.max(0, value))
 const ease = (part: number) => part * part * (3 - 2 * part)
 
+const softened = (shade: (at: number) => Rgb) => (at: number): Rgb => {
+  const all = SOFTENED.map((step) => shade(Math.max(0, at + step)))
+  const tone = (axis: 0 | 1 | 2) => all.reduce((sum, each) => sum + each[axis], 0) / all.length
+  return [tone(0), tone(1), tone(2)]
+}
+
 const rampsOf = ({ ramps }: Ground['plan']) => rampSheet((['t', 'ct'] as const).flatMap((side) => BEDS.map((bed) => {
   const [more, times] = (HOTTER[side] as Partial<Record<Bed, readonly [number, number]>>)[bed] ?? [0, 1]
-  return (at: number) => shadeAt(ramps[side][bed], at * times + (at ? more : 0))
+  const shade = (at: number) => shadeAt(ramps[side][bed], at * times + (at ? more : 0))
+  return bed === 'rim' && side === 't' ? softened(shade) : shade
 })))
 
 export function edgesOf(cells: readonly Cell[], size = FIRE): Cell[] {

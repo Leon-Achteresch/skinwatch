@@ -20,7 +20,8 @@ export function ClipMap({ map, kills, look, className }: { map: string; kills: r
   const { room, across, middle } = LOOKS[look]
   const width = Math.max(right - left + EDGE * 2, ((bottom - top + EDGE) / room) * WIDE, CLOSEST)
   const height = width / WIDE
-  const view = [(left + right) / 2 - width * across, (top + bottom) / 2 - height * middle, width, height].map((part) => part * 1_000).join(' ')
+  const start = (left + right) / 2 - width * across
+  const view = [look === 'big' ? Math.max(0, Math.min(start, 1 - width)) : start, (top + bottom) / 2 - height * middle, width, height].map((part) => part * 1_000).join(' ')
   const size = width * 1_000
   return (
     <svg aria-hidden viewBox={view} preserveAspectRatio="xMidYMid slice" className={cx('bg-canvas block', className)}>

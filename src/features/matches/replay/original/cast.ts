@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
-import { agentAt, type Pose as Standing, type Recording, type Track } from '../decode'
+import { agentAt, type Pose as Standing, type Recording, type Skin, type Track } from '../decode'
 import { factsOf, heldOf } from '../stage/guns'
 import { type JointName, type Posture, RADIANS } from '../stage/posture'
 import { chance } from '../stage/puffs'
@@ -15,6 +15,7 @@ const AIRBORNE = 8
 const LONGEST = 96
 const FLINCH = 0.7
 const STEP_UP = 18
+const SOON = 60
 const HEAD = 4.5
 const JOINTS: Record<JointName, string> = {
   head: 'head_0', neck: 'neck_0', chest: 'spine_2', pelvis: 'pelvis', shoulderR: 'arm_upper_R', elbowR: 'arm_lower_R', wristR: 'hand_R', shoulderL: 'arm_upper_L', elbowL: 'arm_lower_L', wristL: 'hand_L',
@@ -24,6 +25,7 @@ const JOINTS: Record<JointName, string> = {
 export interface Outside {
   body: Dressed
   gun: Dressed | null
+  isWhole: boolean
   limbs: readonly string[]
   names: readonly string[]
   world: Pose
@@ -38,11 +40,38 @@ export const kindOf = (weapon: string): Kind => {
   return hold === 'long' || hold === 'short' ? 'rifle' : hold === 'knife' || hold === 'throw' ? 'knife' : 'pistol'
 }
 
+interface Wanted {
+  agent: number
+  standIn: number | undefined
+  item: string | null
+  skin: Skin | null
+  isDown: boolean
+}
+
+export function outfitOf(wardrobe: Pick<Wardrobe, 'body' | 'motion' | 'carried' | 'lacks' | 'isMissing'>, { agent, standIn, item, skin, isDown }: Wanted) {
+  const fitting = wardrobe.body(agent)
+  const own = item ? wardrobe.motion(item, 'body') : null
+  const gun = item && !isDown ? wardrobe.carried(item, skin) : null
+  const hasMoves = !item || !!own || wardrobe.lacks(item)
+  const hasGun = !item || isDown || !!gun || wardrobe.isMissing(item, skin, 'far')
+  return {
+    body: fitting ?? (standIn === undefined ? null : wardrobe.body(standIn)),
+    own,
+    gun: hasMoves ? gun : null,
+    isFitting: !!fitting,
+    isWhole: !!fitting && hasMoves && hasGun,
+  }
+}
+
 export class Cast {
   private readonly stands = new Map<number, Stand>()
+  private readonly standIns: Partial<Record<'t' | 'ct', number>> = {}
   private readonly paces = new WeakMap<Track, Float32Array>()
+  private readonly unseen: number[]
 
-  constructor(private readonly story: Story, private readonly witness: Witness) {}
+  constructor(private readonly story: Story, private readonly witness: Witness) {
+    this.unseen = [...new Set(story.recording.loads?.flat())]
+  }
 
   private get recording(): Recording {
     return this.story.recording
@@ -110,6 +139,13 @@ export class Cast {
       const isHere = (wardrobe.motion(item, 'body') || wardrobe.lacks(item)) && (wardrobe.carried(item, skin) || wardrobe.isMissing(item, skin, 'far'))
       if (!isHere) return
     }
+    const next = this.recording.agents?.find(([at, by]) => by === player && at > tick)
+    if (next && next[0] - tick < SOON * this.recording.ticksPerSecond) wardrobe.body(next[2])
+    while (this.unseen.length) {
+      const item = wardrobe.itemBy(this.unseen.at(-1)!)
+      if (item && !wardrobe.motion(item, 'body') && !wardrobe.lacks(item)) return
+      this.unseen.pop()
+    }
   }
 
   show(wardrobe: Wardrobe, round: number, player: number, pose: Standing, tick: number, end: number | null, side: 't' | 'ct', rays: Rays | null): Outside | null {
@@ -118,19 +154,18 @@ export class Cast {
     const item = wardrobe.itemOf(name, pose.skin, pose.load)
     const kind = kindOf(pose.weapon)
     const [set, shared] = [wardrobe.motion(kind, 'body'), wardrobe.motion('shared', 'body')]
-    const body = wardrobe.body(agentAt(recording, player, tick) ?? AGENTS[side])
-    const own = item && wardrobe.motion(item, 'body')
-    if (!set || !body || (end !== null && !shared) || (item && !own && !wardrobe.lacks(item))) return null
-    const gun = item && end === null ? wardrobe.carried(item, pose.skin) : null
-    if (item && end === null && !gun && !wardrobe.isMissing(item, pose.skin, 'far')) return null
+    const agent = agentAt(recording, player, tick) ?? AGENTS[side]
+    const { body, own, gun, isFitting, isWhole } = outfitOf(wardrobe, { agent, standIn: this.standIns[side], item, skin: pose.skin, isDown: end !== null })
+    if (isFitting) this.standIns[side] = agent
+    if (!set || !body || (end !== null && !shared)) return null
     let stand = this.stands.get(player)
     if (!stand) this.stands.set(player, (stand = new Stand()))
     const bearing = this.bearing(round, player, pose, tick, end, set, rays)
     const deeds = this.witness.deedsOf(round, player, pose, end ?? tick, factsOf(pose.weapon).hold === 'throw')
-    const world = stand.pose({ kind, set, shared, own: own || null }, bearing, deeds)
+    const world = stand.pose({ kind, set, shared, own }, bearing, deeds)
     const at = new Matrix4().makeRotationZ(pose.yaw * RADIANS).setPosition(pose.x, pose.y, pose.z)
     if (end === null) this.stockUp(wardrobe, player, pose, tick)
-    return { body, gun, limbs: stand.body!.bones, names: stand.names, world, at, isSilenced: pose.silenced, isPlain: wardrobe.isSmall, posture: postureOf(stand, at, pose.yaw * RADIANS, deeds.isSilenced) }
+    return { body, gun, isWhole, limbs: stand.body!.bones, names: stand.names, world, at, isSilenced: pose.silenced, isPlain: wardrobe.isSmall, posture: postureOf(stand, at, pose.yaw * RADIANS, deeds.isSilenced) }
   }
 }
 
