@@ -1,4 +1,4 @@
-import { BellRing, Bot, CircleUserRound, CloudDownload, Download, Fingerprint, Gem, Hammer, House, LayoutDashboard, ListChecks, LockKeyholeOpen, type LucideIcon, MousePointerClick, PackageOpen, Palette, PanelLeft, Power, Repeat2, ShieldCheck, SlidersHorizontal, Sparkles, Sticker, Store, SunMoon, Swords, Target, ThumbsUp, Trophy, UserCheck } from 'lucide-react'
+import { BellRing, Bot, CircleUserRound, Download, Fingerprint, Gem, Hammer, House, LayoutDashboard, ListChecks, LockKeyholeOpen, type LucideIcon, MousePointerClick, PackageOpen, Palette, PanelLeft, Repeat2, ShieldCheck, SlidersHorizontal, Sparkles, Sticker, Store, SunMoon, Swords, Target, ThumbsUp, Trophy, UserCheck } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useSyncExternalStore } from 'react'
 import { Dots } from '@/components/ui/Effects'
@@ -7,13 +7,6 @@ import { Dialog, DialogHeader } from '@/components/ui/Overlay'
 import { cx } from '@/lib/cx'
 
 const RELEASES: { version: string; news: { icon: LucideIcon; title: string; text: string }[] }[] = [
-  {
-    version: '0.10.0',
-    news: [
-      { icon: CloudDownload, title: 'Matches laden jetzt überall', text: 'Schalte es bei den Matches im Browser oder unter Einstellungen, Steam ein. Der Server holt neue Matches, auch wenn dein Computer aus ist.' },
-      { icon: Power, title: 'Du entscheidest', text: 'Du siehst vorher, was der Server speichert, und schaltest es jederzeit wieder aus.' },
-    ],
-  },
   {
     version: '0.8.1',
     news: [{ icon: Download, title: 'Matches kommen von selbst', text: 'Hol sie in der Mac-App einmal von Steam. Danach lädt Skinwatch neue Matches von selbst, fünf gleichzeitig. Fertige kannst du sofort öffnen.' }],
