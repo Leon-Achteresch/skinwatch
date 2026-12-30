@@ -8,9 +8,10 @@ import { ALIVE, recordingOf, type Sketch } from '../testing'
 import { bouncesOf, Cues } from './cues'
 import { beepAt, beepSince } from './effects'
 import { fallen, simulate } from './fall'
-import { factsOf, GUN_NAMES } from './guns'
+import { factsOf, GUN_NAMES, isKnown, isPaintable, modelOf } from './guns'
 import { Pace } from './pace'
 import { standing } from './posture'
+import { familyOf } from './steel'
 import { overview } from './stage'
 import { lastBefore, Story } from './story'
 import { variantsOf, waveOf } from './synth'
@@ -177,4 +178,36 @@ it.each([1.9, 1, 0.46])('the view from above shows everyone at a width of %s', (
     expect(y).toBeLessThanOrEqual(0.661)
     expect(y).toBeGreaterThanOrEqual(-0.721)
   }
+})
+
+describe('weapons', () => {
+  const KNIVES = ['Bayonet', 'M9 Bayonet', 'Karambit', 'Butterfly Knife', 'Flip Knife', 'Gut Knife', 'Huntsman Knife', 'Falchion Knife', 'Bowie Knife', 'Shadow Daggers', 'Navaja Knife', 'Stiletto Knife', 'Talon Knife', 'Ursus Knife', 'Nomad Knife', 'Skeleton Knife', 'Survival Knife', 'Paracord Knife', 'Classic Knife', 'Kukri Knife']
+  const partsOf = (name: string) => Object.values(modelOf(name)).filter((part) => part !== null)
+
+  it('know every kind of knife and hold it like one', () => {
+    for (const name of [...KNIVES, 'Messer']) expect([name, isKnown(name), factsOf(name).hold]).toEqual([name, true, 'knife'])
+  })
+
+  it('stay small enough to draw and are built the same way in every part', () => {
+    for (const name of GUN_NAMES) {
+      const parts = partsOf(name)
+      const triangles = parts.reduce((sum, part) => sum + part.getAttribute('position').count / 3, 0)
+      expect([name, triangles > 0 && triangles <= 12_000]).toEqual([name, true])
+      for (const part of parts) expect([name, Object.keys(part.attributes).sort()]).toEqual([name, ['color', 'finish', 'normal', 'paint', 'position']])
+    }
+  })
+
+  it('have places for the paint of a skin', () => {
+    for (const name of GUN_NAMES.filter(isPaintable)) {
+      const painted = partsOf(name).some((part) => (part.getAttribute('paint').array as Float32Array).some((zone) => zone > 0))
+      expect([name, painted]).toEqual([name, true])
+    }
+  })
+
+  it('choose the pattern of a skin from its name and else from its number', () => {
+    expect(familyOf('AK-47 | Redline (Field-Tested)', 3, false)).toBe('stripes')
+    expect(familyOf('Karambit | Doppler (Factory New)', 3, true)).toBe('swirl')
+    expect(familyOf('Bayonet', 3, true)).toBe('fade')
+    expect(familyOf('M4A4 | X', 8, false)).toBe(familyOf('M4A4 | X', 2, false))
+  })
 })

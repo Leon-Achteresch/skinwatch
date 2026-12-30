@@ -18,6 +18,7 @@ import { chance, Puffs } from './puffs'
 import { Screen } from './screen'
 import { floorOf } from './spread'
 import { lastBefore, type Story } from './story'
+import { steelMaterial } from './steel'
 import { type Moves, ViewModel } from './view'
 
 export type CameraMode = 'eyes' | 'follow' | 'fly' | 'above'
@@ -37,7 +38,7 @@ export interface Progress {
 }
 
 const FOV = 74
-const FOV_HANDS = 55
+const FOV_HANDS = 62
 const FOV_ABOVE = 42
 const NARROW = 1.25
 const WIDEST = 104
@@ -138,7 +139,7 @@ export class Stage {
     this.figures = report.players.map(({ name }, index) => new Figure(scene, air, name, index === me))
     this.effects = new Effects(air, detail, this.story, (x, y, z, into) => this.world.around(x, y, z, into), mood.sun)
     scene.add(this.effects.group, this.light)
-    this.view = new ViewModel(thingMaterial({ blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: ZeroFactor }, air, this.lit))
+    this.view = new ViewModel(thingMaterial({ blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: ZeroFactor }, air, this.lit), steelMaterial(air, this.lit))
     this.flash = new Puffs(air, detail, 24)
     const sun = new SunLight(new Color(...mood.sunlight), Math.PI)
     sun.position.set(...mood.sun)
