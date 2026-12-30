@@ -504,6 +504,11 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
           </div>
           <div className="flex min-w-0 flex-col items-end gap-2">
             <div className="pointer-events-auto flex gap-1 lg:absolute lg:-top-18 lg:right-0">
+              {isFree && isZoomed && (
+                <Round label="Zurück auf 1×" onClick={unzoom} className="not-flat:hidden">
+                  <span className="money text-accent text-[11px]">{level(hud.zoom)}</span>
+                </Round>
+              )}
               <Round label={quiet ? 'Ton an (M)' : 'Ton aus (M)'} onClick={turnSound}>
                 {quiet ? <VolumeX /> : <Volume2 />}
               </Round>
@@ -638,7 +643,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="bg-canvas/78 absolute top-1/2 right-3 flex -translate-y-1/2 flex-col max-sm:top-2/5 items-center rounded-full border border-white/8"
+            className="bg-canvas/78 absolute top-1/2 right-3 flex -translate-y-1/2 flex-col items-center rounded-full border border-white/8 flat:hidden max-sm:top-2/5"
           >
             <IconButton label="Näher (+)" className="text-soft" onClick={() => zoom(ZOOM_STEP)}>
               <Plus />

@@ -60,12 +60,12 @@ export function Reel({ list, phase, isReady, isSlow, isTight, report, me, onTurn
         className={cx('bg-canvas/84 pointer-events-auto max-w-full touch-pan-y rounded-2xl border border-white/8 px-1', !isCard && 'w-140')}
       >
         <div className="flex h-9.5 items-center gap-1 max-md:h-11">
-          <Step label="Vorige Szene (,)" disabled={list.at === 0} onClick={() => onStep(-1)}>
+          <Step label="Vorige Szene (,)" disabled={list.at === 0} onClick={() => onStep(-1)} className="max-sm:sr-only">
             <ChevronLeft />
           </Step>
-          <Icon className={cx('size-4 shrink-0', kind.text)} aria-hidden />
+          <Icon className={cx('size-4 shrink-0 max-sm:ml-2', kind.text)} aria-hidden />
           <span className="min-w-0 truncate px-0.5 font-semibold">{who ? `${who}: ${clip.title}` : clip.title}</span>
-          <span className="money text-dim shrink-0 text-xs" aria-label={`Szene ${list.at + 1} von ${list.clips.length}`}>
+          <span className="money text-dim shrink-0 text-xs max-sm:sr-only" aria-label={`Szene ${list.at + 1} von ${list.clips.length}`}>
             {list.at + 1} / {list.clips.length}
           </span>
           {isSlow && <span className="text-dim shrink-0 pl-1 text-xs max-md:hidden">Zeitlupe</span>}
@@ -91,8 +91,8 @@ export function Reel({ list, phase, isReady, isSlow, isTight, report, me, onTurn
   )
 }
 
-const Step = ({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: ReactNode }) => (
-  <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick} className="text-dim hover:text-ink flex size-8 shrink-0 items-center justify-center disabled:opacity-35 [&_svg]:size-4 max-md:size-11">
+const Step = ({ label, disabled, className, onClick, children }: { label: string; disabled?: boolean; className?: string; onClick: () => void; children: ReactNode }) => (
+  <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick} className={cx('text-dim hover:text-ink flex size-8 shrink-0 items-center justify-center disabled:opacity-35 max-md:size-11 [&_svg]:size-4', className)}>
     {children}
   </button>
 )
