@@ -1,4 +1,4 @@
-import { ACESFilmicToneMapping, Color, CustomBlending, GridHelper, Matrix4, type MeshPhysicalMaterial, OneFactor, OneMinusSrcAlphaFactor, PCFShadowMap, PerspectiveCamera, PMREMGenerator, PointLight, Scene, SrcAlphaFactor, type Texture, Vector3, WebGLRenderer, ZeroFactor } from 'three'
+import { ACESFilmicToneMapping, AdditiveBlending, Color, CustomBlending, GridHelper, Group, type Material, Matrix4, OneFactor, OneMinusSrcAlphaFactor, PCFShadowMap, PerspectiveCamera, PMREMGenerator, PointLight, Scene, SkinnedMesh, SrcAlphaFactor, type Texture, Vector3, WebGLRenderer, ZeroFactor } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { SunLight } from 'three/addons/lights/SunLight.js'
 import type { MatchReport } from '@/bindings/MatchReport'
@@ -9,7 +9,7 @@ import { Blaze, type Grip } from '../original/blaze'
 import { Cast, type Outside } from '../original/cast'
 import { gripOf } from '../original/fire'
 import { FirstPerson, leanOf } from '../original/first'
-import { Wardrobe } from '../original/wardrobe'
+import { type Piece, Wardrobe } from '../original/wardrobe'
 import { inWorld, newAround, newDyes, thingMaterial } from '../world/shading'
 import { newSky } from '../world/sky'
 import type { News, Task } from '../world/worker'
@@ -89,9 +89,11 @@ const DOLLY = 12
 const PATIENCE = 9_000
 const LAGGING = 6
 const BURNING = 4
+const PAIR = 'weapon_elite'
 const AGENTS = { t: 5036, ct: 5037 } as const
 const HARD = { blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: ZeroFactor } as const
 const CLEAR = { ...HARD, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor } as const
+const GLOWING = { ...HARD, blendDst: OneFactor } as const
 const FLIGHT = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight'])
 
 const nearest = (from: number, to: number, share: number) => from + (to - from) * share
@@ -453,13 +455,27 @@ export class Stage {
 
   async furnish(page: Promise<string>) {
     this.wardrobe = 'opening'
-    const light = (material: MeshPhysicalMaterial, isClose: boolean) => {
-      if (isClose) Object.assign(material, material.transparent ? CLEAR : HARD)
+    const { renderer, screen, scene, inner, camera, close } = this
+    const light = (material: Material, isClose: boolean) => {
+      if (isClose) Object.assign(material, material.blending === AdditiveBlending ? GLOWING : material.transparent ? CLEAR : HARD)
       return inWorld(material, this.world.air, this.lit, isClose)
     }
-    const opened = await page.then((address) => Wardrobe.open(address, this.renderer, light, this.isSmall)).catch(() => null)
+    const warm = (pieces: readonly Piece[], isClose: boolean) => {
+      const group = new Group()
+      group.add(...pieces.map(({ geometry, material }) => new SkinnedMesh(geometry, material)))
+      renderer.setRenderTarget(screen.world)
+      const warmed = renderer.compileAsync(group, isClose ? close : camera, isClose ? inner : scene)
+      renderer.setRenderTarget(null)
+      return warmed
+    }
+    const opened = await page.then((address) => Wardrobe.open(address, renderer, { light, warm }, this.isSmall)).catch(() => null)
     if (this.isGone) opened?.close()
     else this.wardrobe = opened
+  }
+
+  private get isDressed() {
+    const { wardrobe, poses, outsides, focus } = this
+    return wardrobe !== 'opening' && (!wardrobe || poses.every((pose, player) => !pose?.alive || player === focus || outsides[player]))
   }
 
   private original(player: number, pose: Pose, tick: number, moves: Moves): boolean {
@@ -468,9 +484,9 @@ export class Stage {
     if (!wardrobe) return false
     if (wardrobe === 'opening') return true
     const item = wardrobe.itemOf(heldOf(pose), pose.skin, pose.load)
-    if (!item || wardrobe.isMissing(item, pose.skin, 'near')) return false
+    if (!item || wardrobe.isMissing(item, pose.skin, 'quick')) return false
     const agent = agentAt(recording, player, tick) ?? AGENTS[this.sideOf(player)]
-    const [motion, gun, hands] = [wardrobe.motion(item), wardrobe.weapon(item, pose.skin, 'near'), wardrobe.hands(agent, glovesAt(recording, player, tick))]
+    const [motion, gun, hands] = [wardrobe.motion(item), wardrobe.held(item, pose.skin), wardrobe.hands(agent, glovesAt(recording, player, tick))]
     if (!motion || !gun || !hands) return true
     const seat = seatAt(recording, player, tick)
     const before = poseAt(recording, this.round, player, tick - LAGGING) ?? pose
@@ -497,7 +513,7 @@ export class Stage {
       const item = wardrobe.itemBy(index)
       if (!item) continue
       wardrobe.motion(item)
-      if (!wardrobe.weapon(item, skins[skin ?? -1] ?? null, 'near')) return
+      if (!wardrobe.held(item, skins[skin ?? -1] ?? null)) return
     }
   }
 
@@ -570,15 +586,16 @@ export class Stage {
     for (const { tick: at, player } of hearth ? story.shotsIn(round, this.world.rays) : []) {
       if (at > tick) break
       const since = (tick - at) / recording.ticksPerSecond
-      const [pose, now] = [poseAt(recording, round, player, at), poses[player]]
-      if (since > BURNING || !pose || !now) continue
+      const now = poses[player]
+      const pose = since > BURNING || !now ? null : poseAt(recording, round, player, at)
+      if (!pose || !now) continue
       const item = (wardrobe as Wardrobe).itemOf(heldOf(pose), pose.skin, pose.load)
       if (!item || !blaze.has(item)) continue
       const isOwn = isInside && player === focus
       const grip = now.alive && tick - at <= now.drawn ? this.gripFor(player, isOwn) : null
       if (grip) burning.add(player)
-      const left = this.witness.deedsOf(round, player, pose, at, false).shot?.left ?? 0
-      blaze.fire({ key: `${isOwn}/${round}/${player}/${at}`, item, view: isOwn ? 'hands' : 'body', isLeft: left % 2 === 1, isSilenced: pose.silenced, since, seed: at * 10 + player, floor: pose.z }, grip, (later) => {
+      const isLeft = item === PAIR && (this.witness.deedsOf(round, player, pose, at, false).shot?.left ?? 0) % 2 === 1
+      blaze.fire({ key: `${isOwn}/${round}/${player}/${at}`, item, view: isOwn ? 'hands' : 'body', isLeft, isSilenced: pose.silenced, since, seed: at * 10 + player, floor: pose.z }, grip, (later) => {
         const before = this.placeAt(player, isOwn, Math.min(tick, at + later * recording.ticksPerSecond))
         return before.multiply((isOwn ? this.stand.clone() : this.placeAt(player, false, tick)).invert())
       })
@@ -812,7 +829,7 @@ export class Stage {
 
     this.expose(pace(2.2), isAbove)
     if (isInside) this.hands(focus!, pose!, tick)
-    if (this.ready && (this.isArmed || !isInside || now > this.patience)) {
+    if (this.ready && (((this.isArmed || !isInside) && this.isDressed) || now > this.patience)) {
       this.ready()
       this.ready = null
     }

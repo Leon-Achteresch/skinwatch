@@ -19,7 +19,9 @@ const SKYWARD = 8_000
 const SHOWN = 6
 const GROWS = 26
 const FADES = 110
-const WISPY = 45 ** 2
+const WISPY = 45
+const DENSE = 58
+const SPREAD = 205
 const NEVER = 1e9
 const DUST: Rgb = [0.92, 0.82, 0.66]
 const BLOOD: Rgb = [0.34, 0.03, 0.02]
@@ -82,7 +84,7 @@ export class Effects {
   private readonly bomb: Mesh
   private readonly eye = new Vector3()
   private readonly towards = new Vector3()
-  private readonly spot = new Vector3()
+  private readonly middle = new Vector3()
   private tick = 0
   private markedRound = -1
   private rays: Rays | null = null
@@ -147,33 +149,41 @@ export class Effects {
     this.charge(scenery)
   }
 
-  private *fog(tick: number): Generator<readonly [Cell, number]> {
+  private *smokes(tick: number): Generator<{ middle: Vector3; cells: Cell[]; reach: number; fade: number }> {
     for (const flight of this.story.recording.grenades) {
       if (flight.kind !== 'smoke') continue
       const burst = burstOf(flight)
       const until = flight.until ?? burst
-      if (tick < burst || tick > until) continue
-      const reach = 205 * (1 - Math.exp(-(tick - burst) / GROWS))
-      const fade = Math.min(1, (until - tick) / FADES)
-      for (const cell of this.clouds.get(flight) ?? []) if (cell.far <= reach) yield [cell, fade]
+      const cells = this.clouds.get(flight)
+      if (!cells || tick < burst || tick > until) continue
+      const [, x, y, z] = flight.path.at(-1)!
+      yield { middle: this.middle.set(x, y, z), cells, reach: SPREAD * (1 - Math.exp(-(tick - burst) / GROWS)), fade: Math.min(1, (until - tick) / FADES) }
     }
   }
 
-  fogAt({ x, y, z }: Vector3, tick: number): number {
+  fogAt(eye: Vector3, tick: number): number {
     let most = 0
-    for (const [cell, fade] of this.fog(tick)) {
-      const away = Math.hypot(cell.x - x, cell.y - y, cell.z - z)
-      if (away < 58) most = Math.max(most, Math.min(1, (58 - away) / 26) * fade)
+    for (const { middle, cells, reach, fade } of this.smokes(tick)) {
+      if (middle.distanceTo(eye) > reach + DENSE * 2) continue
+      for (const { x, y, z, far } of cells) {
+        const away = (x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2
+        if (far <= reach && away < DENSE ** 2) most = Math.max(most, Math.min(1, (DENSE - Math.sqrt(away)) / 26) * fade)
+      }
     }
     return most
   }
 
-  private clearness(way: Vector3, far: number): number {
+  private clearness(way: Vector3, long: number): number {
+    const { eye } = this
     let thick = 0
-    for (const [cell, fade] of this.fog(this.tick)) {
-      const off = this.spot.set(cell.x, cell.y, cell.z).sub(this.eye)
-      const along = off.dot(way)
-      if (along > 0 && along < far && off.lengthSq() - along * along < WISPY) thick += fade
+    for (const { middle, cells, reach, fade } of this.smokes(this.tick)) {
+      const near = Math.max(0, Math.min(long, middle.sub(eye).dot(way)))
+      if (middle.addScaledVector(way, -near).length() > reach + WISPY * 2) continue
+      for (const cell of cells) {
+        const [x, y, z] = [cell.x - eye.x, cell.y - eye.y, cell.z - eye.z]
+        const along = x * way.x + y * way.y + z * way.z
+        if (cell.far <= reach && along > 0 && along < long && x * x + y * y + z * z - along * along < WISPY ** 2) thick += fade
+      }
     }
     return Math.exp(-thick)
   }
@@ -354,7 +364,7 @@ export class Effects {
   }
 
   private cloud(flight: Flight, x: number, y: number, z: number, time: number, left: number) {
-    const reach = 205 * (1 - Math.exp(-time / GROWS))
+    const reach = SPREAD * (1 - Math.exp(-time / GROWS))
     const fade = Math.min(1, Math.max(0, left / FADES))
     const cells = this.cellsOf(flight, x, y, z)
     const [sx, sy, sz] = this.sun

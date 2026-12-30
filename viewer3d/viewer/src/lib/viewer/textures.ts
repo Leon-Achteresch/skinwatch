@@ -1,9 +1,17 @@
 import * as THREE from 'three'
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js'
+import { addressOf } from '../asset-layout'
 import { COMPOSITE_SIZE } from '../limits'
 import { fallbackTexture, shrink, type Wrap } from '../materials/composite'
 
 type Picture = ImageBitmap | HTMLImageElement
+
+export interface Strip { width: number; height: number; data: ImageBitmap | Float32Array<ArrayBuffer> }
+
+export interface Pictures {
+  load: (url: string, largest: number) => Promise<Strip[]>
+  turn: (strip: Strip) => Promise<void>
+}
 
 const BITMAP_OPTIONS: ImageBitmapOptions = { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }
 
@@ -47,15 +55,18 @@ export class TextureSource {
   private readonly images = new THREE.ImageLoader().setCrossOrigin('anonymous')
   private readonly decoding = new Map<string, { picture: Promise<Picture>; users: number }>()
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly disposables: (() => void)[], private readonly stale: () => boolean, private readonly largest = COMPOSITE_SIZE) {}
+  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly disposables: (() => void)[], private readonly stale: () => boolean, private readonly largest = COMPOSITE_SIZE, private readonly pictures: Pictures | null = null) {}
 
   async load(path: string, srgb: boolean, [wrapS, wrapT]: Wrap = [THREE.RepeatWrapping, THREE.RepeatWrapping]): Promise<THREE.Texture> {
-    const show = (picture: Picture) => {
+    const { pictures } = this
+    const textureOf = (picture?: Picture) => {
       const t = new THREE.Texture(picture, undefined, wrapS, wrapT)
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace
       t.anisotropy = this.renderer.capabilities.getMaxAnisotropy()
-      return this.upload(t)
+      return t
     }
+    const show = (picture: Picture) => this.upload(textureOf(picture))
+    if (pictures) return this.fill(await pictures.load(addressOf(path.replace(/\.png$/, '.webp')), this.largest), pictures, textureOf())
     return this.withPicture(path.replace(/\.png$/, '.webp'), show)
       .catch((error) => { if (!path.endsWith('.png')) throw error; return this.withPicture(path, show) })
       .catch(() => { throw new Error('Missing ' + path) })
@@ -77,6 +88,27 @@ export class TextureSource {
     }
   }
 
+  private async fill(strips: Strip[], { turn }: Pictures, t: THREE.Texture): Promise<THREE.Texture> {
+    t.image = { width: strips[0]!.width, height: strips.reduce((sum, { height }) => sum + height, 0) }
+    t.flipY = t.source.dataReady = false
+    t.needsUpdate = true
+    this.disposables.push(() => t.dispose())
+    const hasSteps = t.generateMipmaps
+    let top = 0
+    for (const strip of strips) {
+      const { width, height, data } = strip
+      await turn(strip)
+      if (!this.stale()) {
+        if (!top) this.renderer.initTexture(t)
+        t.generateMipmaps = hasSteps && strip === strips.at(-1)
+        this.renderer.copyTextureToTexture(data instanceof Float32Array ? new THREE.DataTexture(data, width, height) : new THREE.Texture(data), t, null, new THREE.Vector2(0, top))
+      }
+      top += height
+      if ('close' in data) data.close()
+    }
+    return t
+  }
+
   private async decode(url: string): Promise<Picture> {
     return this.bitmaps && (await bitmapsKeepAlpha()) ? this.bitmaps.loadAsync(url) : this.images.loadAsync(url)
   }
@@ -95,6 +127,11 @@ export class TextureSource {
 
   async exr(path: string): Promise<THREE.Texture> {
     if (this.stale()) return fallbackTexture('')
+    if (this.pictures) {
+      const t = new THREE.DataTexture(null, 1, 1, THREE.RGBAFormat, THREE.FloatType)
+      t.minFilter = t.magFilter = THREE.LinearFilter
+      return this.fill(await this.pictures.load(addressOf(path), this.largest), this.pictures, t)
+    }
     const t = await new EXRLoader().setDataType(THREE.FloatType).loadAsync(path).catch(() => { throw new Error('Missing ' + path) })
     const { data, height } = t.image as unknown as { data: Float32Array; height: number }
     const row = data.length / height

@@ -57,6 +57,10 @@ export class GloveFinish {
     this.material = this.targets.material
   }
 
+  prepare(renderer: THREE.WebGLRenderer): Promise<unknown> {
+    return renderer.compileAsync(new THREE.Mesh(this.quad.geometry, [this.program, this.targets.resolve]), this.camera)
+  }
+
   update(renderer: THREE.WebGLRenderer, float: number, seed: number): void {
     const wanted = `${float}/${seed}`
     if (wanted === this.rendered) return
@@ -164,5 +168,8 @@ export async function gloveFinishes(renderer: THREE.WebGLRenderer, item: GloveIt
     disposers.push(packed.dispose)
     return [name, packed.texture]
   })))
-  return { left: new GloveFinish(item, 'left', shader, textures, averages, disposers, size), right: new GloveFinish(item, 'right', shader, textures, averages, [], size) }
+  const left = new GloveFinish(item, 'left', shader, textures, averages, disposers, size)
+  const right = new GloveFinish(item, 'right', shader, textures, averages, [], size)
+  await Promise.all([left.prepare(renderer), right.prepare(renderer)])
+  return { left, right }
 }

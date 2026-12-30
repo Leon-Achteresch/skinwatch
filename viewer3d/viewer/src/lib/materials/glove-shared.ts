@@ -116,7 +116,7 @@ export class GloveTargets {
   private static readonly scratch = new Map<number, THREE.WebGLRenderTarget[]>()
   readonly material: THREE.MeshPhysicalMaterial
   private readonly target: THREE.WebGLRenderTarget
-  private readonly resolve: THREE.RawShaderMaterial
+  readonly resolve: THREE.RawShaderMaterial
 
   private static modes(size: number): THREE.WebGLRenderTarget[] {
     const known = GloveTargets.scratch.get(size)

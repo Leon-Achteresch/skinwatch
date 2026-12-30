@@ -338,9 +338,10 @@ function drawCall(file) {
   const name = strip(file)
   const material = materials.get(name)
   if (!material) return { material: name, missing: true }
-  const { textures, vectors, floats, shader } = material
-  const call = { material: name, shader, color: tex(textures.g_tColor), normal: tex(textures.g_tNormal), rough: tex(textures.g_tMetalness), ao: tex(textures.g_tAmbientOcclusion) }
+  const { textures, vectors, floats, ints, shader } = material
+  const call = { material: name, shader, color: tex(textures.g_tColor ?? textures.g_tColorA), normal: tex(textures.g_tNormal ?? textures.g_tNormalA), rough: tex(textures.g_tMetalness), ao: tex(textures.g_tAmbientOcclusion) }
   if (material.intAttributes?.left) call.leftAttr = true
+  if (ints?.F_ADDITIVE_BLEND) call.glow = (vectors.g_vSelfIllumTint ?? [1, 1, 1]).slice(0, 3)
   const amount = floats.g_flModelTintAmount ?? 1
   const tint = vectors.g_vColorTint?.slice(0, 3)
   if (tint && amount > 0 && tint.some((x) => x !== 1)) call.tint = tint.map((x) => 1 - amount + x * amount)

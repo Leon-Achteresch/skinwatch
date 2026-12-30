@@ -58,6 +58,7 @@ export class Story {
   readonly reloads: number[][]
   readonly plants: number[][]
   readonly throws: Flight[][]
+  readonly wounds: NonNullable<Recording['hurts']>[]
   private readonly known = new Map<number, Shot[]>()
   private knownRays: Rays | null = null
   private readonly lives = new Map<number, readonly [number, number]>()
@@ -70,6 +71,7 @@ export class Story {
     this.reloads = byPlayer(count, recording.reloads ?? [])
     this.plants = byPlayer(count, recording.plants ?? [])
     this.throws = Array.from({ length: count }, () => [])
+    this.wounds = Array.from({ length: count }, (_, player) => (recording.hurts ?? []).filter(([, , victim]) => victim === player))
     for (const flight of recording.grenades) if (flight.by !== null && flight.path.length) this.throws[flight.by]?.push(flight)
   }
 

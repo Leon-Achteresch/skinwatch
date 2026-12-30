@@ -61,9 +61,8 @@ export class Cast {
   }
 
   private hurtOf(player: number, tick: number): Bearing['hurt'] {
-    const { hurts = [], ticksPerSecond } = this.recording
-    const last = hurts.findLast(([at, , victim]) => victim === player && at <= tick)
-    const since = last ? (tick - last[0]) / ticksPerSecond : Infinity
+    const last = this.story.wounds[player]!.findLast(([at]) => at <= tick)
+    const since = last ? (tick - last[0]) / this.recording.ticksPerSecond : Infinity
     return last && since < FLINCH ? { since, turn: Math.floor(chance(last[0]) * 97), isHead: last[4] } : null
   }
 
@@ -108,7 +107,7 @@ export class Cast {
       const item = wardrobe.itemBy(index)
       if (!item) continue
       const skin = carried(this.recording, player, index, tick)
-      const isHere = (wardrobe.motion(item, 'body') || wardrobe.lacks(item)) && (wardrobe.weapon(item, skin, 'far') || wardrobe.isMissing(item, skin, 'far'))
+      const isHere = (wardrobe.motion(item, 'body') || wardrobe.lacks(item)) && (wardrobe.carried(item, skin) || wardrobe.isMissing(item, skin, 'far'))
       if (!isHere) return
     }
   }
@@ -122,7 +121,7 @@ export class Cast {
     const body = wardrobe.body(agentAt(recording, player, tick) ?? AGENTS[side])
     const own = item && wardrobe.motion(item, 'body')
     if (!set || !body || (end !== null && !shared) || (item && !own && !wardrobe.lacks(item))) return null
-    const gun = item && end === null ? wardrobe.weapon(item, pose.skin, 'far') : null
+    const gun = item && end === null ? wardrobe.carried(item, pose.skin) : null
     if (item && end === null && !gun && !wardrobe.isMissing(item, pose.skin, 'far')) return null
     let stand = this.stands.get(player)
     if (!stand) this.stands.set(player, (stand = new Stand()))

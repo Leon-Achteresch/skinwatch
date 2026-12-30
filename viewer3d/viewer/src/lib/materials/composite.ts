@@ -85,7 +85,9 @@ class CompositePass {
         return packed.texture
       })
     }))
-    return new CompositePass(renderer, table, combo, frag, inputs, textures, finish, disposers)
+    const pass = new CompositePass(renderer, table, combo, frag, inputs, textures, finish, disposers)
+    await renderer.compileAsync(pass.quad, new THREE.Camera())
+    return pass
   }
 
   private constructor(renderer: THREE.WebGLRenderer, private readonly table: CompositeTable, private readonly combo: ComboInfo,

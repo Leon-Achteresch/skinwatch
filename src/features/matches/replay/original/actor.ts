@@ -22,7 +22,7 @@ export interface Look {
   isPlain: boolean
 }
 
-function copyOf(material: Material): Material {
+export function copyOf(material: Material): Material {
   const { userData } = material
   material.userData = {}
   const copy = material.clone()

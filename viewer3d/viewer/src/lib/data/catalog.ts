@@ -17,6 +17,7 @@ export interface DrawCall {
   rough?: string | null
   ao?: string | null
   tint?: [number, number, number]
+  glow?: [number, number, number]
   leftAttr?: boolean
   composite?: { uvScale: number; weaponLength: number; separateChannels: number } & Record<'ao' | 'color' | 'masks' | 'rough' | 'pos' | 'surface', string | null>
 }
