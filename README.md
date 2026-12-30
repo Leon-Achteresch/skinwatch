@@ -32,7 +32,7 @@ Ausprobieren: [skinwatch.leon-achteresch.de](https://skinwatch.leon-achteresch.d
 | iPhone-App | `mobile/` | zeigt dieselbe Oberfläche, holt alles vom Server |
 | Oberfläche | `src/` | einmal für alle Geräte (React, TypeScript) |
 | Server einrichten | `deploy/` | ein Skript für einen gemieteten Linux-Server |
-| Demos auswerten | `demo/`, `crates/matches/` | liest CS2-Demos im Browser (als WebAssembly) und in der Mac-App, rechnet Werte und Trainingsplan |
+| Demos auswerten | `demo/`, `crates/matches/` | liest CS2-Demos im Browser (als WebAssembly), in der Mac-App und auf dem Server, rechnet Werte und Trainingsplan |
 | 3D-Ansicht | `viewer3d/` | baut aus den Spieldateien die drehbare Ansicht, siehe `viewer3d/README.md` |
 
 Getestet ist nur auf dem Mac, das iPhone im Simulator. Windows und Linux sind vorbereitet, aber ungeprüft.
@@ -101,6 +101,8 @@ Neben der Datenbank liegen im Volume `data` diese Dateien. Nur der Server kann s
 | `recovery.json` | Wiederherstellungscodes, nur als Prüfsumme | alle erstellen einen neuen Code |
 | `legal.json` | Impressum und Hoster | du trägst beides neu ein |
 | `keys.json` | API-Schlüssel der Marktplätze | du trägst sie neu ein |
+| `steam-bot.json` | Anmeldung des zweiten Steam-Kontos, ohne Passwort | `steam-login` noch einmal ausführen |
+| `match-loading.json`, auch in `accounts/ID` | Zugangscode für den Match-Verlauf, solange das Laden an ist | das Konto schaltet das Laden neu ein |
 
 ## Supabase vorbereiten
 
@@ -198,7 +200,7 @@ Die Dateien dafür baust du selbst, sie gehören Valve und liegen nicht im Repo.
 
 ## Matches auswerten
 
-1. In der Mac-App unter „Matches“ auf „Von Steam holen“ klicken und einmal bei Steam anmelden, oder eine Demo (`.dem`, `.dem.bz2`) in das Fenster ziehen.
+1. In der Mac-App unter „Matches“ auf „Von Steam holen“ klicken und einmal bei Steam anmelden, im Browser „Neue Matches von selbst laden“ einschalten, oder eine Demo (`.dem`, `.dem.bz2`) in das Fenster ziehen.
 2. Auswählen, wer du bist. Mit verbundenem Steam-Konto weiß Skinwatch das selbst.
 3. Unter „Szenen“ einen Fehler antippen, dann läuft die Stelle in 3D. „Üben“ hält vor jedem Fehler an und fragt, was besser wäre.
 
@@ -214,7 +216,7 @@ In der 3D-Ansicht siehst du das Match aus den Augen jedes Spielers, von hinten, 
 
 Waffen, Figuren, Oberflächen, Himmel, Anzeige und Töne sind selbst gebaut und werden auf dem Gerät berechnet. Aus dem Spiel stammen nur die Form der Karten und die Übersichtsbilder.
 
-- Die Demo wird auf deinem Gerät ausgewertet. Zum Server gehen nur Werte und eine kleine Aufzeichnung, zusammen meist unter 3 MB. Darin stehen auch Namen und Steam-IDs der Mitspieler.
+- Eine Demo, die du selbst öffnest oder die Mac-App lädt, wird auf deinem Gerät ausgewertet. Zum Server gehen nur Werte und eine kleine Aufzeichnung, zusammen meist unter 3 MB. Darin stehen auch Namen und Steam-IDs der Mitspieler.
 - Steam behält Demos etwa 30 Tage. Die Mac-App lädt fünf Demos gleichzeitig, pro Abruf höchstens 60 neue. Fertige Matches lassen sich sofort öffnen. Nach der ersten Anmeldung holt sie neue Matches beim Öffnen von „Matches“ selbst, höchstens alle 6 Stunden. Gelöschte Matches kommen nur mit „Von Steam holen“ wieder, solange Steam sie noch anbietet.
 - Gespeichert werden 300 Matches, für die 60 neuesten auch die 3D-Aufzeichnung. Weitere Konten haben 60 und 15.
 - Matches liegen als Dateien im Ordner `matches` des Kontos im Volume `data`. Sie stehen nicht in der täglichen Kopie, nicht in Postgres und nicht im Datenexport.
@@ -223,6 +225,21 @@ Waffen, Figuren, Oberflächen, Himmel, Anzeige und Töne sind selbst gebaut und 
 - Deine KI kann alles davon lesen (`matches`, `match_report`, `match_round`, `match_kills`, `training`, `compare_with_pros`, `grenades`, `cs_knowledge` und mehr) und mit `save_match_review` Notizen an genaue Stellen im Match hängen.
 - `bun run build` baut den Demo-Leser mit. Einmal vorher: `rustup target add wasm32-wasip1`.
 
+### Neue Matches über den Server laden
+
+Freiwillig. Jeder Nutzer schaltet es für sich ein und aus, unter „Matches“ im Browser oder unter Einstellungen, Steam. Er stimmt einem Hinweis zu und trägt seinen Zugangscode und einen Match-Code [von Steam](https://help.steampowered.com/de/wizard/HelpWithGameIssue/?appid=730&issueid=128) ein. Beim Ausschalten löscht der Server den Code sofort.
+
+So richtest du es ein:
+
+1. Einen Schlüssel auf https://steamcommunity.com/dev/apikey erstellen und als `SKINWATCH_STEAM_KEY` eintragen.
+2. Ein zweites, leeres Steam-Konto anlegen. Es fragt Counter-Strike nach der Adresse der Demo. Nimm nie dein eigenes, Valve kann solche Konten sperren.
+3. `docker compose exec server skinwatch-server steam-login` ausführen und das zweite Konto anmelden. Gespeichert wird nur ein Token, nie das Passwort.
+4. Den Server neu starten. Nach etwa 200 Tagen läuft die Anmeldung ab, dann Schritt 3 und 4 wiederholen.
+
+- **Speicherplatz:** Die Demo läuft nur durch den Arbeitsspeicher, nie auf die Festplatte. Pro Match bleiben rund 1,4 MB. Ist die Grenze von 60 Matches erreicht (Betreiber 300), ersetzt das neueste das älteste. Matches mit Notizen kommen zuletzt dran.
+- **Arbeitsspeicher:** Der Server wertet eine Demo nach der anderen aus, in einem eigenen Prozess mit niedrigem Vorrang. Eine große braucht kurz etwa 1 GB, darum steht die Grenze des Containers auf 2 GB. Wird es eng, beendet Linux nur diesen Prozess.
+- Der Server sieht alle 30 Minuten nach, solange ein Gerät des Kontos angemeldet ist. Klappt ein Match dreimal nicht, überspringt er es.
+
 ## API-Schlüssel
 
 Die meisten Seiten brauchen keinen Schlüssel. Für echte Preise von CS.Money, BUFF Market, SkinLand, SkinFlow und SkinsMonkey braucht es einen kostenlosen Schlüssel von CSMarketAPI, einzutragen unter Marktplätze. Der Schlüssel liegt auf deinem Server.
@@ -230,7 +247,7 @@ Die meisten Seiten brauchen keinen Schlüssel. Für echte Preise von CS.Money, B
 ## Grenzen
 
 - Preise beim Verkaufen sind Schätzungen: eigener Angebotspreis, gedeckelt durch echte Verkäufe oder das billigste Angebot.
-- Steam wird nur abgefragt, wenn du die App oder einen Skin öffnest oder selbst aktualisierst, dein Inventar und deine Matches beim Öffnen höchstens alle 6 Stunden. Automatische Abfragen verbieten die Steam-Regeln.
+- Steam wird nur abgefragt, wenn du die App oder einen Skin öffnest oder selbst aktualisierst, dein Inventar und deine Matches beim Öffnen höchstens alle 6 Stunden. Automatische Abfragen verbieten die Steam-Regeln. Ausnahme ist „Neue Matches von selbst laden“: Den Match-Verlauf gibt Steam über den Zugangscode ausdrücklich für andere Programme frei. Die Adresse der Demo kommt dagegen über das zweite Steam-Konto aus dem Spiel, dafür gibt es keine offizielle Schnittstelle.
 - Skins mit Handelssperre zeigt Steam nur dem angemeldeten Besitzer, ein Profil-Link reicht dafür nicht. „Gesperrte Skins holen“ im Inventar öffnet dafür in der Mac-App die Anmeldeseite von Steam. Die Anmeldung bleibt auf diesem Mac und lädt nur das Inventar und deine Matches. „Trennen“ löscht sie. Handy und Webseite sehen die Skins danach auch. Im Browser geht es ohne Mac-App: Dort führt derselbe Knopf durch zwei Steam-Seiten, deren Text du kopierst und einfügst. Direkt lesen darf eine Webseite dein Steam-Inventar nicht.
 - Im Tauschplan zählt Steam-Guthaben nicht als Geld.
 - Trade-Ups und Kisten rechnen zuerst mit Durchschnitten der Steam-Verkäufe. Sie kommen einmal am Tag von csgotrader.app, der Erlös wäre Steam-Guthaben. Liegt ein Durchschnitt mehr als doppelt so hoch wie das billigste Angebot anderswo, zählt der beste andere Marktplatz.

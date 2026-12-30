@@ -3,9 +3,10 @@ ARG CARGO_BUILD_JOBS
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+COPY demo demo
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
-    sed -i 's/^members = .*/members = ["crates\/*"]/' Cargo.toml \
-    && find crates -type f -exec touch {} + \
+    sed -i 's/^members = .*/members = ["crates\/*", "demo"]/' Cargo.toml \
+    && find crates demo -type f -exec touch {} + \
     && cargo build --release -p skinwatch-server \
     && cp target/release/skinwatch-server /skinwatch-server
 

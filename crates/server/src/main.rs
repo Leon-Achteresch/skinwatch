@@ -4,6 +4,10 @@ mod account_tables;
 mod cli;
 #[cfg(unix)]
 mod database;
+#[cfg(unix)]
+mod read_demo;
+#[cfg(unix)]
+mod steam_bot;
 
 #[cfg(unix)]
 fn main() -> std::process::ExitCode {

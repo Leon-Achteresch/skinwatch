@@ -329,7 +329,7 @@ mod tests {
                 owner: EMAIL.into(),
             },
         };
-        let accounts = Accounts::new(Arc::clone(engine), events, dir, None);
+        let accounts = Accounts::new(Arc::clone(engine), events, dir, None, None);
         let server = Server::start(config, Arc::new(accounts)).await.unwrap();
         let address = format!("http://{}", server.address());
         let login = skinwatch_client::login(&address, EMAIL, "geheim", "Mac");

@@ -13,7 +13,7 @@ services:
     <<: *common
     image: skinwatch
     pull_policy: never
-    mem_limit: 1g
+    mem_limit: 2g
     ulimits: { nofile: 4096 }
     environment:
       SKINWATCH_PUBLIC_URL: https://${SKINWATCH_HOST:?fehlt}
@@ -23,6 +23,7 @@ services:
       SKINWATCH_OWNER: ${SKINWATCH_OWNER:?fehlt}
       DATABASE_URL: ${DATABASE_URL:-}
       SKINWATCH_VIEWER_DIR: /viewer
+      SKINWATCH_STEAM_KEY: ${SKINWATCH_STEAM_KEY:-}
     volumes:
       - data:/data
       - viewer:/viewer:ro

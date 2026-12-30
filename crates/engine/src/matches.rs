@@ -16,6 +16,7 @@ use crate::{Engine, EngineError, EngineEvent, blocking};
 
 const FOLDER: &str = "matches";
 const INDEX: &str = "index.json";
+const ALL_FILES: [&str; 3] = ["json", "replay", "review"];
 const MOST_MATCHES: usize = 300;
 const MOST_GUEST_MATCHES: usize = 60;
 const MOST_REPLAYS: usize = 60;
@@ -38,6 +39,17 @@ pub struct MatchDraft {
     #[serde(default)]
     pub reference: bool,
     pub title: Option<String>,
+    #[serde(skip)]
+    pub makes_room: bool,
+}
+
+pub(crate) fn oldest_own(cards: &[MatchCard], before: UnixMs) -> Option<usize> {
+    let unread = cards
+        .iter()
+        .rposition(|card| !card.reference && !card.reviewed);
+    unread
+        .or_else(|| cards.iter().rposition(|card| !card.reference))
+        .filter(|&oldest| cards[oldest].played_at < before)
 }
 
 fn unknown_match() -> EngineError {
@@ -206,6 +218,21 @@ impl Engine {
         fits.then(|| id.to_owned()).ok_or_else(unknown_match)
     }
 
+    pub fn steam_id(&self) -> Option<String> {
+        let state = self.state();
+        state
+            .account
+            .as_ref()
+            .map(|account| account.steam_id.clone())
+    }
+
+    pub fn match_limits(&self) -> (usize, usize) {
+        match self.guest {
+            Some(_) => (MOST_GUEST_MATCHES, MOST_GUEST_REPLAYS),
+            None => (MOST_MATCHES, MOST_REPLAYS),
+        }
+    }
+
     pub async fn list_matches(&self) -> Result<Vec<MatchCard>, EngineError> {
         self.shelf(Shelf::cards).await
     }
@@ -217,6 +244,7 @@ impl Engine {
             played_at,
             reference,
             title,
+            makes_room,
         } = draft;
         let id = Self::checked_id(&report.id)?;
         let packed = serde_json::to_vec(&report).map_err(|_| EngineError::internal())?;
@@ -243,22 +271,25 @@ impl Engine {
             .transpose()?
             .filter(|title| !title.is_empty());
         let now = self.now();
-        let account = self
-            .state()
-            .account
-            .as_ref()
-            .map(|account| account.steam_id.clone());
-        let (matches, replays) = match self.guest {
-            Some(_) => (MOST_GUEST_MATCHES, MOST_GUEST_REPLAYS),
-            None => (MOST_MATCHES, MOST_REPLAYS),
-        };
+        let account = self.steam_id();
+        let (matches, replays) = self.match_limits();
         let saved = self
             .shelf(move |shelf| {
                 let mut cards = shelf.cards()?;
                 let old = cards.iter().position(|card| card.id == id);
                 let old = old.map(|index| cards.remove(index));
+                let played = played_at.filter(|at| (EARLIEST..=now).contains(at));
+                let played = played
+                    .into_iter()
+                    .chain(old.as_ref().map(|old| old.played_at))
+                    .min()
+                    .unwrap_or(now);
+                let mut replaced = None;
                 if cards.len() >= matches {
-                    return Ok(None);
+                    let Some(oldest) = oldest_own(&cards, played).filter(|_| makes_room) else {
+                        return Ok(None);
+                    };
+                    replaced = Some(cards.remove(oldest).id);
                 }
                 let mine = account.and_then(|own| {
                     let place = report
@@ -267,15 +298,10 @@ impl Engine {
                         .position(|player| player.steam_id == own);
                     place.map(|index| index as u8)
                 });
-                let played = played_at.filter(|at| (EARLIEST..=now).contains(at));
                 let mut card = MatchCard {
                     id: id.clone(),
                     map: report.map.clone(),
-                    played_at: played
-                        .into_iter()
-                        .chain(old.as_ref().map(|old| old.played_at))
-                        .min()
-                        .unwrap_or(now),
+                    played_at: played,
                     added_at: old.as_ref().map_or(now, |old| old.added_at),
                     seconds: report.seconds,
                     me: None,
@@ -314,6 +340,9 @@ impl Engine {
                 shelf.keep(&cards)?;
                 for id in dropped {
                     shelf.drop_files(&id, &["replay"]);
+                }
+                if let Some(id) = replaced {
+                    shelf.drop_files(&id, &ALL_FILES);
                 }
                 Ok(Some(card))
             })
@@ -368,7 +397,7 @@ impl Engine {
                 return Err(io::ErrorKind::NotFound.into());
             }
             shelf.keep(&cards)?;
-            shelf.drop_files(&id, &["json", "replay", "review"]);
+            shelf.drop_files(&id, &ALL_FILES);
             Ok(())
         })
         .await?;

@@ -1,8 +1,10 @@
 pub mod catalog;
 mod certificate;
+pub mod demo;
 pub mod inventory;
 pub mod openid;
 pub mod profile;
+pub mod sharing;
 
 use skinwatch_core::http::HttpError;
 

@@ -73,8 +73,9 @@ export const useMatches = (wish: MatchWish, enabled: boolean) =>
   useQuery({ queryKey: ['matches', wish], queryFn: () => call('match_skins', { wish }), placeholderData: (previous) => previous, enabled })
 const GAMES = ['games', 'game', 'training', 'map-study']
 export const useGames = () => useQuery({ queryKey: ['games'], queryFn: () => call('list_matches') })
-export const useSteamGames = () =>
-  useQuery({ queryKey: ['steam-games'], queryFn: () => call('load_steam_matches', { ask: false }), enabled: getPlatform().desktop })
+export const useMatchLoading = () => useQuery({ queryKey: ['match-loading'], queryFn: () => call('match_loading') })
+export const useSteamGames = (enabled: boolean) =>
+  useQuery({ queryKey: ['steam-games'], queryFn: () => call('load_steam_matches', { ask: false }), enabled: enabled && getPlatform().desktop })
 export const useSteamProgress = () => useQuery<Events['steam-matches']>({ queryKey: ['steam-progress'], queryFn: () => null, enabled: false, initialData: null, gcTime: Infinity }).data
 export const useGame = (id: string) => useQuery({ queryKey: ['game', id], queryFn: () => call('get_match', { id }) })
 export const useReplay = (id: string) =>
@@ -159,6 +160,7 @@ const AFFECTED: Partial<Record<keyof Commands, string[]>> = {
   remove_match: GAMES,
   set_match_player: GAMES,
   load_steam_matches: GAMES,
+  stop_match_loading: ['match-loading'],
   save_trade_up: ['trade-ups'],
   remove_trade_up: ['trade-ups'],
   refresh_inventory: OWNED,
@@ -166,9 +168,9 @@ const AFFECTED: Partial<Record<keyof Commands, string[]>> = {
   load_own_inventory: OWNED,
   set_purchase: ['inventory', 'depot'],
   settle_purchase: ['depot'],
-  steam_login: ['state', ...OWNED],
-  steam_set_profile: ['state', ...OWNED],
-  steam_logout: ['state', ...OWNED],
+  steam_login: ['state', 'match-loading', ...OWNED],
+  steam_set_profile: ['state', 'match-loading', ...OWNED],
+  steam_logout: ['state', 'match-loading', ...OWNED],
   set_market_enabled: ['state', 'inventory', ...PRICED],
   set_market_registered: ['state', 'plan', 'one-site'],
   set_market_key: ['state', 'float-offers'],
@@ -241,6 +243,7 @@ export function useLiveUpdates() {
       on('looks-updated', () => invalidate('looks')),
       on('matches-updated', () => invalidate(...GAMES)),
       on('steam-matches', (progress) => client.setQueryData(['steam-progress'], progress)),
+      on('match-loading', (loading) => client.setQueryData(['match-loading'], loading)),
       on('trade-ups-updated', () => invalidate('trade-ups')),
       on('profile-updated', () => invalidate('profile')),
       on('alert', () => invalidate('alerts', 'state')),

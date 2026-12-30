@@ -39,7 +39,7 @@ echo "2/4 Baue Skinwatch. Das dauert beim ersten Mal 5 bis 20 Minuten …"
 bun install --frozen-lockfile --silent
 bun run demo
 bun run vite build --logLevel error
-COPYFILE_DISABLE=1 tar -cz --no-xattrs --exclude .DS_Store -f - Cargo.toml Cargo.lock crates \
+COPYFILE_DISABLE=1 tar -cz --no-xattrs --exclude .DS_Store -f - Cargo.toml Cargo.lock crates demo \
   dist deploy/Dockerfile deploy/backup.sh |
   on_server docker build --quiet --pull -t skinwatch -f deploy/Dockerfile - >/dev/null
 

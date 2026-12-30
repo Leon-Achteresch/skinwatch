@@ -11,6 +11,7 @@ skinwatch-client.workspace = true
 skinwatch-core.workspace = true
 skinwatch-demo.workspace = true
 skinwatch-engine.workspace = true
+skinwatch-steam.workspace = true
 async-trait.workspace = true
 base64 = "0.22"
 chrono.workspace = true

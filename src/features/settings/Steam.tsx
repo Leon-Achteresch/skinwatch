@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react'
 import { ItemImage } from '@/components/ui/Display'
+import { AutoLoad } from '@/features/matches/AutoLoad'
 import { countPieces, stackValue } from '@/features/inventory/model'
 import { formatAgo, formatCount } from '@/lib/format'
 import { useAppState, useStoredInventory } from '@/lib/queries'
@@ -18,6 +19,7 @@ export const Steam = ({ goTo }: SectionProps) => (
           <Group note="Trennst du Steam, verschwindet dein Inventar aus Skinwatch. Deine Listen bleiben.">
             <SteamAccountRow account={account} />
           </Group>
+          <AutoLoad />
           <LoadedSkins onOpen={() => goTo('inventory')} />
         </>
       ) : (

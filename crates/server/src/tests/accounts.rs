@@ -8,8 +8,8 @@ use tokio::sync::mpsc::unbounded_channel;
 use super::*;
 use crate::login::NEW_PER_ADDRESS;
 use crate::{
-    Accounts, Archives, CONNECTIONS_OF_GUESTS, LARGE_UPLOADS_OF_GUESTS, REQUESTS_PER_GUEST,
-    Visitor, weakest,
+    Accounts, Archives, CONNECTIONS_OF_GUESTS, LARGE_UPLOADS_OF_GUESTS, MatchSource,
+    REQUESTS_PER_GUEST, Visitor, weakest,
 };
 
 pub const NEW: &str = "neu@example.org";
@@ -524,7 +524,7 @@ pub struct Real {
     pub accounts: Arc<Accounts>,
     main: Arc<Engine>,
     pub supabase: MockServer,
-    client: Client,
+    pub client: Client,
 }
 
 struct Kept(Arc<Mutex<Vec<String>>>);
@@ -556,10 +556,20 @@ impl Real {
         data_dir: &Path,
         archives: Option<Archives>,
     ) -> Self {
+        Self::start_loading(supabase, data_dir, archives, None).await
+    }
+
+    pub async fn start_loading(
+        supabase: MockServer,
+        data_dir: &Path,
+        archives: Option<Archives>,
+        source: Option<Arc<dyn MatchSource>>,
+    ) -> Self {
         let nowhere = "http://127.0.0.1:9";
+        let steam = supabase.uri();
         let config = EngineConfig {
             rates_url: nowhere.into(),
-            steam_url: nowhere.into(),
+            steam_url: source.as_ref().map_or(nowhere.into(), |_| steam),
             csfloat_url: nowhere.into(),
             averages_url: nowhere.into(),
             markets: Vec::new(),
@@ -567,7 +577,7 @@ impl Real {
         };
         let (sender, events) = unbounded_channel::<EngineEvent>();
         let main = Engine::open(config, Arc::new(NoKeys), sender).unwrap();
-        let accounts = Accounts::new(Arc::clone(&main), events, data_dir, archives);
+        let accounts = Accounts::new(Arc::clone(&main), events, data_dir, archives, source);
         let accounts = Arc::new(accounts);
         let config = ServerConfig {
             bind: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),

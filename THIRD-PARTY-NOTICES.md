@@ -33,6 +33,10 @@ SOFTWARE.
 
 `demo/` liest Demos mit dem Parser aus https://github.com/dannycake/cs2-demoviewer (Copyright (c) 2026 dannycake), der auf https://github.com/LaihoE/demoparser aufbaut. Beide stehen unter der MIT-Lizenz mit dem Text oben.
 
+## steam-vent
+
+Der Server spricht mit Steam über https://codeberg.org/steam-vent/steam-vent (Copyright (c) Robin Appelman), MIT-Lizenz mit dem Text oben.
+
 ## three.js
 
 Die 3D-Ansicht der Matches nutzt https://github.com/mrdoob/three.js, Copyright © 2010-2026 three.js authors, MIT-Lizenz mit dem Text oben.

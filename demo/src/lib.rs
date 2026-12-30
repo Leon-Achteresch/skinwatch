@@ -17,6 +17,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use skinwatch_matches::MatchReport;
 
 use sight::Walls;
+pub use unpack::unpack_stream;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DemoError {

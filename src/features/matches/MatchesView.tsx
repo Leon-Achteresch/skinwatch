@@ -13,7 +13,8 @@ import { dayLabel, ROW_BUTTON } from '@/features/alerts/logic'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { usePlatform } from '@/lib/platform'
-import { useCommand, useGames, useSteamGames, useSteamProgress } from '@/lib/queries'
+import { useCommand, useGames, useMatchLoading, useSteamGames, useSteamProgress } from '@/lib/queries'
+import { AutoLoad } from './AutoLoad'
 import { Grades } from './Grades'
 import { mapName } from './maps'
 import { MatchPage } from './MatchPage'
@@ -37,7 +38,8 @@ export function MatchesView({ goTo }: ViewProps) {
   const asReference = useRef(false)
   const toast = useToast()
   const steam = useCommand('load_steam_matches')
-  const automatic = useSteamGames()
+  const server = useMatchLoading()
+  const automatic = useSteamGames(server.isFetched && !(server.data?.active && !server.data.problem))
   const progress = useSteamProgress()
   const loading = automatic.isFetching || steam.isPending || progress !== null
   const { uploads, add, dismiss } = useUpload((card) => setOpen({ id: card.id }))
@@ -133,6 +135,7 @@ export function MatchesView({ goTo }: ViewProps) {
           </div>
         </div>
       )}
+      {!desktop && tab === 'matches' && <AutoLoad />}
       <ul aria-label="Demos in Arbeit" className="empty:hidden">
         <AnimatePresence initial={false}>
           {uploads.map((upload) => (
@@ -160,7 +163,7 @@ export function MatchesView({ goTo }: ViewProps) {
         <EmptyState
           icon={<Film />}
           title="Schau dir dein letztes Match in 3D an"
-          text={desktop ? 'Melde dich einmal bei Steam an. Danach kommen neue Matches von selbst, sobald du diese Seite öffnest. CS2 muss dafür nicht auf diesem Computer laufen.' : 'Die Mac-App lädt deine Matches direkt von Steam, danach siehst du sie auch hier. Oder zieh eine Demo hierher, in CS2 lädst du sie unter Ansehen, Deine Matches herunter.'}
+          text={desktop ? 'Melde dich einmal bei Steam an. Danach kommen neue Matches von selbst, sobald du diese Seite öffnest. CS2 muss dafür nicht auf diesem Computer laufen.' : `${server.data?.available ? 'Schalte oben das Laden ein, dann kommen neue Matches von selbst.' : 'Die Mac-App lädt deine Matches direkt von Steam, danach siehst du sie auch hier.'} Oder zieh eine Demo hierher, in CS2 lädst du sie unter Ansehen, Deine Matches herunter.`}
         >
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             {!desktop && (

@@ -853,6 +853,9 @@ async fn dispatch_knows_every_command_of_the_interface() {
 
     let interface = include_str!("../../../../src/lib/api.ts");
     let answered_outside = [
+        "match_loading",
+        "start_match_loading",
+        "stop_match_loading",
         "get_account",
         "remove_device",
         "sign_out_others",

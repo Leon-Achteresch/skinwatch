@@ -1089,6 +1089,7 @@ async fn an_export_holds_everything_of_the_account_and_no_secrets() {
             "inventory",
             "loadouts",
             "looks",
+            "matchLoading",
             "notices",
             "profile",
             "purchases",
