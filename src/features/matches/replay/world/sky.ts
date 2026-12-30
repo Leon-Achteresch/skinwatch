@@ -50,8 +50,8 @@ export function newSky(mood: Mood, air: Air, detail: { value: DataArrayTexture |
           light = mix(light, uHorizon * vec3(0.27, 0.25, 0.22), smoothstep(0.0, 0.3, -way.z));
         }
         float turn = atan(way.y, way.x) / 6.2832;
-        float far = 0.012 + texture(uDetail, vec3(turn * 3.0, 0.31, 0.0)).a * 0.075 + texture(uDetail, vec3(turn * 11.0, 0.67, 1.0)).a * 0.018;
-        float close = -0.012 + texture(uDetail, vec3(turn * 5.0 + 0.4, 0.83, 2.0)).a * 0.07 + texture(uDetail, vec3(turn * 23.0, 0.12, 3.0)).a * 0.014;
+        float far = 0.012 + textureLod(uDetail, vec3(turn * 3.0, 0.31, 0.0), 0.0).a * 0.075 + textureLod(uDetail, vec3(turn * 11.0, 0.67, 1.0), 0.0).a * 0.018;
+        float close = -0.012 + textureLod(uDetail, vec3(turn * 5.0 + 0.4, 0.83, 2.0), 0.0).a * 0.07 + textureLod(uDetail, vec3(turn * 23.0, 0.12, 3.0), 0.0).a * 0.014;
         vec3 mist = skyAt(normalize(vec3(way.xy, 0.03)));
         float glare = 1.0 + pow(near, 5.0) * 0.5;
         float above = smoothstep(-0.035, -0.004, way.z);

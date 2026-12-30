@@ -490,6 +490,7 @@ pub fn load(bytes: &[u8]) -> Result<Table, DemoError> {
         .filter(|event| matches!(&event.name[..], "weapon_fire" | "player_hurt"))
         .flat_map(|event| [event.tick, event.tick + 1])
         .collect();
+    moments.sort_unstable();
     moments.dedup();
     let pushed = match moments.is_empty() {
         true => None,
