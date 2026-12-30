@@ -29,6 +29,7 @@ export interface Outside {
   world: Pose
   at: Matrix4
   isSilenced: boolean
+  isPlain: boolean
   posture: Posture
 }
 
@@ -130,7 +131,7 @@ export class Cast {
     const world = stand.pose({ kind, set, shared, own: own || null }, bearing, deeds)
     const at = new Matrix4().makeRotationZ(pose.yaw * RADIANS).setPosition(pose.x, pose.y, pose.z)
     if (end === null) this.stockUp(wardrobe, player, pose, tick)
-    return { body, gun, limbs: stand.body!.bones, names: stand.names, world, at, isSilenced: pose.silenced, posture: postureOf(stand, at, pose.yaw * RADIANS, deeds.isSilenced) }
+    return { body, gun, limbs: stand.body!.bones, names: stand.names, world, at, isSilenced: pose.silenced, isPlain: wardrobe.isSmall, posture: postureOf(stand, at, pose.yaw * RADIANS, deeds.isSilenced) }
   }
 }
 

@@ -181,6 +181,10 @@ export class Wardrobe {
     return null
   }
 
+  get isSmall() {
+    return this.sizes === SMALL
+  }
+
   lacks(item: string) {
     return this.motions.get(`body/${item}`) === 'missing'
   }

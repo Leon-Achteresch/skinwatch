@@ -19,6 +19,7 @@ export interface Look {
   isUnseen: boolean
   isGhost: boolean
   isSilenced: boolean
+  isPlain: boolean
 }
 
 function copyOf(material: Material): Material {
@@ -89,10 +90,11 @@ export class Actor {
     this.worn.delete(dressed)
   }
 
-  show(body: Dressed, gun: Dressed | null, limbs: readonly string[], names: readonly string[], world: Pose, at: Matrix4, { isUnseen, isGhost, isSilenced }: Look) {
+  show(body: Dressed, gun: Dressed | null, limbs: readonly string[], names: readonly string[], world: Pose, at: Matrix4, { isUnseen, isGhost, isSilenced, isPlain }: Look) {
     const shown = [this.wear(body, limbs, true), ...(gun ? [this.wear(gun, names, false)] : [])]
     for (const each of this.worn.values()) each.group.visible = shown.includes(each)
-    for (const [index, { bindings, materials, ghosts }] of shown.entries()) {
+    for (const [index, { group, bindings, materials, ghosts }] of shown.entries()) {
+      if (index) for (const mesh of group.children) mesh.castShadow = !isPlain
       for (const binding of bindings) binding.place(world, index && !isSilenced ? 'silencer' : undefined)
       for (const material of materials) material.colorWrite = material.depthWrite = !isUnseen
       for (const ghost of ghosts) ghost.visible = isGhost
