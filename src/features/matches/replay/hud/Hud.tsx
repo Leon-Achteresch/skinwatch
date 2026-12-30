@@ -5,7 +5,10 @@ import type { MatchKill } from '@/bindings/MatchKill'
 import type { MatchReport } from '@/bindings/MatchReport'
 import type { MatchRound } from '@/bindings/MatchRound'
 import type { MatchSide } from '@/bindings/MatchSide'
+import type { ShownSkin } from '@/bindings/ShownSkin'
+import { ItemImage } from '@/components/ui/Display'
 import { cx } from '@/lib/cx'
+import { splitName } from '@/lib/format'
 import type { Verdict } from '../../highlights'
 import { clock, ENDS, SIDE_FILL, SIDE_NAMES, SIDE_TEXT, sideOf, TICKS } from '../../model'
 import { type Pose, UNKNOWN_RESERVE } from '../decode'
@@ -187,14 +190,14 @@ export const Vitals = ({ pose }: { pose: Pose }) => (
   </Panel>
 )
 
-export function Arms({ pose }: { pose: Pose }) {
+export function Arms({ pose, skin, onOpen }: { pose: Pose; skin: ShownSkin | null; onOpen: () => void }) {
   const facts = factsOf(pose.weapon)
   const { main, pistol, grenades } = bagOf(pose.load)
   const reserve = pose.reserve === UNKNOWN_RESERVE ? facts.spare : pose.reserve
   const hasAmmo = pose.ammo !== null && GUNS.has(facts.hold)
   const others = [main, pistol].filter((name): name is string => name !== null && name !== pose.weapon)
   return (
-    <Panel className="flex items-end gap-4 px-4 py-3 max-md:gap-2.5 max-md:px-2.5 max-md:py-2">
+    <Panel className="relative flex items-end gap-4 px-4 py-3 max-md:gap-2.5 max-md:px-2.5 max-md:py-2">
       <div className="flex flex-col items-end gap-1.5">
         <span className="flex h-3.5 items-center gap-2 opacity-60 max-md:hidden">
           {others.map((name) => (
@@ -211,15 +214,28 @@ export function Arms({ pose }: { pose: Pose }) {
           {pose.kit && <Wrench className="text-info size-3.5" aria-label="hat ein Entschärfungskit" />}
         </span>
       </div>
+      {skin && (
+        <button type="button" title={`${skin.item.name} ansehen (I)`} aria-label={`${skin.item.name} ansehen`} onClick={onOpen} className="pointer-events-auto -my-1 after:absolute after:inset-0 max-md:hidden">
+          <ItemImage src={skin.item.imageUrl} glow={skin.item.rarityColor} className="h-13 w-22 bg-transparent!" />
+        </button>
+      )}
       <div className="flex min-w-22 flex-col items-end gap-1.5 max-md:min-w-14">
-        <WeaponIcon weapon={pose.weapon} className="h-5 w-auto max-md:h-3.5" />
+        <span className={cx('flex', skin && 'md:hidden')}>
+          <WeaponIcon weapon={pose.weapon} className="h-5 w-auto max-md:h-3.5" />
+        </span>
         {hasAmmo ? (
           <p role="img" className="money leading-none font-semibold whitespace-nowrap" aria-label={`${pose.ammo} Schuss${reserve === null ? '' : `, ${reserve} in Reserve`}`}>
             <span className={cx('text-3xl max-md:text-xl', pose.ammo! <= 5 && 'text-bad')}>{pose.ammo}</span>
             {reserve !== null && <span className="text-dim text-base max-md:text-xs"> / {reserve}</span>}
           </p>
         ) : (
-          <p className="text-soft text-xs leading-4">{pose.weapon}</p>
+          !skin && <p className="text-soft text-xs leading-4">{pose.weapon}</p>
+        )}
+        {skin && (
+          <p className="flex max-w-36 items-center gap-1.5 text-xs leading-4 max-md:max-w-22 max-md:text-[10px]">
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: skin.item.rarityColor ?? undefined }} />
+            <span className="truncate">{splitName(skin.item.name).title}</span>
+          </p>
         )}
       </div>
     </Panel>

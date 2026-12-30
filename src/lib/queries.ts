@@ -1,5 +1,6 @@
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
+import type { WornSkin } from '@/bindings/WornSkin'
 import type { AppState } from '@/bindings/AppState'
 import type { PlanOptions } from '@/bindings/PlanOptions'
 import type { SiteWish } from '@/bindings/SiteWish'
@@ -80,6 +81,8 @@ export const useSteamProgress = () => useQuery<Events['steam-matches']>({ queryK
 export const useGame = (id: string) => useQuery({ queryKey: ['game', id], queryFn: () => call('get_match', { id }) })
 export const useReplay = (id: string) =>
   useQuery({ queryKey: ['replay', id], queryFn: () => call('get_replay', { id }), staleTime: Infinity, gcTime: 60_000 })
+export const useWornSkins = (id: string, skins: readonly WornSkin[]) =>
+  useQuery({ queryKey: ['worn-skins', id], queryFn: () => call('worn_skins', { skins: skins.map(({ weapon, paint, wear }) => ({ weapon, paint, wear })) }), enabled: skins.length > 0, staleTime: Infinity, gcTime: 60_000, retry: false })
 export const useTraining = (map: string | null) =>
   useQuery({ queryKey: ['training', map], queryFn: () => call('get_training', { map }), placeholderData: (previous) => previous })
 export const useMapStudy = (map: string) =>

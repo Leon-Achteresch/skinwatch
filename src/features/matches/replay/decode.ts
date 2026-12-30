@@ -192,6 +192,11 @@ export const crosshairAt = ({ crosshairs = [] }: Recording, player: number, tick
 export const glovesAt = ({ gloves = [], skins = [] }: Recording, player: number, tick: number): Skin | null =>
   skins[latest(gloves.filter(([, by]) => by === player), tick)?.[2] ?? -1] ?? null
 
+export function wornBy({ worn = [], gloves = [], skins = [] }: Recording, player: number): Skin[] {
+  const used = [...worn.map(([, by, , skin]) => ({ by, skin })), ...gloves.map(([, by, skin]) => ({ by, skin }))]
+  return [...new Set(used.flatMap(({ by, skin }) => (by === player && skin !== null ? [skin] : [])))].flatMap((index) => skins[index] ?? [])
+}
+
 export async function decode(encoded: string, players: number): Promise<Recording> {
   const text = atob(encoded)
   const bytes = new Uint8Array(text.length)

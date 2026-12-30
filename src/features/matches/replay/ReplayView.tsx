@@ -9,13 +9,14 @@ import { ErrorText, Reveal, Spinner } from '@/components/ui/Motion'
 import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { usePlatform } from '@/lib/platform'
-import { useReplay } from '@/lib/queries'
+import { useReplay, useWornSkins } from '@/lib/queries'
 import { type Clip, highlightsOf, mistakesOf, notesOf, percent, verdictOf } from '../highlights'
 import { mapName, useMapPicture, useMapPlaces, useWalls, useWorld } from '../maps'
 import { type Scene, scenesOf, SIDE_FILL, sideOf, TICKS } from '../model'
-import { decode, type Pose, type Recording } from './decode'
+import { decode, type Pose, type Recording, type Skin, wornBy } from './decode'
 import { Arms, Banner, Chance, Defusing, Feed, NamePlate, PLACES, Scoreboard, Squad, squadOf, Vitals } from './hud/Hud'
 import { drawRadar } from './hud/radar'
+import { type Shelf, SkinsDialog } from './hud/Skins'
 import { Timeline } from './hud/Timeline'
 import { Question } from './Question'
 import { type Phase, type Playlist, Reel, ReelEnd } from './Reel'
@@ -39,6 +40,7 @@ const CALM_MS = 1_200
 const SLOW_MS = 250
 const TAP = { far: 8, long: 400 } as const
 const QUIET_KEY = 'skinwatch.replay.quiet'
+const NO_SKINS: Skin[] = []
 
 const isQuiet = () => {
   try {
@@ -139,6 +141,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const [quiz, setQuiz] = useState(!!start.quiz)
   const [answered, setAnswered] = useState<ReadonlySet<Scene>>(new Set())
   const [asked, setAsked] = useState<Scene | null>(null)
+  const [rack, setRack] = useState<{ player: number; first: Skin | null; wasPlaying: boolean } | null>(null)
   const [failed, setFailed] = useState(false)
   const [progress, setProgress] = useState<Progress>({ part: 0, isDone: false, hasFailed: false })
   const places = useMapPlaces()
@@ -178,6 +181,13 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
       voice.dispose()
     }
   }, [story, recording.weapons, card.me])
+
+  const skins = recording.skins ?? NO_SKINS
+  const known = useWornSkins(card.id, skins).data
+  const shelf = useMemo<Shelf>(() => new Map(skins.flatMap((skin, index) => (known?.[index] ? [[skin, known[index]]] : []))), [skins, known])
+  useEffect(() => {
+    stage.current?.dress(new Map([...shelf].map(([skin, { item, colors }]) => [skin, { name: item.name, colors, wear: skin.wear, seed: skin.seed }])))
+  }, [shelf, story, card.me])
 
   useEffect(() => {
     if (isLoaded) stage.current?.build(walls.data ?? null, world.data ?? null, setProgress)
@@ -334,6 +344,16 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     setQuiz(next === 'quiz')
     setPlaying(true)
   }
+  const openRack = () => {
+    const skin = hud.poses[focus]?.skin ?? null
+    if (!wornBy(recording, focus).some((each) => shelf.has(each))) return
+    setRack({ player: focus, first: skin, wasPlaying: playing })
+    setPlaying(false)
+  }
+  const closeRack = () => {
+    setRack(null)
+    if (rack?.wasPlaying) setPlaying(true)
+  }
   const isFirst = useRef(true)
   useEffect(() => {
     if (!isFirst.current) return
@@ -362,6 +382,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
       m: turnSound,
       h: () => openKind('good'),
       e: () => openKind('bad'),
+      i: openRack,
       ',': () => stepClip(-1),
       '.': () => stepClip(1),
       Escape: list ? () => setList(null) : onClose,
@@ -383,7 +404,8 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   press.current = onKeyDown
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
-      if (event.target === document.body || frame.current?.contains(event.target as Node)) press.current(event)
+      const { target } = event
+      if (target === document.body || (target instanceof Element && frame.current?.contains(target) && !target.closest('dialog'))) press.current(event)
     }
     document.addEventListener('keydown', listen)
     return () => document.removeEventListener('keydown', listen)
@@ -488,7 +510,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
                   onStep={stepPlayer}
                 />
               </span>
-              <span className="justify-self-end">{pose?.alive && <Arms pose={pose} />}</span>
+              <span className="justify-self-end">{pose?.alive && <Arms pose={pose} skin={(pose.skin && shelf.get(pose.skin)) ?? null} onOpen={openRack} />}</span>
             </div>
           )}
         </div>
@@ -560,6 +582,8 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
           </div>
         </Reveal>
       </div>
+
+      <SkinsDialog open={!!rack} owner={report.players[rack?.player ?? focus]!.name} skins={wornBy(recording, rack?.player ?? focus).filter((skin) => shelf.has(skin))} first={rack?.first ?? null} shelf={shelf} onClose={closeRack} />
 
       <AnimatePresence>
         {list && phase === 'done' && (

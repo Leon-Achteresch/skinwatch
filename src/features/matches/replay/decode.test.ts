@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { crosshairAt, glovesAt, parse, poseAt } from './decode'
+import { crosshairAt, glovesAt, parse, poseAt, wornBy } from './decode'
 import { ALIVE, bytesOf, recordingOf } from './testing'
 
 const turn = (degrees: number) => (degrees * 32_768) / 180
@@ -40,6 +40,7 @@ describe('a recording', () => {
     expect([600, 899, 900].map((tick) => crosshairAt(recording, 1, tick))).toEqual(['CSGO-a', 'CSGO-a', 'CSGO-b'])
     expect(crosshairAt(recording, 0, 900)).toBeNull()
     expect([700, 950].map((tick) => glovesAt(recording, 0, tick))).toEqual([fade, null])
+    expect([wornBy(recording, 0), wornBy(recording, 1)]).toEqual([[fade], [vulcan, fade]])
   })
 
   it('does not slide through the map when a player jumps to another place', () => {

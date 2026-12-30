@@ -169,3 +169,19 @@ test('the end of a round says what decided it and leads on', async () => {
   await userEvent.click(within(decided).getByRole('button', { name: 'Nächste Runde' }))
   expect(screen.getByRole('button', { name: /^Runde 2,/ })).toHaveAttribute('aria-current', 'true')
 })
+
+test('the real skin of the weapon in hand is shown and opens all skins of the player', async () => {
+  recorded.current = recordingOf({
+    players: 10, rounds: [{ from: report.rounds[0]!.start, frames: 1_600 }], skins: [{ weapon: 'AK-47', item: 7, paint: 282, seed: 661, wear: 0.25 }], worn: [[0, 0, 0, 0]], frameAt: () => ({ flags: ALIVE }),
+  })
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: /^AK-47 \| .+ ansehen$/ }))
+  const dialog = screen.getByRole('dialog', { name: `Skins von ${me}` })
+  expect(within(dialog).getByText('0,2500')).toBeInTheDocument()
+  expect(within(dialog).getByText('661')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Abspielen' })).toBeInTheDocument()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Schließen' }))
+  expect(await screen.findByRole('button', { name: 'Anhalten' })).toBeInTheDocument()
+  await userEvent.keyboard('2i')
+  expect(screen.queryByRole('dialog', { name: `Skins von ${mate}` })).not.toBeInTheDocument()
+})
