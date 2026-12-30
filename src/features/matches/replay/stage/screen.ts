@@ -117,6 +117,12 @@ const FINISH = /* glsl */ `
   uniform vec3 uView;
   uniform vec2 uAim;
   in vec2 vAt;
+  float speck(uvec2 at) {
+    uint mixed = at.x * 1664525u + at.y * 1013904223u;
+    mixed = (mixed ^ (mixed >> 16)) * 2246822519u;
+    mixed = (mixed ^ (mixed >> 13)) * 3266489917u;
+    return float(mixed >> 8) / 16777215.0;
+  }
   float bar(vec2 at, vec2 middle, vec2 half_) {
     vec2 away = abs(at - middle) - half_;
     return 1.0 - smoothstep(-0.5 / uView.z, 0.5 / uView.z, max(away.x, away.y));
@@ -166,7 +172,7 @@ const FINISH = /* glsl */ `
     gl_FragColor.rgb = color;
     #include <colorspace_fragment>
     color = gl_FragColor.rgb;
-    color += (fract(52.9829189 * fract(dot(gl_FragCoord.xy + uGrain * 61.0, vec2(0.06711056, 0.00583715)))) - 0.5) * 0.018;
+    color += (speck(uvec2(gl_FragCoord.xy) + uint(uGrain * 4096.0)) - 0.5) / 160.0;
 
     vec2 moved = floor((uView.xy - uAim) * uSize * 0.5 * uView.z + 0.5) / uView.z;
     vec2 at = (gl_FragCoord.xy - uSize * 0.5) / uView.z + moved;
