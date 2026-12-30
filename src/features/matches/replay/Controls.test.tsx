@@ -54,7 +54,7 @@ beforeEach(() => {
 
 const open = async () => {
   renderWithBackend(<ReplayView details={{ ...details, card: { ...details.card, me: 0 } }} start={{ round: 1 }} onClose={() => {}} />)
-  const zoom = await screen.findByRole('group', { name: 'Zoom' }, { timeout: 4_000 })
+  const zoom = await screen.findByRole('group', { name: 'Zoom' })
   return { zoom, canvas: screen.getByLabelText('Match in 3D'), slider: screen.getByRole<HTMLInputElement>('slider', { name: 'Stelle in der Runde' }) }
 }
 

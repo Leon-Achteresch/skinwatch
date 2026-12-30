@@ -114,7 +114,7 @@ test('kills and the winner of the round appear at their moment', async () => {
 test('practice mode stops before a mistake and asks', async () => {
   const lesson = details.lessons.find(({ kind }) => kind === report.moments[0]!.kind)!
   open({ round: report.moments[0]!.round, tick: report.moments[0]!.tick + 3 * 64, quiz: true })
-  const question = await waitFor(() => screen.getByRole('group', { name: 'Frage' }), { timeout: 12_000 })
+  const question = await screen.findByRole('group', { name: 'Frage' })
   await userEvent.click(within(question).getByRole('button', { name: lesson.better }))
   expect(await within(question).findByText('Genau richtig.')).toBeInTheDocument()
   await userEvent.click(within(question).getByRole('button', { name: /Szene ansehen/ }))
@@ -137,10 +137,10 @@ test('highlights play one after the other and end with a choice', async () => {
   const clips = [best!, { ...best!, round: 1, title: 'Durch die Wand', start: live, end: live + 32 }]
   open({ round: clips[0]!.round, player: 0, list: { kind: 'good', clips, at: 0 } })
   expect(await screen.findByText(`Highlight 1 von 2, Runde ${clips[0]!.round}`)).toBeInTheDocument()
-  expect(await screen.findByRole('button', { name: 'Weiter' }, { timeout: 4_000 })).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'Weiter' })).toBeInTheDocument()
   await userEvent.keyboard('.')
   expect(await screen.findByText(`Highlight 2 von 2, Runde ${clips[1]!.round}`)).toBeInTheDocument()
-  await userEvent.click(await screen.findByRole('button', { name: 'Fertig' }, { timeout: 4_000 }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Fertig' }))
   const end = screen.getByRole('group', { name: 'Ende' })
   expect(within(end).getByText('Das waren 2 Highlights')).toBeInTheDocument()
   await userEvent.click(within(end).getByRole('button', { name: 'Fehler ansehen' }))
@@ -150,7 +150,7 @@ test('highlights play one after the other and end with a choice', async () => {
 test('a mistake ends with the better way, escape leaves the list before the match', async () => {
   const clips = short(mistakesOf(details, 0))
   const onClose = open({ round: clips[0]!.round, player: 0, list: { kind: 'bad', clips, at: 0 } })
-  expect(await screen.findByText(clips[0]!.better!, undefined, { timeout: 4_000 })).toBeInTheDocument()
+  expect(await screen.findByText(clips[0]!.better!)).toBeInTheDocument()
   await userEvent.keyboard('{Escape}')
   expect(onClose).not.toHaveBeenCalled()
   expect(screen.queryByRole('group', { name: 'Fehler' })).not.toBeInTheDocument()
