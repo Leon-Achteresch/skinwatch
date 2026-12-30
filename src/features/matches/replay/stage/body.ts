@@ -58,12 +58,12 @@ const LIME: Paint = [0xb8f03c, 0.5, 0]
 
 const CLOTHES: Record<Outfit['side'], Cloth> = {
   t: {
-    shirt: [0xa59470, 0.92, 0], pants: [0x48443a, 0.94, 0], vest: [0x5f4d33, 0.86, 0], pouch: [0x473a28, 0.88, 0], boots: [0x2c221a, 0.78, 0],
+    shirt: [0xa59470, 0.92, 0], pants: [0x524d40, 0.94, 0], vest: [0x5f4d33, 0.86, 0], pouch: [0x473a28, 0.88, 0], boots: [0x3a2d22, 0.78, 0],
     glove: [0x2c2620, 0.84, 0], mask: [0x6f6a4a, 0.95, 0], cap: [0x7c3f29, 0.95, 0], scarf: [0x77714f, 0.96, 0], accent: [0xf5a524, 0.6, 0],
   },
   ct: {
-    shirt: [0x444d5b, 0.9, 0], pants: [0x373f4a, 0.92, 0], vest: [0x242b34, 0.84, 0.02], pouch: [0x1c232c, 0.88, 0], boots: [0x16181c, 0.72, 0],
-    glove: [0x1b1f25, 0.8, 0], mask: [0x232a32, 0.92, 0], cap: [0x2c3643, 0.7, 0.05], scarf: [0x444d5b, 0.9, 0], accent: [0x60a5fa, 0.6, 0],
+    shirt: [0x4a5463, 0.9, 0], pants: [0x3d4653, 0.92, 0], vest: [0x2a323d, 0.84, 0.02], pouch: [0x20272f, 0.88, 0], boots: [0x1c1f24, 0.72, 0],
+    glove: [0x1b1f25, 0.8, 0], mask: [0x272e37, 0.92, 0], cap: [0x2f3945, 0.7, 0.05], scarf: [0x4a5463, 0.9, 0], accent: [0x60a5fa, 0.6, 0],
   },
 }
 
