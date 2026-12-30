@@ -15,7 +15,7 @@ interface Setting { do: 'set'; what: Field; to: Amount; how?: 'times' | 'plus'; 
 
 type Start =
   | { do: 'ball'; radius: Pair; bias: Amounts; half: Amounts; speed: Pair; from: Amounts; to: Amounts }
-  | { do: 'ring'; count: Amount; radius: Amount; speed: Pair }
+  | { do: 'ring'; count?: Amount; radius: Amount; speed: Pair; isFlat?: boolean }
   | { do: 'dye'; from: Amounts; to: Amounts }
   | { do: 'row'; most: number }
   | { do: 'line'; from: Amounts; to: Amounts }
@@ -36,14 +36,14 @@ type Run =
   | { do: 'cull'; part: number; start: number; end: number }
   | Setting
 
-interface Look { sheet: string; isAdded?: boolean; isGlow?: boolean; power: Amount; size?: Amount; alpha?: Amount; color?: Amounts; gone?: Pair; most?: Amount; least?: Amount }
+interface Look { sheet: string; ramp?: number; fit?: number; isAdded?: boolean; isOwn?: boolean; isGlow?: boolean; power: Amount; size?: Amount; alpha?: Amount; color?: Amounts; gone?: Pair; most?: Amount; least?: Amount }
 type Draw =
   | ({ draw: 'sprite' } & Look)
   | ({ draw: 'trail'; flow: readonly [number, number]; head?: Amounts; tail?: Amounts; taper: Pair; long?: Amount; slow?: number; limit: readonly [number, number] } & Look)
   | { draw: 'light'; color: Amounts; power: Amount; reach: Amount }
   | { draw: 'model'; model: string; size?: Amount }
 
-interface System { group?: number; most?: number; count?: Amount; pace?: readonly [number, number]; wait?: Amount; radius?: number; start?: Start[]; run?: Run[]; draw?: Draw[]; pick?: [number, Amount][]; kids?: string[] }
+interface System { group?: number; most?: number; count?: Amount; pace?: readonly [number, number]; wait?: Amount; radius?: number; color?: Three; start?: Start[]; run?: Run[]; draw?: Draw[]; pick?: [number, Amount][]; kids?: string[] }
 
 export type Cut = readonly [number, number, number, number]
 export interface Shot { effect: string; hold: string; lasts: number; wait?: number; tag?: 'silenced' | 'unsilenced'; points?: Record<number, Three> }
@@ -54,11 +54,15 @@ export interface Sheet { file: string; rows: Cut[][] }
 export type Stop = readonly [at: number, red: number, green: number, blue: number]
 export type Bed = 'core' | 'tongue' | 'rim' | 'floor'
 
-export interface FireBook {
-  guns: Record<string, Record<View, Record<string, Shot[]>> & { holds: Record<string, Hold> }>
+interface Effects {
   systems: Record<string, System>
   sheets: Record<string, Sheet>
+}
+
+export interface FireBook extends Effects {
+  guns: Record<string, Record<View, Record<string, Shot[]>> & { holds: Record<string, Hold> }>
   ground?: { ramps: Record<'t' | 'ct', Record<Bed, Stop[]>>; sheets: Record<Bed, Sheet> }
+  blast?: { effect: string; ramps: Stop[][] } & Effects
   casings: Record<string, { glb: string; meshes: Record<string, DrawCall[]> }>
 }
 
@@ -78,6 +82,7 @@ export interface Spark {
   alpha: number
   isAdded: boolean
   isGlow: boolean
+  isOwn?: boolean
   flow: readonly [number, number]
   limits: Limits
   ramp?: number
@@ -153,8 +158,8 @@ function put({ field }: Grain, { what, how }: Setting, value: number) {
   field[what] = how === 'times' ? field[what] * value : how === 'plus' ? field[what] + value : value
 }
 
-function born({ start = [], radius }: System, index: number, count: number, dice: Dice, shared: readonly number[], points: Points): Grain {
-  const grain: Grain = { index, order: count > 1 ? index / (count - 1) : 0, age: 0, part: 0, field: { ...FIRST, ...(radius !== undefined && { radius }) }, color: [255, 255, 255], at: new Vector3(), speed: new Vector3() }
+function born({ start = [], radius, color = WHITE }: System, index: number, count: number, dice: Dice, shared: readonly number[], points: Points): Grain {
+  const grain: Grain = { index, order: count > 1 ? index / (count - 1) : 0, age: 0, part: 0, field: { ...FIRST, ...(radius !== undefined && { radius }) }, color: [...color], at: new Vector3(), speed: new Vector3() }
   const read = (value: Amount) => amount(value, dice, points, grain)
   const between = (from: Amounts, to: Amounts, part?: number) => new Vector3(...([0, 1, 2].map((axis) => mix(read(from[axis]!), read(to[axis]!), part ?? dice())) as [number, number, number]))
   for (const [step, op] of start.entries()) switch (op.do) {
@@ -172,8 +177,9 @@ function born({ start = [], radius }: System, index: number, count: number, dice
       break
     }
     case 'ring': {
-      const angle = (index / Math.max(1, Math.round(read(op.count)))) * Math.PI * 2
-      const out = new Vector3(0, Math.cos(angle), Math.sin(angle))
+      const angle = (index / Math.max(1, Math.round(read(op.count ?? count)))) * Math.PI * 2
+      const [one, two] = [Math.cos(angle), Math.sin(angle)]
+      const out = op.isFlat ? new Vector3(one, two, 0) : new Vector3(0, one, two)
       grain.at.addScaledVector(out, read(op.radius))
       grain.speed.addScaledVector(out, mix(read(op.speed[0]), read(op.speed[1]), dice()))
       break
@@ -189,7 +195,7 @@ function born({ start = [], radius }: System, index: number, count: number, dice
   return grain
 }
 
-function* chosen({ systems }: FireBook, name: string, dice: Dice): Generator<System> {
+function* chosen({ systems }: Pick<Effects, 'systems'>, name: string, dice: Dice): Generator<System> {
   const system = systems[name]
   if (!system) return
   yield system
@@ -200,7 +206,7 @@ function* chosen({ systems }: FireBook, name: string, dice: Dice): Generator<Sys
     for (let take = Math.round(amount(count, dice, {})); take > 0 && all.length; take--) all.splice(Math.floor(dice() * all.length), 1)
     for (const index of all) left.delete(index)
   }
-  for (const index of left) yield* chosen({ systems } as FireBook, kids[index]!, dice)
+  for (const index of left) yield* chosen({ systems }, kids[index]!, dice)
 }
 
 export function cutOf(rows: readonly Cut[][], row: number, frame: number) {
@@ -210,9 +216,9 @@ export function cutOf(rows: readonly Cut[][], row: number, frame: number) {
   return { cut: frames[one]!, next: frames[Math.min(one + 1, frames.length - 1)]!, blend: at - one }
 }
 
-const pictureOf = (sheets: FireBook['sheets'], { sheet }: Look, { row, frame }: Record<Field, number>) => ({ sheet, ...cutOf(sheets[sheet]?.rows ?? [], row, frame) })
+const pictureOf = (sheets: Effects['sheets'], { sheet, fit }: Look, { field: { row, frame }, part }: Grain) => ({ sheet, ...cutOf(sheets[sheet]?.rows ?? [], row, fit ? part * fit : frame) })
 
-export function burn(book: FireBook, { effect, wait = 0, points = {} }: Shot, since: number, seed: number, now: Matrix4, then: Matrix4, hearth: Hearth) {
+export function burn(book: Effects, { effect, wait = 0, points = {} }: Pick<Shot, 'effect' | 'wait' | 'points'>, since: number, seed: number, now: Matrix4, then: Matrix4, hearth: Hearth) {
   const roots = diceOf(seed)
   let number = 0
   for (const system of chosen(book, effect, roots)) {
@@ -235,7 +241,7 @@ export function burn(book: FireBook, { effect, wait = 0, points = {} }: Shot, si
   }
 }
 
-function show(book: FireBook, { run, draw }: { run: Run[]; draw: Draw[] }, grain: Grain, age: number, dice: Dice, points: Points, seed: number, now: Matrix4, then: Matrix4, hearth: Hearth) {
+function show(book: Effects, { run, draw }: { run: Run[]; draw: Draw[] }, grain: Grain, age: number, dice: Dice, points: Points, seed: number, now: Matrix4, then: Matrix4, hearth: Hearth) {
   const { field, color, at, speed } = grain
   const { life, radius } = field
   grain.age = age
@@ -283,7 +289,7 @@ function show(book: FireBook, { run, draw }: { run: Run[]; draw: Draw[] }, grain
       const wide = field.radius * read(one.size ?? 1)
       const alpha = clamp(field.alpha * field.veil * read(one.alpha ?? 1))
       const limits: Limits = [read(one.least ?? 0), read(one.most ?? 0), read(one.gone?.[0] ?? 0), read(one.gone?.[1] ?? 0)]
-      const base = { at: place, alpha, limits, isAdded: !!one.isAdded, isGlow: !!one.isGlow, ...pictureOf(book.sheets, one, field) }
+      const base = { at: place, alpha, limits, isAdded: !!one.isAdded, isGlow: !!one.isGlow, isOwn: one.isOwn, ramp: one.ramp, ...pictureOf(book.sheets, one, grain) }
       if (one.draw === 'sprite') {
         const plain = shade(WHITE)
         hearth.spark({ ...base, tail: null, head: wide, end: wide, turn: field.turn * DEGREES, color: plain, last: plain, flow: UPRIGHT })

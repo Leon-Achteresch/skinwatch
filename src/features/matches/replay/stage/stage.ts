@@ -636,6 +636,7 @@ export class Stage {
     const { blaze, burning, camera, effects, focus, hearth, poses, recording, round, screen, story, wardrobe } = this
     blaze.begin(hearth, this.lit)
     if (hearth?.ground && effects.kindle(hearth.ground, this.isSmall ? 0.5 : 1, screen.isDeep)) this.heat()
+    if (hearth?.powder && effects.arm(hearth.powder)) this.heat()
     burning.clear()
     for (const { tick: at, player } of hearth ? story.shotsIn(round, this.world.rays) : []) {
       if (at > tick) break

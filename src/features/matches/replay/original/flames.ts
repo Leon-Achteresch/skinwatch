@@ -1,8 +1,10 @@
-import { AddEquation, BufferAttribute, CustomBlending, DoubleSide, DynamicDrawUsage, GLSL3, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, RawShaderMaterial, type Texture, ZeroFactor } from 'three'
+import { AddEquation, BufferAttribute, ClampToEdgeWrapping, CustomBlending, DataTexture, DataUtils, DoubleSide, DynamicDrawUsage, GLSL3, HalfFloatType, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, OneFactor, OneMinusSrcAlphaFactor, RawShaderMaterial, RGBAFormat, type Texture, ZeroFactor } from 'three'
 import type { Behind, Rgb } from '../stage/puffs'
-import type { Spark } from './fire'
+import type { Spark, Stop } from './fire'
 
 const MOST = 400
+const STEPS = 64
+const GAMMA = 2.2
 const PARTS = { center: 3, tail: 3, shape: 4, cut: 4, next: 4, head: 4, end: 4, kind: 4, limits: 4, flow: 4 } as const
 type Part = keyof typeof PARTS
 
@@ -10,6 +12,23 @@ interface Bedding {
   most?: number
   ramps?: Texture | null
   away?: Texture | null
+  isHot?: boolean
+}
+
+const mix = (from: number, to: number, part: number) => from + (to - from) * part
+
+export function shadeAt(stops: readonly Stop[], at: number): Rgb {
+  const next = stops.findIndex(([place]) => place > at)
+  const [one, two] = next === 0 ? [stops[0]!, stops[0]!] : next < 0 ? [stops.at(-1)!, stops.at(-1)!] : [stops[next - 1]!, stops[next]!]
+  const part = two[0] > one[0] ? (at - one[0]) / (two[0] - one[0]) : 0
+  const tone = (axis: 1 | 2 | 3) => (mix(one[axis], two[axis], part) / 255) ** GAMMA
+  return [tone(1), tone(2), tone(3)]
+}
+
+export function rampSheet(rows: readonly ((at: number) => Rgb)[]): DataTexture {
+  const colors = rows.flatMap((shade) => Array.from({ length: STEPS }, (_, step) => [...shade(step / (STEPS - 1)), 1]))
+  const texture = new DataTexture(Uint16Array.from(colors.flat(), DataUtils.toHalfFloat), STEPS, rows.length, RGBAFormat, HalfFloatType)
+  return Object.assign(texture, { minFilter: LinearFilter, magFilter: LinearFilter, wrapS: ClampToEdgeWrapping, wrapT: ClampToEdgeWrapping, needsUpdate: true })
 }
 
 export class Flames {
@@ -19,7 +38,7 @@ export class Flames {
   private readonly most: number
   private count = 0
 
-  constructor(private readonly names: readonly string[], sheets: readonly Texture[], behind: Behind, { most = MOST, ramps = null, away = null }: Bedding = {}) {
+  constructor(private readonly names: readonly string[], sheets: readonly Texture[], behind: Behind, { most = MOST, ramps = null, away = null, isHot = false }: Bedding = {}) {
     this.most = most
     const geometry = new InstancedBufferGeometry()
     geometry.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3))
@@ -108,15 +127,15 @@ export class Flames {
           float blur = 1.0 + vKind.z * 7.0;
           vec4 one = sheet(which, vAt.xy, dFdx(vAt.xy) * blur, dFdy(vAt.xy) * blur);
           vec4 two = sheet(which, vAt.zw, dFdx(vAt.zw) * blur, dFdy(vAt.zw) * blur);
-          vec4 paint = mix(one, two, vKind.x);
+          vec4 paint = mix(one, two, vKind.x);${ramps ? `
+          if (vKind.w > 0.0) paint.rgb = texture(uRamps, vec2(sqrt(dot(paint.rgb, vec3(0.2126, 0.7152, 0.0722))), vKind.w)).rgb;` : ''}
           float alpha = paint.a * vTone.a;
           if (uIsSoft > 0.5) {
             float wall = ${away ? 'texelFetch(uAway, ivec2(gl_FragCoord.xy), 0).g' : 'uLens.z * uLens.w / (uLens.w - texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).x * (uLens.w - uLens.z))'};
             alpha *= clamp((wall - vFar) / vSoft, 0.0, 1.0);
           }
           if (alpha < 0.002 || vEdge < 0.0 || vEdge > 1.0) discard;
-          ${ramps ? 'if (vKind.w > 0.0) paint.rgb = texture(uRamps, vec2(sqrt(dot(paint.rgb, vec3(0.2126, 0.7152, 0.0722))), vKind.w)).rgb;' : ''}
-          vec3 light = paint.rgb * vTone.rgb * mix(uShade, vec3(1.0), vKind.y);
+          vec3 light = paint.rgb * vTone.rgb * mix(uShade, vec3(1.0), vKind.y);${isHot ? '\n          if (vKind.w > 0.0) light /= 1.0 + light;' : ''}
           color = vec4(light * alpha, alpha * (1.0 - vKind.y));
         }`,
     }))

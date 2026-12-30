@@ -69,7 +69,7 @@ test('pausing says so and one picture forward and back moves a fixed step', asyn
   await waitFor(() => expect(Number(slider.value)).toBe(at + 2))
   await userEvent.keyboard('{Shift>}{ArrowLeft}{ArrowLeft}{/Shift}')
   await waitFor(() => expect(Number(slider.value)).toBe(at - 2))
-  await userEvent.click(screen.getByRole('button', { name: 'Abspielen' }))
+  await userEvent.keyboard(' ')
   await waitFor(() => expect(screen.queryByText('Pause')).not.toBeInTheDocument())
   await userEvent.keyboard('{Shift>}{ArrowRight}{/Shift}')
   expect(await screen.findByRole('button', { name: 'Abspielen' })).toBeInTheDocument()

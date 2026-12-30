@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { packClips } from './clippack.mjs'
-import { fireBook, groundFires, GROUNDS, holdsOf, lastsOf } from './fire.mjs'
+import { BLAST, blastOf, fireBook, groundFires, GROUNDS, holdsOf, lastsOf } from './fire.mjs'
 import { halve } from './halve.mjs'
 import { bodyClips, moveClips, sharedEnds } from './replay.mjs'
 import { stickerSpots } from './stickers.mjs'
@@ -123,11 +123,31 @@ test('macht aus Schussclip und Effektdateien ein Feuerbuch', () => {
   assert.deepEqual(holdsOf({ attachments: [[{ key: 'muzzle_flash', value: { m_influenceNames: ['tip'], m_vInfluenceOffsets: [[1, 2, 3]], m_vInfluenceRotations: [[0, 0, 0, 1]] } }, { key: 'stattrak' }]] }), { muzzle_flash: { bone: 'tip', at: [1, 2, 3], turn: [0, 0, 0, 1] } })
 })
 
+const ramp = (red) => ({ m_bReplaceTextureWithGradient: true, m_Gradient: { m_Stops: [{ m_flPosition: 0, m_Color: [0, 0, 0] }, { m_flPosition: 0.50004, m_Color: [red, 2, 3, 255] }] } })
+
 test('liest Bilder und Farbverläufe der Bodenfeuer', () => {
-  const ramp = (red) => ({ m_bReplaceTextureWithGradient: true, m_Gradient: { m_Stops: [{ m_flPosition: 0, m_Color: [0, 0, 0] }, { m_flPosition: 0.50004, m_Color: [red, 2, 3, 255] }] } })
   const { ramps, sheets } = groundFires((files) => files.map((file) => [file, { m_Renderers: [{ m_vecTexturesInput: [{ m_hTexture: file.replace('.vpcf', '.vtex') }, ramp(file.includes('incendiary') ? 9 : 1)] }] }]))
   assert.deepEqual(ramps.t.rim, [[0, 0, 0, 0], [0.5, 1, 2, 3]])
   assert.deepEqual(ramps.ct.core[1], [0.5, 9, 2, 3])
   assert.equal(sheets.core, GROUNDS.t.core.replace('.vpcf', '.vtex'))
   assert.equal(sheets.rim, sheets.tongue)
+})
+
+test('liest die Explosion mit ihren Glutfarben und lässt Unsichtbares weg', () => {
+  const part = (name) => BLAST.replace('.vpcf', `_${name}.vpcf`)
+  const draws = (sheet, ...inputs) => ({ _class: 'C_OP_RenderSprites', m_vecTexturesInput: [{ m_hTexture: `materials/${sheet}.vtex` }, ...inputs] })
+  const emits = { m_Emitters: [{ m_nParticlesToEmit: 4 }], m_Initializers: [{ _class: 'C_INIT_RingWave', m_flInitialRadius: 20 }] }
+  const files = {
+    [BLAST]: { m_ConstantColor: [254, 158, 94, 255], m_Children: ['smoke', 'embers', 'distort', 'decal', 'debris'].map((name) => ({ m_ChildRef: part(name) })) },
+    [part('smoke')]: { ...emits, m_Renderers: [{ ...draws('smoke'), m_nAnimationType: 'ANIMATION_TYPE_FIT_LIFETIME', m_flAnimationRate: 2 }, draws('heat', ramp(9)), draws('heat', ramp(1))] },
+    [part('embers')]: { ...emits, m_Renderers: [draws('flame', ramp(1)), draws('flame', { m_hTexture: 'materials/wisp_tile_inv.vtex', m_flTextureBlend: { m_nType: 'PF_TYPE_COLLECTION_AGE', m_nMapType: 'PF_MAP_TYPE_REMAP', m_flInput0: 0, m_flInput1: 0.375, m_flOutput0: 0.25, m_flOutput1: 1 } }, ramp(1))] },
+  }
+  const { effect, systems, sheets, ramps } = blastOf((wanted) => wanted.map((file) => [file, files[file]]))
+  assert.deepEqual(Object.keys(systems), [effect, `${effect}_smoke`, `${effect}_embers`, 'flash'])
+  assert.deepEqual([systems[effect].kids.at(-1), systems.flash.color], ['flash', [254, 158, 94]])
+  assert.deepEqual(systems[`${effect}_smoke`].start, [{ do: 'ring', radius: 20, speed: [0, 0], isFlat: true }])
+  assert.deepEqual(systems[`${effect}_smoke`].draw.map(({ ramp, isAdded, fit }) => [ramp, isAdded, fit]), [[undefined, undefined, 2], [1, true, undefined], [2, true, undefined]])
+  assert.deepEqual(systems[`${effect}_embers`].draw.map(({ ramp, alpha }) => [ramp, alpha]), [[2, undefined], [2, { of: 'age', map: [0, 0.375, 0.75, 0] }]])
+  assert.deepEqual(ramps.map((ramp) => ramp[1][1]), [9, 1])
+  assert.deepEqual(sheets, ['flame', 'heat', 'smoke'].map((sheet) => `materials/${sheet}.vtex`))
 })

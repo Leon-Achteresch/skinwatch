@@ -50,7 +50,7 @@ test('a match opens with highlights, mistakes, rounds and questions for the assi
   renderWithBackend(<MatchesView {...props} />)
   await userEvent.click(await screen.findByRole('button', { name: 'Auswertung öffnen' }))
   expect(await screen.findAllByRole('table')).toHaveLength(2)
-  expect(screen.getByRole('button', { name: 'Vierfachkill' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Vierfachkill Palace' })).toBeInTheDocument()
   expect(screen.getAllByRole('button', { name: /Allein gestorben|Im Laufen geschossen/ }).length).toBeGreaterThan(1)
   await userEvent.click(screen.getByRole('radio', { name: 'Runden' }))
   expect(within(screen.getByRole('button', { name: 'Runde 4 in 3D ansehen' }).closest('article')!).getByText('Du hast getragen')).toBeInTheDocument()

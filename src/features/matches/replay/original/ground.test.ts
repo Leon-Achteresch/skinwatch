@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { nothingBehind } from '../stage/puffs'
 import { type Cell, FIRE, spreadFire } from '../stage/spread'
 import type { Cut, Stop } from './fire'
-import { type Burning, Carpet, edgesOf, type Ground, shadeAt } from './ground'
+import { shadeAt } from './flames'
+import { type Burning, Carpet, edgesOf, type Ground } from './ground'
 
 const stops: Stop[] = [[0, 0, 0, 0], [0.5, 255, 0, 0], [1, 255, 255, 255]]
 const sheet = { file: 'a.png', rows: [[[0, 0, 0.5, 1], [0.5, 0, 1, 1]] as Cut[]] }

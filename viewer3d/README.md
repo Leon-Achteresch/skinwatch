@@ -38,7 +38,7 @@ Fehlt eine `.world`-Datei, baut das Gerät die Karte aus den Wänden selbst, mit
 | `body/rifle.bin`, `pistol.bin`, `knife.bin` | Stehen, Laufen, Gehen, Ducken, Springen und Leiter für die Sicht von außen, je Haltung |
 | `body/<Waffe>.bin` | Ziehen, Halten, Nachladen, Schießen, Werfen und Legen von außen |
 | `body/shared.bin` | Sterben, Zucken, Blenden, Entschärfen, Atmen |
-| `fire.json` | Mündungsfeuer, Rauch, Licht und Hülsen je Waffe, umgerechnet aus den Partikel-Dateien des Spiels |
+| `fire.json` | Mündungsfeuer, Rauch, Licht und Hülsen je Waffe, dazu Flammen am Boden und die Explosion, umgerechnet aus den Partikel-Dateien des Spiels |
 
 Zusammen sind das etwa 18 MB. Die App lädt je Runde nur die Dateien der Waffen, die jemand trägt. Das Mündungsfeuer spielt `src/features/matches/replay/original/fire.ts` ab, jeder Schuss sieht beim Zurückspulen wieder gleich aus. `pack.mjs` nimmt die Dateien samt Modellen und Texturen mit, Körper höchstens mit 1024 Punkten Kantenlänge. Jede Textur gibt es zusätzlich klein unter `extracted/1024` und `extracted/512`, zusammen etwa 0,8 GB. Die Match-Ansicht lädt damit andere Spieler sofort und schärft nur die eigene Waffe nach. Fehlen sie, zeigt die Match-Ansicht ihre selbst gebauten Figuren und Waffen.
 

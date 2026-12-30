@@ -480,6 +480,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
       onPointerMove={({ pointerType }) => (pointerType === 'mouse' ? wake() : stir())}
       onWheel={stir}
       onClickCapture={() => sound.current?.wake()}
+      onMouseDown={(event) => event.target instanceof Element && event.target.closest('button') && event.preventDefault()}
       className={cx('relative min-h-0 flex-1 overflow-hidden outline-none', !isOpen && 'cursor-none')}
     >
       <canvas ref={canvas} aria-label="Match in 3D" onPointerDown={onPointerDown} onPointerUp={onPointerUp} className="absolute inset-0 size-full touch-none" />

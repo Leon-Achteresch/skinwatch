@@ -14,6 +14,7 @@ import { TextureSource } from 'viewer/lib/viewer/textures'
 import { skinFinder } from 'viewer/resolve'
 import type { Skin } from '../decode'
 import { copyOf } from './actor'
+import type { Powder } from './blast'
 import type { Bed, FireBook, Sheet } from './fire'
 import type { Ground } from './ground'
 import { type Motion, readMotion } from './motion'
@@ -46,6 +47,7 @@ export interface Hearth {
   sheets: Texture[]
   casings: Map<string, Piece>
   ground: Ground | null
+  powder: Powder | null
 }
 
 interface Shape {
@@ -196,12 +198,13 @@ export class Wardrobe {
     ])
     if (this.isGone) return pictures.drop()
     this.dropSheets = pictures.drop
-    const hearth: Hearth = (this.hearth = { book, names, sheets, casings: new Map(casings.flat()), ground: null })
-    const plan = book.ground
+    const hearth: Hearth = (this.hearth = { book, names, sheets, casings: new Map(casings.flat()), ground: null, powder: null })
+    const { ground: plan, blast } = book
     if (!plan) return
     const beds = Object.keys(plan.sheets) as Bed[]
     const floors = await Promise.all(beds.map((bed) => sheetOf(plan.sheets[bed])))
     hearth.ground = { plan, sheets: Object.fromEntries(beds.map((bed, index) => [bed, floors[index]!])) as Record<Bed, Texture> }
+    if (blast) hearth.powder = { plan: blast, sheets: await Promise.all(Object.values(blast.sheets).map(sheetOf)) }
   }
 
   isMissing(item: string, skin: Skin | null, near: Closeness) {

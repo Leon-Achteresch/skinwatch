@@ -4,7 +4,7 @@ import { VANILLA, buildList, readCatalog } from './lib/catalog.mjs'
 import { packClips, readClip } from './lib/clippack.mjs'
 import { gloveClips, heldClips, WEAPONS } from './lib/clips.mjs'
 import { changes, extract, pakIndex, saveCache, writeIfChanged } from './lib/extract.mjs'
-import { CASING, fireBook, groundFires, holdsOf, neat } from './lib/fire.mjs'
+import { blastOf, CASING, fireBook, groundFires, holdsOf, neat } from './lib/fire.mjs'
 import { filterGlb } from './lib/glb.mjs'
 import { parseKv1, parseLocalization } from './lib/kv1.mjs'
 import { boneHash, parseKv3 } from './lib/kv3.mjs'
@@ -215,7 +215,8 @@ const settingsOf = (files) => {
 }
 const fire = fireBook(guns.map((def) => [def.name, { hands: viewClips(FILES, def.name, def.model_player), body: bodyClips(FILES, def.name, def.model_player) }]), settingsOf)
 const ground = groundFires(settingsOf)
-const fireSheets = [...new Set([...fire.sheets, ...Object.values(ground.sheets)])]
+const blast = blastOf(settingsOf)
+const fireSheets = [...new Set([...fire.sheets, ...Object.values(ground.sheets), ...blast.sheets])]
 
 const looseTextureFiles = (container) => Object.fromEntries((container?.m_vecLooseVariables ?? [])
   .filter((each) => /RESOURCE_TEXTURE/.test(each.m_nVariableType ?? '') && each.m_strTextureRuntimeResourcePath)
@@ -546,11 +547,13 @@ if (families.has('replay')) {
   const pictures = extract(fireSheets.map((file) => ({ kind: 'sheet', path: file, out: path.join(GAME_ROOT, file.replace(/\.vtex$/, '.json')) })), path.join(WORK, 'jobs-fire-sheets'))
   const grips = extract(guns.map((def) => ({ kind: 'attachments', path: def.model_player, out: workFile(def.model_player, '.attachments.json') })), path.join(WORK, 'jobs-fire-attachments'))
   const sheetOf = (file) => ({ file: file.replace(/\.vtex$/, '.png'), rows: readJson(pictures.get(file).out).sequences.map(({ frames }) => frames.map((frame) => frame.slice(0, 4).map(neat))) })
+  const sheetsByName = (files) => Object.fromEntries(files.map((file) => [path.basename(file, '.vtex'), sheetOf(file)]))
   writeJson('replay/fire.json', {
     guns: Object.fromEntries(guns.map((def) => [def.name, { ...fire.guns[def.name], holds: holdsOf(readJson(grips.get(def.model_player).out)) }])),
     systems: fire.systems,
-    sheets: Object.fromEntries(fire.sheets.map((file) => [path.basename(file, '.vtex'), sheetOf(file)])),
+    sheets: sheetsByName(fire.sheets),
     ground: { ramps: ground.ramps, sheets: Object.fromEntries(Object.entries(ground.sheets).map(([part, file]) => [part, sheetOf(file)])) },
+    blast: { ...blast, sheets: sheetsByName(blast.sheets) },
     casings: Object.fromEntries(casings.map((model) => [path.basename(model, '.vmdl'), { glb: glbPath(model), meshes: meshDrawCalls(modelInfo(model)) }])),
   })
   const worn = [...gear, ...Object.keys(list.knives).map(itemDef), ...guns]

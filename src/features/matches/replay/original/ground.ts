@@ -1,13 +1,11 @@
-import { ClampToEdgeWrapping, DataTexture, DataUtils, HalfFloatType, LinearFilter, RGBAFormat, type Texture, Vector3 } from 'three'
+import { type DataTexture, type Texture, Vector3 } from 'three'
 import { type Behind, chance } from '../stage/puffs'
 import { type Cell, FIRE } from '../stage/spread'
-import { type Cut, cutOf, type FireBook, type Bed, type Spark, type Stop } from './fire'
-import { Flames } from './flames'
+import { type Cut, cutOf, type FireBook, type Bed, type Spark } from './fire'
+import { Flames, rampSheet, shadeAt } from './flames'
 
 const BEDS = ['core', 'tongue', 'rim', 'floor'] as const
-const STEPS = 64
 const MOST = 1_400
-const GAMMA = 2.2
 const CLOSE = 34
 const ENDS = 0.9
 const LAST = 0.35
@@ -51,23 +49,10 @@ const mix = (from: number, to: number, part: number) => from + (to - from) * par
 const clamp = (value: number) => Math.min(1, Math.max(0, value))
 const ease = (part: number) => part * part * (3 - 2 * part)
 
-export function shadeAt(stops: readonly Stop[], at: number): [number, number, number] {
-  const next = stops.findIndex(([place]) => place > at)
-  const [one, two] = next === 0 ? [stops[0]!, stops[0]!] : next < 0 ? [stops.at(-1)!, stops.at(-1)!] : [stops[next - 1]!, stops[next]!]
-  const part = two[0] > one[0] ? (at - one[0]) / (two[0] - one[0]) : 0
-  return [1, 2, 3].map((axis) => (mix(one[axis]!, two[axis]!, part) / 255) ** GAMMA) as [number, number, number]
-}
-
-function rampsOf({ ramps }: Ground['plan']) {
-  const rows = (['t', 'ct'] as const).flatMap((side) => BEDS.map((bed) => {
-    const [more, times] = (HOTTER[side] as Partial<Record<Bed, readonly [number, number]>>)[bed] ?? [0, 1]
-    return Array.from({ length: STEPS }, (_, step) => [...shadeAt(ramps[side][bed], (step / (STEPS - 1)) * times + (step ? more : 0)), 1])
-  }))
-  const data = Uint16Array.from(rows.flat(2), DataUtils.toHalfFloat)
-  const texture = new DataTexture(data, STEPS, rows.length, RGBAFormat, HalfFloatType)
-  Object.assign(texture, { minFilter: LinearFilter, magFilter: LinearFilter, wrapS: ClampToEdgeWrapping, wrapT: ClampToEdgeWrapping, needsUpdate: true })
-  return texture
-}
+const rampsOf = ({ ramps }: Ground['plan']) => rampSheet((['t', 'ct'] as const).flatMap((side) => BEDS.map((bed) => {
+  const [more, times] = (HOTTER[side] as Partial<Record<Bed, readonly [number, number]>>)[bed] ?? [0, 1]
+  return (at: number) => shadeAt(ramps[side][bed], at * times + (at ? more : 0))
+})))
 
 export function edgesOf(cells: readonly Cell[], size = FIRE): Cell[] {
   const keyOf = (x: number, y: number) => `${Math.round((x - cells[0]!.x) / size)},${Math.round((y - cells[0]!.y) / size)}`

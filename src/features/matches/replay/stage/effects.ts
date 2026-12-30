@@ -2,6 +2,7 @@ import { CanvasTexture, Color, type DataArrayTexture, Group, InstancedMesh, Matr
 import type { Point3, Rays } from '../world/rays'
 import { type Air, type Around, newAround, thingMaterial } from '../world/shading'
 import type { Flight, Pose } from '../decode'
+import { Blasts, type Powder } from '../original/blast'
 import { Carpet, type Ground } from '../original/ground'
 import { Beams } from './beams'
 import { Cloud, type Light, type Puff } from './cloud'
@@ -35,6 +36,12 @@ const NEVER = 1e9
 const TICKS = 64
 const READY = 32
 const SPREADS = 3.4
+const SMOKING = 200
+const LIT = 5
+const GLOWING = 0.125
+const BOOM = [[0, 3.4, 0, 25], [170, 3, 5, 51]] as const
+const SHOCK = 24
+const SOOT: Rgb = [0.03, 0.028, 0.026]
 const DUST: Rgb = [0.92, 0.82, 0.66]
 const BLOOD: Rgb = [0.34, 0.03, 0.02]
 const STONE: Rgb = [0.3, 0.26, 0.21]
@@ -52,6 +59,8 @@ interface Standing {
   reach: number
   left: number
 }
+
+const slowed = (time: number) => Math.min(time, SHOCK) / 2 + Math.max(0, time - SHOCK) / 4.4
 
 export interface Scenery {
   round: number
@@ -130,6 +139,7 @@ export class Effects {
   private isDeep = false
   private seen: { tick: number; known: number; list: readonly Standing[] } = { tick: NaN, known: 0, list: [] }
   private carpet: Carpet | null = null
+  private blasts: Blasts | null = null
 
   constructor(air: Air, detail: { value: DataArrayTexture | null }, private readonly story: Story, private readonly lightAt: (x: number, y: number, z: number, into: Around) => void, private readonly sun: Point3, private readonly behind: Behind, readonly smoke: Smokes | null) {
     this.puffs = new Puffs(air, detail, undefined, true, behind)
@@ -156,6 +166,13 @@ export class Effects {
     const { mesh } = (this.carpet = new Carpet(ground, this.behind, away, share)).flames
     if (away) this.smoke!.host(mesh)
     else this.front.add(mesh)
+    return true
+  }
+
+  arm(powder: Powder): boolean {
+    if (this.blasts) return false
+    this.blasts = new Blasts(powder, this.behind)
+    this.front.add(this.blasts.flames.mesh)
     return true
   }
 
@@ -209,6 +226,7 @@ export class Effects {
     this.puffs.begin(tick)
     this.glows.begin(tick)
     this.carpet?.begin()
+    this.blasts?.begin()
     this.eye.copy(scenery.eye)
     this.tick = tick
     this.isDeep = scenery.isDeep
@@ -279,6 +297,7 @@ export class Effects {
     this.puffs.end(camera)
     this.glows.end(camera)
     this.carpet?.end()
+    this.blasts?.end()
     this.beams.end()
   }
 
@@ -455,7 +474,7 @@ export class Effects {
       const start = path[0]?.[0]
       const burst = burstOf(flight)
       const until = Math.max(flight.until ?? burst, burst + 90)
-      const isThere = start !== undefined && tick >= start && tick <= (kind === 'fire' ? Math.max(until, burst + BURNT) : until + 20)
+      const isThere = start !== undefined && tick >= start && tick <= (kind === 'fire' ? Math.max(until, burst + BURNT) : kind === 'he' ? burst + SMOKING : until + 20)
       const known = this.throwns.get(flight)
       if (!isThere) {
         if (known) known.visible = false
@@ -565,11 +584,19 @@ export class Effects {
 
   private blast(x: number, y: number, z: number, time: number, scale: number, seed: number) {
     const last = 100 * (0.6 + scale * 0.4)
-    if (time < 0 || time > last) return
+    if (time < 0 || time > Math.max(last, SMOKING)) return
     const slow = Math.sqrt(scale)
     const hot = 15 * slow
     const left = 1 - time / hot
     if (left > 0) this.shed(x, y, z + 30 * scale, 9_000 * scale * left)
+    if (this.blasts) {
+      this.lightAt(x, y, z + 40, this.local)
+      const [above, below] = [this.local.uAbove.value.toArray(), this.local.uBelow.value.toArray()]
+      const light = above.map((value, axis) => (value + below[axis]!) * LIT + GLOWING) as unknown as Rgb
+      this.blasts.burst({ at: new Vector3(x, y, z), size: scale, time: time / TICKS, seed, light, clear: this.clearTo(x, y, z + 30) })
+      return
+    }
+    if (time > last) return
     if (left > 0.4) this.glow(x, y, z + 14 * scale, 210 * scale * (0.4 + left * 0.6), ORANGE, 0.42 * (left - 0.4) / 0.6)
     if (time < 4) this.puffs.add('star', x, y, z + 12 * scale, 80 * scale, seed, FLASH, 1 - time / 4, 0.3)
     for (let piece = 0; piece < 22; piece++) {
@@ -594,6 +621,16 @@ export class Effects {
     }
   }
 
+  private plume(x: number, y: number, z: number, time: number) {
+    const left = Math.min(1, (time - 50) / 60, (320 - time) / 90)
+    if (left <= 0) return
+    for (let piece = 0; piece < 20; piece++) {
+      const [turn, b, c] = [chance(piece) * 6.283, chance(piece * 1.3 + 2), chance(piece * 2 + 5)]
+      const out = 30 + b * 130
+      this.puffs.add('smoke', x + Math.cos(turn) * out, y + Math.sin(turn) * out, z + 70 + c * 330 + time * 0.4, 120 + time * 0.25, turn + time * 0.002, SOOT, 0.95 * left, b)
+    }
+  }
+
   private charge({ round, tick, isAbove }: Scenery) {
     const state = this.story.bombIn(round, tick)
     const { end, reason, planted } = this.story.report.rounds[round] ?? { end: 0, reason: 'other', planted: null }
@@ -604,10 +641,8 @@ export class Effects {
     const low = floorOf(this.rays, at.x, at.y, at.z + 20) ?? at.z
     this.bombAt.set(at.x, at.y, low)
     if (hasBlown) {
-      const time = tick - end
-      this.blast(at.x, at.y, low, time * 1.1, 6.2, end)
-      this.blast(at.x + 170, at.y - 110, low + 60, (time - 4) * 1.1, 4, end + 1)
-      this.blast(at.x - 150, at.y + 130, low + 110, (time - 7) * 1.1, 4, end + 2)
+      for (const [rise, scale, wait, seed] of BOOM) this.blast(at.x, at.y, low + rise, slowed(tick - end - wait), scale, seed)
+      this.plume(at.x, at.y, low, tick - end)
       return
     }
     this.lightAt(at.x, at.y, low + 20, this.around)
@@ -621,6 +656,7 @@ export class Effects {
 
   dispose() {
     this.quench()
+    this.blasts?.dispose()
     this.smoke?.dispose()
     this.puffs.dispose()
     this.glows.dispose()

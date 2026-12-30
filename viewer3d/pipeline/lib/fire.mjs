@@ -58,6 +58,7 @@ const RUN = {
   RampScalarLinearSimple: (o) => field(o.m_nField) && { do: 'ramp', what: field(o.m_nField), rate: o.m_Rate, end: o.m_flEndTime ?? 1 },
   InterpolateRadius: (o) => ({ do: 'grow', from: number(o.m_flStartScale ?? 1), to: number(o.m_flEndScale ?? 1), bias: number(o.m_flBias ?? 0.5) }),
   SetFloat: (o) => field(o.m_nOutputField) && { do: 'set', what: field(o.m_nOutputField), to: number(o.m_InputValue), how: METHODS[o.m_nSetMethod] },
+  SetFloatCollection: (o) => field(o.m_nOutputField) && { do: 'set', what: field(o.m_nOutputField), to: number(o.m_InputValue), how: METHODS[o.m_nSetMethod] },
   ColorInterpolate: (o) => ({ do: 'tint', to: vector(o.m_ColorFade, [255, 255, 255]), start: o.m_flFadeStartTime ?? 0, end: o.m_flFadeEndTime ?? 1 }),
   LerpScalar: (o) => field(o.m_nFieldOutput) && { do: 'lerp', what: field(o.m_nFieldOutput), to: number(o.m_flOutput ?? 1), end: o.m_flEndTime ?? 1 },
   Cull: (o) => ({ do: 'cull', part: o.m_flCullPerc ?? 0.5, start: o.m_flCullStart ?? 0, end: o.m_flCullEnd ?? 1 }),
@@ -65,8 +66,16 @@ const RUN = {
 }
 
 const isAdded = ({ m_nOutputBlendMode: mode = '' }) => /_(ADD|LIGHTEN)$/.test(mode)
+const rampOf = ({ m_vecTexturesInput: all = [] }) => all.find(({ m_bReplaceTextureWithGradient: isRamp }) => isRamp)?.m_Gradient.m_Stops.map(({ m_flPosition: at, m_Color: color }) => [neat(at), ...color.slice(0, 3)])
+const less = (value) => typeof value === 'number' ? neat(1 - value) : { ...value, map: [...value.map.slice(0, 2), ...value.map.slice(2).map((each) => neat(1 - each))] }
 const pictures = ({ m_vecTexturesInput: all = [] }) => all.filter(({ m_nTextureType: type, m_bEnabled: isOn, m_hTexture: file }) => !type && isOn !== false && file)
-const look = (o) => ({ sheet: base(pictures(o)[0].m_hTexture), isAdded: isAdded(o), isGlow: o.m_bOnlyRenderInEffectsBloomPass, power: number(o.m_flOverbrightFactor ?? 1), size: number(o.m_flRadiusScale), alpha: number(o.m_flAlphaScale), color: vector(o.m_vecColorScale) })
+const look = (o) => {
+  const [{ m_hTexture: sheet }, ...layers] = pictures(o)
+  const ramp = rampOf(o)
+  const isBright = isAdded(o) || !!ramp
+  const cover = ramp && layers.find(({ m_hTexture: file }) => file.endsWith('_tile_inv.vtex'))
+  return { sheet: base(sheet), ramp, fit: o.m_nAnimationType === 'ANIMATION_TYPE_FIT_LIFETIME' ? number(o.m_flAnimationRate) : undefined, isAdded: isBright, isOwn: !isBright && number(o.m_flDiffuseAmount) === 0, isGlow: o.m_bOnlyRenderInEffectsBloomPass, power: number(o.m_flOverbrightFactor ?? 1), size: number(o.m_flRadiusScale), alpha: cover ? less(number(cover.m_flTextureBlend)) : number(o.m_flAlphaScale), color: vector(o.m_vecColorScale) }
+}
 const limits = (o) => ({ most: number(o.m_flMaxSize) || undefined, least: number(o.m_flMinSize), gone: o.m_flEndFadeSize === undefined ? undefined : [o.m_flStartFadeSize ?? 0, o.m_flEndFadeSize].map(number) })
 const flow = (o) => {
   const { m_flFinalTextureScaleV: scale = 1, m_flFinalTextureOffsetV: offset = 0 } = pictures(o)[0].m_TextureControls ?? {}
@@ -75,7 +84,7 @@ const flow = (o) => {
 const FRAME = 1 / 60
 const DRAW = {
   RenderSprites: (o) => ({ draw: 'sprite', ...look(o), ...limits(o) }),
-  RenderTrails: (o) => ({ draw: 'trail', ...look(o), ...(o.m_bEnableFadingAndClamping && limits(o)), flow: flow(o), head: vector(o.m_vecHeadColorScale), tail: vector(o.m_vecTailColorScale), taper: [o.m_flRadiusHeadTaper ?? 1, o.m_flRadiusTaper ?? 1].map(number), long: number(o.m_flLengthScale), slow: o.m_flLengthFadeInTime, limit: [o.m_flMinLength ?? 0, o.m_flMaxLength ?? 2000] }),
+  RenderTrails: (o) => ({ draw: 'trail', ...look(o), ...(o.m_bEnableFadingAndClamping && limits(o)), flow: flow(o), head: vector(o.m_vecHeadColorScale), tail: number(o.m_flTailAlphaScale) === 0 ? NONE : vector(o.m_vecTailColorScale), taper: [o.m_flRadiusHeadTaper ?? 1, o.m_flRadiusTaper ?? 1].map(number), long: number(o.m_flLengthScale), slow: o.m_flLengthFadeInTime, limit: [o.m_flMinLength ?? 0, o.m_flMaxLength ?? 2000] }),
   RenderStandardLight: (o) => ({ draw: 'light', color: vector(o.m_vecColorScale), power: number(o.m_flIntensity ?? 1), reach: number(o.m_flRadiusMultiplier ?? 1) }),
   RenderModels: (o) => ({ draw: 'model', model: base(o.m_ModelList[0].m_model), size: number(o.m_flRadiusScale) }),
 }
@@ -86,7 +95,7 @@ const pass = (table, all = []) => all.flatMap((one) => {
 })
 
 function systemOf(settings) {
-  const { m_Emitters: [emitter] = [], m_Children: kids = [], m_PreEmissionOperators: before = [], m_nMaxParticles: most = 1000, m_flConstantRadius: radius } = settings
+  const { m_Emitters: [emitter] = [], m_Children: kids = [], m_PreEmissionOperators: before = [], m_nMaxParticles: most = 1000, m_flConstantRadius: radius, m_ConstantColor: color } = settings
   const isEmitting = most > 0 && emitter && !emitter.m_bDisableOperator
   const { m_flEmitRate: rate, m_flEmissionDuration: long = 0, m_nMaxEmittedPerFrame: each = -1 } = emitter ?? {}
   return kept({
@@ -96,6 +105,7 @@ function systemOf(settings) {
     pace: !isEmitting ? undefined : rate !== undefined ? [1, neat(1 / number(rate))] : each > 0 ? [each, neat(FRAME)] : undefined,
     wait: emitter?.m_flStartTime && number(emitter.m_flStartTime),
     radius,
+    color: color?.slice(0, 3),
     start: isEmitting ? pass(START, settings.m_Initializers) : undefined,
     run: isEmitting ? pass(RUN, settings.m_Operators) : undefined,
     draw: isEmitting ? pass(DRAW, settings.m_Renderers) : undefined,
@@ -128,44 +138,71 @@ export function lastsOf(systems, effect) {
   return neat(Math.min(LONGEST, Math.max(draw ? highest(wait) + life : 0, ...kids.map((kid) => lastsOf(systems, kid)))))
 }
 
-export function fireBook(guns, load) {
+function library(load) {
   const known = new Map()
   const read = (files) => {
     const fresh = [...new Set(files)].filter((file) => !known.has(file))
     for (const [file, settings] of fresh.length ? load(fresh) : []) known.set(file, settings)
     return fresh
   }
-  read(guns.flatMap(([, views]) => Object.values(views).flatMap(shotClips).map(([, file]) => file)))
-  const effects = []
-  for (let next = [...known.values()].flatMap(eventsIn).map(({ m_hParticleSystem: file }) => file); next.length;) {
-    const fresh = read(next)
-    effects.push(...fresh)
-    next = fresh.flatMap((file) => childFiles(known.get(file)))
+  const family = (first, isWanted = () => true) => {
+    const all = []
+    for (let next = first; next.length;) {
+      const fresh = read(next)
+      all.push(...fresh)
+      next = fresh.flatMap((file) => childFiles(known.get(file))).filter(isWanted)
+    }
+    return all
   }
-  const systems = Object.fromEntries(effects.map((file) => [base(file), systemOf(known.get(file))]))
+  return { known, read, family }
+}
+
+const systemsOf = (files, known) => Object.fromEntries(files.map((file) => [base(file), systemOf(known.get(file))]))
+const sheetsOf = (files, known) => [...new Set(files.flatMap((file) => sheetFiles(known.get(file))))].sort()
+
+export function fireBook(guns, load) {
+  const { known, read, family } = library(load)
+  read(guns.flatMap(([, views]) => Object.values(views).flatMap(shotClips).map(([, file]) => file)))
+  const effects = family([...known.values()].flatMap(eventsIn).map(({ m_hParticleSystem: file }) => file))
+  const systems = systemsOf(effects, known)
   const shots = ([name, file]) => [name, eventsIn(known.get(file)).map((event) => shotOf(event, known.get(event.m_hParticleSystem))).map((shot) => ({ ...shot, lasts: lastsOf(systems, shot.effect) }))]
   return {
     guns: Object.fromEntries(guns.map(([gun, views]) => [gun, Object.fromEntries(Object.entries(views).map(([view, clips]) => [view, Object.fromEntries(shotClips(clips).map(shots))]))])),
     systems,
-    sheets: [...new Set(effects.flatMap((file) => sheetFiles(known.get(file))))].sort(),
+    sheets: sheetsOf(effects, known),
   }
 }
 
 const GROUND = { core: 'main_center', tongue: 'main_fancy', rim: 'outline', floor: 'snapshot_child_base' }
 export const GROUNDS = Object.fromEntries(Object.entries({ t: 'molotov', ct: 'incendiary' }).map(([side, name]) => [side, Object.fromEntries(Object.entries(GROUND).map(([part, file]) => [part, `particles/inferno_fx/${name}_groundfire_${file}.vpcf`]))]))
 
-function rampOf({ m_Renderers: all = [] }) {
-  const { m_Gradient: { m_Stops: stops } } = all.flatMap(({ m_vecTexturesInput: inputs = [] }) => inputs).find(({ m_bReplaceTextureWithGradient: isRamp }) => isRamp)
-  return stops.map(({ m_flPosition: at, m_Color: color }) => [neat(at), ...color.slice(0, 3)])
-}
-
 export function groundFires(load) {
   const known = new Map(load(Object.values(GROUNDS).flatMap((parts) => Object.values(parts))))
   const each = (parts, read) => Object.fromEntries(Object.entries(parts).map(([part, file]) => [part, read(known.get(file))]))
   return {
-    ramps: Object.fromEntries(Object.entries(GROUNDS).map(([side, parts]) => [side, each(parts, rampOf)])),
+    ramps: Object.fromEntries(Object.entries(GROUNDS).map(([side, parts]) => [side, each(parts, ({ m_Renderers: all }) => all.map(rampOf).find(Boolean))])),
     sheets: { ...each(GROUNDS.t, (settings) => sheetFiles(settings)[0]), rim: sheetFiles(known.get(GROUNDS.t.tongue))[0] },
   }
+}
+
+export const BLAST = 'particles/explosions_fx/explosion_hegrenade_brief.vpcf'
+const UNSEEN = /_(decal|distort|debris)\.vpcf$/
+
+export function blastOf(load) {
+  const { known, family } = library(load)
+  const files = family([BLAST], (file) => !UNSEEN.test(file))
+  const systems = systemsOf(files, known)
+  const ramps = []
+  for (const { start = [], draw = [] } of Object.values(systems)) {
+    for (const op of start) if (op.do === 'ring') op.isFlat = true
+    for (const one of draw.filter(({ ramp }) => ramp)) {
+      const row = ramps.findIndex((ramp) => JSON.stringify(ramp) === JSON.stringify(one.ramp))
+      one.ramp = row < 0 ? ramps.push(one.ramp) : row + 1
+    }
+  }
+  const { kids, ...flash } = systems[base(BLAST)]
+  Object.assign(systems, { [base(BLAST)]: { kids: [...kids, 'flash'] }, flash })
+  return { effect: base(BLAST), systems, ramps, sheets: sheetsOf(files, known) }
 }
 
 export const holdsOf = ({ attachments: [all = []] }) => Object.fromEntries(all.filter(({ key }) => /^(muzzle_flash|shell_eject)2?$/.test(key)).map(({ key, value }) => [
