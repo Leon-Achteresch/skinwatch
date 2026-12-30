@@ -152,7 +152,7 @@ export class Figure {
     this.gun.matrixWorldNeedsUpdate = this.second.matrixWorldNeedsUpdate = true
     this.body.visible = this.gun.visible = !outside
     if (outside) this.second.visible = false
-    if (outside) this.actor.show(outside.body, outside.gun, outside.limbs, outside.names, outside.world, outside.at, { isUnseen: isOwn && isAlive, isGhost: isGhost && isAlive, isSilenced: outside.isSilenced })
+    if (outside) this.actor.show(outside.body, outside.gun, outside.limbs, outside.names, outside.world, outside.at, { isUnseen: isOwn && isAlive, isGhost: isGhost && isAlive, isSilenced: outside.isSilenced, isPlain: outside.isPlain })
     else this.actor.hide()
     for (const material of [this.material, this.steel.material]) material.colorWrite = material.depthWrite = !(isOwn && isAlive)
     const color = this.isMe ? ME : SIDE_COLORS[outfit.side]
