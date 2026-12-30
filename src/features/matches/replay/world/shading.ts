@@ -1,8 +1,8 @@
 import { Color, type DataArrayTexture, MeshStandardMaterial, type MeshStandardMaterialParameters, ShaderChunk, Vector3, type WebGLProgramParametersWithUniforms } from 'three'
 import { THING } from './build'
 import { LIGHT_SCALE } from './light'
-import { LAYERS, type Mood } from './moods'
-import { GRIT_LAYER, SURFACE_UNITS } from './surfaces'
+import { type Layer, LAYERS, type Mood } from './moods'
+import { CLOUD, GRAIN_UNITS, MARK_UNITS, SURFACE_UNITS } from './surfaces'
 
 export interface Air {
   uHorizon: { value: Color }
@@ -61,6 +61,80 @@ export interface MapLook {
   cut: { value: number }
 }
 
+const layer = (name: Layer) => `${LAYERS.indexOf(name)}.0`
+const isLayer = (...names: Layer[]) => `(${names.map((name) => `abs(vLayer - ${layer(name)}) < 0.5`).join(' || ')})`
+
+const SURFACE = /* glsl */ `
+  vec2 spot = vPlace / ${SURFACE_UNITS}.0;
+  vec2 spanX = dFdx(spot);
+  vec2 spanY = dFdy(spot);
+  bool isTurned = ${isLayer('rooftiles')} && abs(vFacing.x) > abs(vFacing.y);
+  if (isTurned) {
+    spot = spot.yx;
+    spanX = spanX.yx;
+    spanY = spanY.yx;
+  }
+  float isWall = 1.0 - smoothstep(0.45, 0.75, abs(vFacing.z));
+  float climb = length(vec2(dFdx(vAbove), dFdy(vAbove))) / max(length(vec2(dFdx(vSpot.z), dFdy(vSpot.z))), 0.0001);
+  float height = mix(127.0, vAbove, isWall * smoothstep(0.6, 0.85, climb) * (1.0 - smoothstep(1.2, 1.6, climb)));
+  vec4 marks = texture(uColor, vec3(vPlace / ${MARK_UNITS}.0, ${layer('grain')}));
+  float wide = clamp(0.5 + (texture(uDetail, vec3(vPlace / 3900.0, 0.0)).a - ${CLOUD}) * 1.7, 0.0, 1.0);
+  bool isPlaster = ${isLayer('plaster')};
+  bool isWood = ${isLayer('boards')};
+  bool isSheet = ${isLayer('metal', 'steel')};
+  float isBased = mod(vStyle, 2.0);
+  float isWorn = mod(floor(vStyle / 2.0), 2.0);
+  float isRough = step(3.5, vStyle);
+  vec4 paint;
+  vec4 grain;
+  if (isPlaster || ${isLayer('dirt', 'asphalt')}) {
+    float pick = marks.a * 3.0;
+    float part = fract(pick);
+    vec2 one = sin(vec2(3.0, 7.0) * floor(pick));
+    vec2 two = sin(vec2(3.0, 7.0) * (floor(pick) + 1.0));
+    vec4 here = textureGrad(uColor, vec3(spot + one, vLayer), spanX, spanY);
+    vec4 there = textureGrad(uColor, vec3(spot + two, vLayer), spanX, spanY);
+    float share = smoothstep(0.2, 0.8, part - 0.1 * (dot(here.rgb, vec3(1.0)) - dot(there.rgb, vec3(1.0))));
+    paint = mix(here, there, share);
+    grain = mix(textureGrad(uDetail, vec3(spot + one, vLayer), spanX, spanY), textureGrad(uDetail, vec3(spot + two, vLayer), spanX, spanY), share);
+  } else {
+    paint = textureGrad(uColor, vec3(spot, vLayer), spanX, spanY);
+    grain = textureGrad(uDetail, vec3(spot, vLayer), spanX, spanY);
+  }
+  vec3 tint = vTint;
+  float relief = 1.0;
+  if (isPlaster) {
+    relief += isRough * 1.3;
+    float band = isBased * isWall * (1.0 - smoothstep(39.0, 40.4, height + (marks.b - 0.5) * 3.0));
+    tint = mix(tint, tint * vec3(0.68, 0.69, 0.73) + 0.006, band);
+    tint *= 1.0 - 0.18 * isBased * isWall * smoothstep(38.0, 39.4, height) * (1.0 - smoothstep(40.6, 42.0, height));
+  }
+  vec3 surface = tint * paint.rgb;
+  if (isPlaster) {
+    float low = 1.0 - smoothstep(0.0, 60.0, height);
+    float gone = isWall * smoothstep(0.0, 0.03, marks.r + low * 0.07 + (paint.a - 0.6) * 0.3 - mix(0.86, 0.72, isWorn));
+    if (gone > 0.0) {
+      float under = mix(${layer('bricks')}, ${layer('blocks')}, isRough);
+      vec4 below = textureGrad(uColor, vec3(spot, under), spanX, spanY);
+      vec3 shade = mix(mix(vec3(0.3, 0.19, 0.14), vTint * 0.6, 0.4), vTint * vec3(0.86, 0.8, 0.72), isRough);
+      surface = mix(surface, shade * below.rgb, gone) * (1.0 - 0.35 * gone * (1.0 - gone) * 4.0);
+      grain = mix(grain, textureGrad(uDetail, vec3(spot, under), spanX, spanY), gone);
+      relief = mix(relief, 1.0, gone);
+    }
+  }
+  surface *= (1.0 + (wide - 0.5) * 0.6 + (marks.b - 0.5) * 0.3) * mix(vec3(1.035, 1.0, 0.95), vec3(0.965, 1.0, 1.05), wide);
+  float foot = isWall * (1.0 - smoothstep(0.0, 6.0 + 46.0 * marks.b, height)) * (isSheet || ${isLayer('tiles')} ? 0.4 : 1.0);
+  surface *= mix(vec3(1.0), vec3(0.6, 0.55, 0.49), foot * 0.72);
+  float streak = isWall * smoothstep(${CLOUD + 0.03}, ${CLOUD + 0.2}, texture(uDetail, vec3(vPlace.x / 330.0, vPlace.y / 2900.0, 1.0)).a) * smoothstep(0.4, 0.6, marks.g) * (isWood ? 0.4 : 1.0);
+  surface *= mix(vec3(1.0), vec3(0.78, 0.8, 0.82), streak);
+  float close = 1.0 - smoothstep(30.0, 300.0, vViewPosition.z);
+  float fineness = close * (isSheet ? 0.25 : ${isLayer('tiles')} ? 0.15 : isWood ? 0.7 : 1.0);
+  vec4 micro = texture(uDetail, vec3(vPlace / ${GRAIN_UNITS}.0 * (isWood ? vec2(0.2, 1.0) : ${isLayer('metal')} ? vec2(1.0, 0.2) : vec2(1.0)), ${layer('grain')}));
+  surface *= 1.0 + (micro.b - 0.5) * 0.55 * fineness;
+  surface *= 1.0 - micro.a * 0.4 * fineness * smoothstep(0.45, 0.62, marks.g) * (isPlaster || ${isLayer('concrete', 'asphalt')} ? 1.0 : 0.0);
+  diffuseColor.rgb = surface;
+`
+
 export function mapMaterial({ color, detail, air, reach, cut }: MapLook, isCut: boolean, hasShadows: boolean): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ side: isCut ? 2 : 0 })
   material.customProgramCacheKey = () => `map-${isCut}-${hasShadows}`
@@ -77,6 +151,7 @@ export function mapMaterial({ color, detail, air, reach, cut }: MapLook, isCut: 
       out vec3 vFacing;
       flat out vec3 vTint;
       flat out float vLayer;
+      flat out float vStyle;
       ${inject(shader.vertexShader, '#include <begin_vertex>', `#include <begin_vertex>
         vPlace = uv;
         vAbove = above * 127.0;
@@ -84,38 +159,20 @@ export function mapMaterial({ color, detail, air, reach, cut }: MapLook, isCut: 
         vSpot = position;
         vFacing = normal;
         vTint = pow(skin.rgb, vec3(2.2));
+        vec3 marked = mod(floor(skin.rgb * 255.0 + 0.5), 2.0);
+        vStyle = marked.b + marked.g * 2.0 + marked.r * 4.0;
         vLayer = mod(floor(skin.a * 255.0 + 0.5), ${THING}.0);`)}`
     let fragment = shader.fragmentShader
-    fragment = inject(fragment, '#include <map_fragment>', `
-      ${isCut ? 'if (vSpot.z > uCut) discard;' : ''}
-      vec2 spot = vPlace / ${SURFACE_UNITS}.0;
-      vec4 paint = texture(uColor, vec3(spot, vLayer));
-      vec4 grain = texture(uDetail, vec3(spot, vLayer));
-      float wide = texture(uDetail, vec3(vPlace / 1430.0, 0.0)).a;
-      float patches = texture(uDetail, vec3(vPlace.yx / 420.0 + 0.37, 1.0)).a;
-      float isWall = 1.0 - smoothstep(0.45, 0.75, abs(vFacing.z));
-      vec3 tint = vTint;
-      if (vLayer < 0.5) {
-        float band = isWall * (1.0 - smoothstep(43.0, 44.5, vAbove + (patches - 0.5) * 3.0));
-        tint = mix(tint, tint * vec3(0.62, 0.6, 0.66), band * 0.8);
-        tint *= 1.0 - 0.45 * isWall * smoothstep(42.0, 43.4, vAbove) * (1.0 - smoothstep(45.0, 46.4, vAbove));
-      }
-      diffuseColor.rgb = tint * paint.rgb * (0.66 + 0.42 * wide + 0.24 * patches);
-      float foot = isWall * (1.0 - smoothstep(0.0, 14.0 + 46.0 * patches, vAbove));
-      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.55, 0.47), foot * 0.75);
-      bool isWood = abs(vLayer - ${LAYERS.indexOf('boards')}.0) < 0.5;
-      float grit = texture(uDetail, vec3(vPlace * (isWood ? vec2(0.009, 0.052) : vec2(0.036)), ${GRIT_LAYER}.0)).a - 0.5;
-      diffuseColor.rgb *= 1.0 + grit * (vLayer > ${LAYERS.indexOf('metal')}.0 - 0.5 ? 0.18 : 0.44) * (1.0 - smoothstep(90.0, 420.0, vViewPosition.z));
-      float stain = isWall * smoothstep(0.52, 0.66, texture(uDetail, vec3(vPlace.x / 210.0, vPlace.y / 1900.0, 2.0)).a);
-      diffuseColor.rgb *= 1.0 - 0.14 * stain;
-    `)
-    fragment = inject(fragment, '#include <roughnessmap_fragment>', 'float roughnessFactor = grain.b;')
+    fragment = inject(fragment, '#include <map_fragment>', `${isCut ? 'if (vSpot.z > uCut) discard;' : ''}${SURFACE}`)
+    fragment = inject(fragment, '#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(grain.b - foot * 0.12, 0.0, 1.0);')
     fragment = inject(fragment, '#include <normal_fragment_maps>', `
       vec3 facing = normalize(vFacing);
       bool isLevel = abs(facing.z) > 0.7;
       vec3 across = isLevel ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-facing.y, facing.x, 0.0));
       vec3 upward = isLevel ? vec3(0.0, 1.0, 0.0) : cross(facing, across);
-      vec2 bump = (grain.rg - 0.5) * 2.0;
+      vec2 bump = (grain.rg - 0.5) * 2.0 * relief;
+      if (isTurned) bump = bump.yx;
+      bump += (micro.rg - 0.5) * 1.3 * fineness;
       vec3 leaning = normalize(facing + across * bump.x + upward * bump.y);
       normal = normalize((viewMatrix * vec4(leaning, 0.0)).xyz) * (gl_FrontFacing ? 1.0 : -1.0);
     `)
@@ -127,10 +184,14 @@ export function mapMaterial({ color, detail, air, reach, cut }: MapLook, isCut: 
       directLight.visible = sunny > 0.004 && vViewPosition.z < uReach * 0.94 && dot(geometryNormal, directLight.direction) > 0.0;`))
     fragment = inject(fragment, '#include <aomap_fragment>', `
       vec3 baked = ${isCut ? 'mix(vLit.rgb, vec3(0.72, 0.74, 0.8), 0.45)' : 'vLit.rgb'};
+      float glow = dot(baked, vec3(0.3, 0.5, 0.2));
+      float dim = 1.0 - smoothstep(0.04, 0.5, glow);
+      baked = mix(baked, glow * vec3(0.9, 1.0, 1.13), dim * 0.6) * clamp(1.0 + (bump.y * 0.5 + bump.x * 0.22) * (0.5 + dim), 0.55, 1.45);
       vec3 seen = normalize(vSpot - cameraPosition);
       float edge = 1.0 - clamp(-dot(seen, leaning), 0.0, 1.0);
       float smoothness = 1.0 - roughnessFactor;
-      reflectedLight.indirectDiffuse = baked * material.diffuseColor * ${FILL};
+      vec3 plain = mix(material.diffuseColor, vec3(dot(material.diffuseColor, vec3(0.3, 0.5, 0.2))), dim * 0.22);
+      reflectedLight.indirectDiffuse = baked * plain * ${FILL};
       reflectedLight.indirectSpecular = skyAt(reflect(seen, leaning)) * (0.032 + smoothness * (0.02 + edge * edge * edge * edge * 0.6)) * min(1.0, dot(vLit.rgb, vec3(0.6)));
     `)
     fragment = inject(fragment, '#include <opaque_fragment>', `
@@ -150,6 +211,7 @@ export function mapMaterial({ color, detail, air, reach, cut }: MapLook, isCut: 
       in vec3 vFacing;
       flat in vec3 vTint;
       flat in float vLayer;
+      flat in float vStyle;
       ${AIR}
       ${fragment}`
   }
