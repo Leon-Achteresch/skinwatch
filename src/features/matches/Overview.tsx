@@ -170,7 +170,7 @@ function Highlights({ details: { report, card }, clips, player, onPlay }: { deta
 
 function HighlightCard({ clip, map, name, isBig, onPlay }: { clip: Clip; map: string; name: string | null; isBig: boolean; onPlay: () => void }) {
   return (
-    <motion.article whileHover="hover" className="border-line hover:border-accent/60 relative isolate flex min-h-44 w-full flex-col max-lg:min-h-48 justify-between overflow-hidden rounded-2xl border p-3.5 transition-colors">
+    <motion.article whileHover="hover" data-theme="dark" className="border-line text-ink hover:border-accent/60 relative isolate flex min-h-44 w-full flex-col max-lg:min-h-48 justify-between overflow-hidden rounded-2xl border p-3.5 transition-colors">
       <ClipMap map={map} kills={clip.kills} isGood className="absolute inset-0 -z-10 size-full" />
       <span aria-hidden className="from-canvas via-canvas/75 absolute inset-x-0 bottom-0 -z-10 h-3/4 bg-linear-to-t to-transparent" />
       <div className="flex items-start justify-between gap-2">
@@ -180,7 +180,7 @@ function HighlightCard({ clip, map, name, isBig, onPlay }: { clip: Clip; map: st
         </span>
         {clip.weapon && (
           <Suspense fallback={null}>
-            <span className="bg-canvas/85 flex h-6 items-center rounded-full px-2.5 light:[&_img]:invert">
+            <span className="bg-canvas/85 flex h-6 items-center rounded-full px-2.5">
               <WeaponIcon weapon={clip.weapon} className={cx('w-auto', isBig ? 'h-4' : 'h-3.5')} />
             </span>
           </Suspense>
@@ -251,7 +251,7 @@ function CostRow({ clip, map, time, onPlay }: { clip: Clip; map: string; time: s
   const Icon = (clip.reason && ICONS[clip.reason]) ?? CircleX
   return (
     <motion.article whileHover="hover" className="border-line bg-surface hover:border-idle relative flex items-center gap-3.5 rounded-2xl border p-2.5 pr-4">
-      <span className="relative block h-19 w-28 shrink-0 overflow-hidden rounded-xl max-sm:w-20">
+      <span data-theme="dark" className="relative block h-19 w-28 shrink-0 overflow-hidden rounded-xl max-sm:w-20">
         {clip.kills.length ? <ClipMap map={map} kills={clip.kills} isGood={false} className="size-full" /> : <span className="bg-raised block size-full" />}
         <span className={cx('text-warn absolute flex items-center justify-center', clip.kills.length ? 'bg-canvas/85 top-1.5 left-1.5 size-6 rounded-lg' : 'inset-0')}>
           <Icon className={clip.kills.length ? 'size-3.5' : 'size-6'} aria-hidden />
