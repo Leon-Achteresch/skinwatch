@@ -1,9 +1,10 @@
 import * as THREE from 'three'
-import { GAME_ROOT } from '@/lib/asset-layout'
-import { loadAgents } from '@/lib/data/agents'
-import { readData, type GloveItem, type WeaponItem } from '@/lib/data/catalog'
-import { adoptAncestors, poseRig, samplePose, SkinnedGeometry, type InspectClip, type RigPart, type WeaponBind } from '@/lib/viewer/firstperson'
-import type { ModelLoader } from '@/lib/viewer/model-loader'
+import { GAME_ROOT } from '../asset-layout'
+import { loadAgents } from '../data/agents'
+import { readData, type GloveItem, type WeaponItem } from '../data/catalog'
+import { poseRig, samplePose, SkinnedGeometry, type InspectClip, type RigPart, type WeaponBind } from './firstperson'
+import type { ModelLoader } from './model-loader'
+import { adoptAncestors } from './skeleton'
 
 export async function loadAgent(loader: ModelLoader, id: string, glove: GloveItem | null, weapon: WeaponItem | null): Promise<{ root: THREE.Object3D; held: THREE.Object3D | null; animate(now: number): void }> {
   const { agents, models } = await loadAgents()

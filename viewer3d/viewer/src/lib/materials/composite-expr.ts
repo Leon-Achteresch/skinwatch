@@ -18,7 +18,7 @@ function map3(a: Value, b: Value, c: Value, f: (x: number, y: number, z: number)
 const srgbToLinear = (x: number) => (x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4))
 const linearToSrgb = (x: number) => (x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055)
 const colorMap = (f: (x: number) => number) => (v: Value): Value =>
-  Array.isArray(v) && v.length === 4 ? [...v.slice(0, 3).map(f), v[3]] : map1(v, f)
+  Array.isArray(v) && v.length === 4 ? [...v.slice(0, 3).map(f), v[3]!] : map1(v, f)
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 const dot = (a: Value, b: Value, n: number) => { const A = vec(a), B = vec(b); let s = 0; for (let i = 0; i < n; i++) s += (A[i] ?? 0) * (B[i] ?? 0); return s }
 
@@ -45,34 +45,34 @@ const FUNCS: Record<string, [number, (...a: Value[]) => Value]> = {
 const identity = () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
 function matMul(a: number[], b: number[]): number[] {
   const o = new Array(16).fill(0)
-  for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) for (let k = 0; k < 4; k++) o[r * 4 + c] += a[r * 4 + k] * b[k * 4 + c]
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) for (let k = 0; k < 4; k++) o[r * 4 + c] += a[r * 4 + k]! * b[k * 4 + c]!
   return o
 }
 const LUM_AXIS = (() => { const g = [0.283422, 0.954162, 0.096163], l = Math.hypot(...g); return g.map((x) => x / l) })()
-const tr = (m: number[]) => [0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15].map((i) => m[i])
+const tr = (m: number[]) => [0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15].map((i) => m[i]!)
 const translate = (x: number, y: number, z: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1]
 const scale = (x: number, y: number, z: number) => [x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1]
 function lumRotation(): number[] {
-  const [x, y, z] = LUM_AXIS
+  const [x, y, z] = LUM_AXIS as [number, number, number]
   const c = [y * 1 - z * 0, z * 0 - x * 1, 0]
   const cl = Math.hypot(...c), ang = Math.atan2(cl, z)
-  const [u, v, w] = c.map((k) => k / cl), co = Math.cos(ang), si = Math.sin(ang), o = 1 - co
+  const [u, v, w] = c.map((k) => k / cl) as [number, number, number], co = Math.cos(ang), si = Math.sin(ang), o = 1 - co
   return [o * u * u + co, o * u * v + si * w, o * u * w - si * v, 0, o * u * v - si * w, o * v * v + co, o * v * w + si * u, 0,
     o * u * w + si * v, o * v * w - si * u, o * w * w + co, 0, 0, 0, 0, 1]
 }
-const xform = (p: number[], m: number[]) => [0, 1, 2].map((i) => p[0] * m[i] + p[1] * m[4 + i] + p[2] * m[8 + i] + m[12 + i])
+const xform = (p: number[], m: number[]) => [0, 1, 2].map((i) => p[0]! * m[i]! + p[1]! * m[4 + i]! + p[2]! * m[8 + i]! + m[12 + i]!)
 function colorTint(tint: Value, amount: Value): number[] {
   const t = vec(tint).slice(0, 3), e = vec(amount)[0] ?? 1
   while (t.length < 3) t.push(1)
   const mx = Math.max(...t), mn = Math.min(...t), s = mx === 0 ? 0 : (mx - mn) / mx
-  const R = lumRotation(), A = scale(LUM_AXIS[0], LUM_AXIS[1], LUM_AXIS[2]), AR = matMul(A, R)
+  const R = lumRotation(), A = scale(LUM_AXIS[0]!, LUM_AXIS[1]!, LUM_AXIS[2]!), AR = matMul(A, R)
   const o = xform(t, AR), l = 1 - s, c = 1 - s * s * e
   let h = AR
-  h = matMul(h, translate(-o[0], -o[1], 0))
+  h = matMul(h, translate(-o[0]!, -o[1]!, 0))
   h = matMul(h, scale(l, l, c))
-  h = matMul(h, translate(o[0], o[1], (1 - c) * o[2]))
+  h = matMul(h, translate(o[0]!, o[1]!, (1 - c) * o[2]!))
   h = matMul(h, tr(R))
-  h = matMul(h, scale(1 / LUM_AXIS[0], 1 / LUM_AXIS[1], 1 / LUM_AXIS[2]))
+  h = matMul(h, scale(1 / LUM_AXIS[0]!, 1 / LUM_AXIS[1]!, 1 / LUM_AXIS[2]!))
   return tr(h)
 }
 function colorCorrect(csb: Value, avg: Value): number[] {
@@ -83,11 +83,11 @@ function colorCorrect(csb: Value, avg: Value): number[] {
   n = matMul(n, scale(contrast, contrast, contrast))
   n = matMul(n, translate(g[0] ?? 0.5, g[1] ?? 0.5, g[2] ?? 0.5))
   n = matMul(n, scale(brightness, brightness, brightness))
-  n = matMul(n, scale(LUM_AXIS[0], LUM_AXIS[1], LUM_AXIS[2]))
+  n = matMul(n, scale(LUM_AXIS[0]!, LUM_AXIS[1]!, LUM_AXIS[2]!))
   n = matMul(n, R)
   n = matMul(n, scale(saturation, saturation, 1))
   n = matMul(n, tr(R))
-  n = matMul(n, scale(1 / LUM_AXIS[0], 1 / LUM_AXIS[1], 1 / LUM_AXIS[2]))
+  n = matMul(n, scale(1 / LUM_AXIS[0]!, 1 / LUM_AXIS[1]!, 1 / LUM_AXIS[2]!))
   return tr(n)
 }
 
@@ -104,7 +104,7 @@ export function evalExpr(code: Instr[], ctx: ExprContext): Value {
   const locals: Value[] = []
   const pop = () => stack.pop() ?? 0
   for (let pc = 0, guard = 0; pc < code.length && guard < 10000; guard++) {
-    const [, op, a, b] = code[pc]
+    const [, op, a, b] = code[pc]!
     pc++
     switch (op) {
       case 'END': return stack.pop() ?? 0
@@ -118,7 +118,7 @@ export function evalExpr(code: Instr[], ctx: ExprContext): Value {
       case 'NOT': stack.push(map1(pop(), (x) => (x ? 0 : 1))); break
       case 'SWIZZLE': {
         const v = vec(pop()), idx = [0, 1, 2, 3].map((k) => ((a as number) >> (2 * k)) & 3)
-        stack.push(idx.every((k) => k === idx[0]) ? v[idx[0]] ?? 0 : idx.map((k) => v[k] ?? 0))
+        stack.push(idx.every((k) => k === idx[0]) ? v[idx[0]!] ?? 0 : idx.map((k) => v[k] ?? 0))
         break
       }
       case 'BIN': {
@@ -128,7 +128,7 @@ export function evalExpr(code: Instr[], ctx: ExprContext): Value {
           '==': (p, q) => +(p === q), '!=': (p, q) => +(p !== q), '>': (p, q) => +(p > q), '>=': (p, q) => +(p >= q),
           '<': (p, q) => +(p < q), '<=': (p, q) => +(p <= q),
         }
-        stack.push(map2(x, y, f[a as string]))
+        stack.push(map2(x, y, f[a as string]!))
         break
       }
       case 'FUNC': {
@@ -143,7 +143,7 @@ export function evalExpr(code: Instr[], ctx: ExprContext): Value {
         if (name === 'MatrixColorTint2' || name === 'MatrixColorTint') { const amt = pop(), t = pop(); stack.push(colorTint(t, amt)); break }
         if (name === 'MatrixColorCorrect2' || name === 'MatrixColorCorrect') { const g = pop(), csb = pop(); stack.push(colorCorrect(csb, g)); break }
         if (name === 'RemapValClamped' || name === 'RemapVal') {
-          const [d1, c1, b1, a1, x] = [pop(), pop(), pop(), pop(), pop()].map((v) => vec(v)[0])
+          const [d1, c1, b1, a1, x] = [pop(), pop(), pop(), pop(), pop()].map((v) => vec(v)[0]!) as [number, number, number, number, number]
           const t = (x - a1) / (b1 - a1 || 1)
           stack.push(c1 + (d1 - c1) * (name === 'RemapValClamped' ? Math.min(1, Math.max(0, t)) : t))
           break
@@ -151,7 +151,7 @@ export function evalExpr(code: Instr[], ctx: ExprContext): Value {
         if (name === 'radians') { stack.push(map1(pop(), (x) => (x * Math.PI) / 180)); break }
         if (name === 'degrees') { stack.push(map1(pop(), (x) => (x * 180) / Math.PI)); break }
         if (name === 'normalize_safe') { const v = vec(pop()), l = Math.hypot(...v); stack.push(l > 1e-8 ? v.map((x) => x / l) : v); break }
-        const fn = FUNCS[name]
+        const fn = FUNCS[name]!
         if (!fn) throw new Error('VFX function not supported: ' + a)
         const args = stack.splice(stack.length - fn[0], fn[0])
         stack.push(fn[1](...args))

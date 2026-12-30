@@ -1,9 +1,9 @@
 import * as THREE from 'three'
-import type { Paint, RollPlan } from '@/lib/data/catalog'
-import { kitRollValues } from '@/lib/data/rng'
-import type { WeaponComposite } from '@/lib/materials/composite'
-import { gameNormalScale } from '@/lib/materials/normal-map'
-import { addedUniforms, disposeMaterial } from '@/lib/viewer/dispose'
+import type { Paint, RollPlan } from '../data/catalog'
+import { kitRollValues } from '../data/rng'
+import type { WeaponComposite } from './composite'
+import { gameNormalScale } from './normal-map'
+import { addedUniforms, disposeMaterial } from '../viewer/dispose'
 
 const DECLARATIONS = `#include <common>
 uniform float uPearl; uniform float uIrid; uniform float uIridScale; uniform float uIridStrength; uniform float uIridHue;
@@ -52,6 +52,8 @@ if (glitter > 0.0) {
   metalnessFactor = max(metalnessFactor, amount * 0.5 * glitter);
 }`
 
+const SPECULAR = THREE.ShaderChunk.lights_physical_fragment.includes('specularColorBlended') ? 'material.specularColorBlended' : 'material.specularColor'
+
 const IRIDESCENCE = `#include <lights_physical_fragment>
 if (uIrid > 0.5) {
   vec3 V = normalize(vViewPosition);
@@ -59,11 +61,11 @@ if (uIrid > 0.5) {
   float sector = floor(h), f = h - sector, g = 1.0 - f;
   vec3 hue = sector == 0.0 ? vec3(1.0, f, 0.0) : sector == 1.0 ? vec3(g, 1.0, 0.0) : sector == 2.0 ? vec3(0.0, 1.0, f)
     : sector == 3.0 ? vec3(0.0, g, 1.0) : sector == 4.0 ? vec3(f, 0.0, 1.0) : vec3(1.0, 0.0, g);
-  vec3 before = material.specularColor;
+  vec3 before = ${SPECULAR};
   float light = dot(before, LUMA);
   vec3 tone = normalize(max(hue, vec3(0.001)));
   vec3 shifted = tone * min(light / dot(tone, LUMA), 3.0 * light * max(hue.r, max(hue.g, hue.b)));
-  material.specularColor = clamp(mix(before, shifted, uIridStrength * effect), 0.0, 1.0);
+  ${SPECULAR} = clamp(mix(before, shifted, uIridStrength * effect), 0.0, 1.0);
 }`
 
 export class WeaponFinish {
@@ -72,7 +74,7 @@ export class WeaponFinish {
 
   constructor({ material: params }: Paint, private readonly plan: RollPlan, private readonly composite: WeaponComposite, normalMap: THREE.Texture | null, glitterNormal: THREE.Texture | null) {
     const value = (name: string, other: number) => {
-      const given = params[name]
+      const given = params[name]!
       return typeof given === 'number' || typeof given === 'boolean' ? Number(given) : other
     }
     const uniforms = Object.fromEntries(Object.entries({
@@ -110,6 +112,10 @@ export class WeaponFinish {
     if (wanted === this.rendered) return
     this.rendered = wanted
     this.composite.update({ g_flWearAmount: float, g_nRandomSeed: seed, ...kitRollValues(seed, this.plan) })
+  }
+
+  settle(): void {
+    this.composite.settle()
   }
 
   dispose(): void {

@@ -1,4 +1,4 @@
-import { Color, type DataArrayTexture, MeshStandardMaterial, type MeshStandardMaterialParameters, ShaderChunk, Vector3, type WebGLProgramParametersWithUniforms } from 'three'
+import { Color, type DataArrayTexture, type Material, MeshStandardMaterial, type MeshStandardMaterialParameters, ShaderChunk, Vector3, type WebGLProgramParametersWithUniforms } from 'three'
 import { THING } from './build'
 import { LIGHT_SCALE } from './light'
 import { type Layer, LAYERS, type Mood } from './moods'
@@ -288,7 +288,7 @@ export function thingMaterial(parameters: MeshStandardMaterialParameters, air: A
       normal = normalize(abs(area) * normal + lean);
     `)
     fragment = inject(fragment, '#include <shadowmap_pars_fragment>', SHADOWS)
-    fragment = inject(fragment, '#include <lights_fragment_begin>', inject(ShaderChunk.lights_fragment_begin, SUN_LINE, `${SUN_LINE} directLight.color *= uSunny;`))
+    fragment = inject(fragment, '#include <lights_fragment_begin>', lightsOf(false))
     fragment = inject(fragment, '#include <aomap_fragment>', `
       float upright = inverseTransformDirection(normal, viewMatrix).z * 0.5 + 0.5;
       vec3 around = mix(uBelow, uAbove, upright) * ${FILL};
@@ -307,6 +307,54 @@ export function thingMaterial(parameters: MeshStandardMaterialParameters, air: A
       in vec3 vOwn;
       ${AIR}
       ${NOISE}
+      ${fragment}`
+  }
+  return material
+}
+
+const LAST_LIGHT = '#if defined( RE_IndirectDiffuse )'
+const KEY_LIGHT = `
+  IncidentLight keyLight;
+  keyLight.direction = normalize(vec3(-0.52, 0.66, 0.54));
+  keyLight.color = (mix(uBelow, uAbove, 0.7) * 2.5 + 0.045) * (1.0 - 0.45 * uSunny * step(0.5, float(NUM_SUN_LIGHTS)));
+  keyLight.visible = true;
+  RE_Direct(keyLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+  ${LAST_LIGHT}`
+export const lightsOf = (isClose: boolean) => {
+  const lights = inject(ShaderChunk.lights_fragment_begin, SUN_LINE, `${SUN_LINE} directLight.color *= uSunny;`)
+  return isClose ? inject(lights, LAST_LIGHT, KEY_LIGHT) : lights
+}
+
+export function inWorld<T extends Material>(material: T, air: Air, around: Around, isClose: boolean): T {
+  const [paint, key] = [material.onBeforeCompile, material.customProgramCacheKey()]
+  material.customProgramCacheKey = () => `${key}-${isClose}`
+  material.onBeforeCompile = (shader, renderer) => {
+    paint.call(material, shader, renderer)
+    Object.assign(shader.uniforms, air, around)
+    shader.vertexShader = `
+      out vec3 vSpot;
+      ${inject(shader.vertexShader, '#include <project_vertex>', `#include <project_vertex>
+        vSpot = (modelMatrix * vec4(transformed, 1.0)).xyz;`)}`
+    let fragment = shader.fragmentShader
+    fragment = inject(fragment, '#include <shadowmap_pars_fragment>', SHADOWS)
+    fragment = inject(fragment, '#include <lights_fragment_begin>', lightsOf(isClose))
+    fragment = inject(fragment, '#include <aomap_fragment>', `
+      float open = 1.0;
+      #ifdef USE_AOMAP
+        open = texture2D(aoMap, vAoMapUv).r;
+      #endif
+      float upright = inverseTransformDirection(normal, viewMatrix).z * 0.5 + 0.5;
+      vec3 around = mix(uBelow, uAbove, upright) * ${FILL};
+      reflectedLight.indirectDiffuse = around * material.diffuseContribution * open;
+      reflectedLight.indirectSpecular *= clamp(dot(around, vec3(0.6)), 0.08, 1.0) * open;
+    `)
+    fragment = inject(fragment, '#include <opaque_fragment>', 'outgoingLight = hazed(outgoingLight, vSpot - cameraPosition);\n#include <opaque_fragment>')
+    shader.fragmentShader = `
+      uniform vec3 uAbove;
+      uniform vec3 uBelow;
+      uniform float uSunny;
+      in vec3 vSpot;
+      ${AIR}
       ${fragment}`
   }
   return material

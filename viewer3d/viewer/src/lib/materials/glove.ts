@@ -1,11 +1,11 @@
 import * as THREE from 'three'
-import { dataPath } from '@/lib/asset-layout'
-import { readData, type GloveItem, type Params, type Side } from '@/lib/data/catalog'
-import { classicGloveRolls, kitRollValues, valveRandom } from '@/lib/data/rng'
-import { defaultOf, fallbackTexture, packLayers, uniformValue, type ExprContext, type LoadTexture } from '@/lib/materials/composite'
-import type { Value } from '@/lib/materials/composite-expr'
-import { GLOVE_VS_TYPES, GloveTargets, gloveVertexShader, loadGloveProgram, vsUniform, type GloveProgram } from '@/lib/materials/glove-shared'
-import { disposeMaterial } from '@/lib/viewer/dispose'
+import { dataPath } from '../asset-layout'
+import { readData, type GloveItem, type Params, type Side } from '../data/catalog'
+import { classicGloveRolls, kitRollValues, valveRandom } from '../data/rng'
+import { defaultOf, fallbackTexture, packLayers, uniformValue, type ExprContext, type LoadTexture } from './composite'
+import type { Value } from './composite-expr'
+import { GLOVE_VS_TYPES, GloveTargets, gloveVertexShader, loadGloveProgram, vsUniform, type GloveProgram } from './glove-shared'
+import { disposeMaterial } from '../viewer/dispose'
 
 type Averages = Record<string, number[]>
 
@@ -16,7 +16,7 @@ const featuresOf = ({ params, material }: GloveItem) =>
   Object.fromEntries((material ? LAYERED_FEATURES : Object.keys(params).filter((name) => name.startsWith('F_'))).map((name) => [name, Number(params[name] ?? 0)]))
 const linear = (x: number) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)
 
-function transform(scale: number, degrees: number, [x, y]: number[]): [number[], number[]] {
+function transform(scale: number, degrees: number, [x = 0, y = 0]: number[]): [number[], number[]] {
   const angle = (degrees * 3.14159) / 180
   const c = Math.cos(angle), s = Math.sin(angle)
   const half = 0.5 / (scale || 1)
@@ -40,20 +40,20 @@ export class GloveFinish {
   private rendered = ''
 
   constructor(private readonly item: GloveItem, private readonly side: Side, private readonly shader: GloveProgram, textures: Record<string, THREE.Texture>,
-    private readonly averages: Averages, private readonly disposers: (() => void)[]) {
+    private readonly averages: Averages, private readonly disposers: (() => void)[], size?: number) {
     this.params = item.params
     this.leftAttr = item.leftAttrSides.includes(side)
     const { combo } = shader
     const uniforms: Record<string, THREE.IUniform> = { uUvOffset: { value: new THREE.Vector2(!item.material && side === 'right' ? -1 : 0, 0) } }
     for (const [name] of combo.uniforms) uniforms[name] = { value: null }
-    for (const name of combo.textures) uniforms[name] = { value: textures[name] }
+    for (const name of combo.textures) uniforms[name] = { value: textures[name]! }
     for (const name of Object.keys(GLOVE_VS_TYPES)) uniforms[vsUniform(name)] = { value: null }
     this.program = new THREE.RawShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: gloveVertexShader(combo.inputs), fragmentShader: shader.frag, uniforms, depthTest: false, depthWrite: false,
     })
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.program)
     this.quad.frustumCulled = false
-    this.targets = new GloveTargets(item.material ? Number(item.material.g_flSheenScale ?? 1) : this.number('g_flSheenScale'))
+    this.targets = new GloveTargets(item.material ? Number(item.material.g_flSheenScale ?? 1) : this.number('g_flSheenScale'), size)
     this.material = this.targets.material
   }
 
@@ -66,28 +66,32 @@ export class GloveFinish {
     const { table, combo } = this.shader
     const { uniforms } = this.program
     const context: ExprContext = {
-      param: this.param, ext: this.param, feature: (i) => Number(this.params[table.features[i]] ?? 0),
+      param: this.param, ext: this.param, feature: (i) => Number(this.params[table.features[i]!] ?? 0),
       textureAverage: (name) => this.averages[dataPath(this.item.textures[name] ?? '')] ?? GREY,
     }
-    for (const [name, type] of combo.uniforms) uniforms[name].value = uniformValue(!layered && name in this.overrides ? undefined : table.ps[name], name, type, context)
-    for (const [name, type] of Object.entries(GLOVE_VS_TYPES)) uniforms[vsUniform(name)].value = uniformValue(table.vs[name], name, type, context)
+    for (const [name, type] of combo.uniforms) uniforms[name]!.value = uniformValue(!layered && name in this.overrides ? undefined : table.ps[name]!, name, type, context)
+    for (const [name, type] of Object.entries(GLOVE_VS_TYPES)) uniforms[vsUniform(name)]!.value = uniformValue(table.vs[name]!, name, type, context)
     this.targets.render(renderer, this.quad, this.program, this.camera)
   }
 
-  dispose(): void {
-    this.targets.dispose()
+  settle(): void {
     disposeMaterial(this.program)
     this.quad.geometry.dispose()
     for (const dispose of this.disposers) dispose()
   }
 
+  dispose(): void {
+    this.targets.dispose()
+    this.settle()
+  }
+
   private readonly param = (name: string): Value => {
-    if (name in this.overrides) return this.overrides[name]
+    if (name in this.overrides) return this.overrides[name]!
     if (name.startsWith('g_t')) return name
     const { material } = this.item
     if (name === 'g_bFlipFixup' && !material) return Number(this.flip)
     if (name === 'g_bFlipFixup' && this.leftAttr) return 0
-    const given = this.params[name]
+    const given = this.params[name]!
     if (typeof given === 'number' || typeof given === 'boolean') return Number(given)
     if (!Array.isArray(given)) return defaultOf(this.shader.table, name)
     if (!material) return [...given, 0, 0, 0, 0].slice(0, 4)
@@ -100,12 +104,12 @@ export class GloveFinish {
 
   private number(name: string): number {
     const given = this.params[name] ?? this.shader.table.ps[name]?.default ?? 0
-    return Number(Array.isArray(given) ? given[0] : given)
+    return Number(Array.isArray(given) ? given[0]! : given)
   }
 
   private classicRolls(float: number, seed: number): Record<string, Value> {
     const right = this.side === 'right'
-    const [pattern, [turn], grunge, [grungeTurn]] = classicGloveRolls(right ? seed + 1 : seed, this.item.rollPlan)
+    const [pattern, [turn = 0], grunge, [grungeTurn = 0]] = classicGloveRolls(right ? seed + 1 : seed, this.item.rollPlan)
     const [x, y] = transform(this.number('g_fPatternTexCoordScale'), this.flip ? -turn : turn, pattern)
     const shift = right ? (this.flip ? -1 : 1) : 0
     const sign = right ? -1 : 1
@@ -114,8 +118,8 @@ export class GloveFinish {
     const [grungeTurnX, grungeTurnY] = transform(1, -grungeTurn, [0, 0])
     return {
       g_fWearProgress: float ** Number(this.params.g_fWearExponent ?? 1),
-      g_vPatternTexCoordXform0: [sign * x[0], sign * x[1], 0, sign * (x[3] + shift * x[0])],
-      g_vPatternTexCoordXform1: [y[0], y[1], 0, y[3] + shift * y[0]],
+      g_vPatternTexCoordXform0: [sign * x[0]!, sign * x[1]!, 0, sign * (x[3]! + shift * x[0]!)],
+      g_vPatternTexCoordXform1: [y[0]!, y[1]!, 0, y[3]! + shift * y[0]!],
       g_vPatternTexRotationXform0: turnX, g_vPatternTexRotationXform1: turnY,
       g_vGrungeTexCoordXform0: grungeX, g_vGrungeTexCoordXform1: grungeY,
       g_vGrungeTexRotationXform0: grungeTurnX, g_vGrungeTexRotationXform1: grungeTurnY,
@@ -134,7 +138,7 @@ export class GloveFinish {
     return Object.assign(wear, ...active.map(({ seed: source, vars }) => {
       const random = valveRandom(source === 'g_nRandomSeedAlt' ? seed + 1 : seed)
       return Object.fromEntries(vars.map((spec) => {
-        const [name, parts = 'x'] = spec.split('.')
+        const [name = '', parts = 'x'] = spec.split('.')
         const roll = plan.rolls.find((each) => each.var === name)
         const values = Array.from(parts, (_, i) => {
           const rolled = random(roll?.min?.[i] ?? 0, roll?.max?.[i] ?? 1)
@@ -146,7 +150,7 @@ export class GloveFinish {
   }
 }
 
-export async function gloveFinishes(renderer: THREE.WebGLRenderer, item: GloveItem, load: LoadTexture): Promise<Record<Side, GloveFinish>> {
+export async function gloveFinishes(renderer: THREE.WebGLRenderer, item: GloveItem, load: LoadTexture, size?: number): Promise<Record<Side, GloveFinish>> {
   const [shader, averages] = await Promise.all([loadGloveProgram(featuresOf(item)), item.material ? readData<Averages>('texture_average.json') : {}])
   const { table, combo } = shader
   const plainPattern = !item.material && Number(item.params.g_nPatternMode ?? 0) >= 2
@@ -160,5 +164,5 @@ export async function gloveFinishes(renderer: THREE.WebGLRenderer, item: GloveIt
     disposers.push(packed.dispose)
     return [name, packed.texture]
   })))
-  return { left: new GloveFinish(item, 'left', shader, textures, averages, disposers), right: new GloveFinish(item, 'right', shader, textures, averages, []) }
+  return { left: new GloveFinish(item, 'left', shader, textures, averages, disposers, size), right: new GloveFinish(item, 'right', shader, textures, averages, [], size) }
 }

@@ -8,7 +8,7 @@ const server = loadEnv('development', '.', 'SKINWATCH_').SKINWATCH_SERVER ?? 'ht
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
-  resolve: { alias: { '@': new URL('./src', import.meta.url).pathname } },
+  resolve: { alias: { '@': new URL('./src', import.meta.url).pathname, viewer: new URL('./viewer3d/viewer/src', import.meta.url).pathname }, dedupe: ['three'] },
   optimizeDeps: { entries: ['index.html'] },
   server: {
     port: 1420,

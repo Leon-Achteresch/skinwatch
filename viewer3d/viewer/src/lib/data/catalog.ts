@@ -1,4 +1,4 @@
-import { addressOf, GAME_ROOT, VIEWER_DATA } from '@/lib/asset-layout'
+import { addressOf, GAME_ROOT, VIEWER_DATA } from '../asset-layout'
 
 export type Side = 'left' | 'right'
 export type Params = Record<string, number | boolean | number[] | string>
@@ -48,7 +48,7 @@ interface KitData {
   textures: TextureFiles
   rolls: KitRoll[]
   rollGroups?: KitRollGroup[]
-  passes?: Record<string, KitLayer[]>
+  passes?: Record<'g_tColor' | 'g_tMetalness', KitLayer[]>
   materialLayers?: KitLayer[]
   compositor?: string
 }
@@ -122,11 +122,11 @@ function applyLayers(layers: KitLayer[], sources: Record<string, { params: Param
   }
   for (const layer of layers) {
     if ('container' in layer) {
-      if (sources[layer.container]) add(sources[layer.container])
+      if (sources[layer.container]) add(sources[layer.container]!)
     } else if ('copy' in layer) {
       const [alias, from, to] = layer.copy
-      const source = sources[alias]
-      if (source && from in source.params) add({ params: { [to]: source.params[from] }, textures: {} })
+      const source = sources[alias]!
+      if (source && from in source.params) add({ params: { [to]: source.params[from]! }, textures: {} })
       else if (source) add({ params: {}, textures: { [to]: source.textures[from] } })
     } else add(layer)
   }
@@ -135,11 +135,11 @@ function applyLayers(layers: KitLayer[], sources: Record<string, { params: Param
 
 function rollPlan({ rolls, rollGroups: groups = [], params }: KitData): RollPlan {
   const flags = groups.flatMap(({ when }) => when).flatMap(({ var: name }) => {
-    const value = params[name]
+    const value = params[name]!
     return value === undefined || Array.isArray(value) ? [] : [[name, String(typeof value === 'boolean' ? +value : value)]]
   })
   const fixed = rolls.map(({ var: name }) => {
-    const value = params[name]
+    const value = params[name]!
     return [name, Array.isArray(value) ? value : [typeof value === 'string' ? 0 : Number(value ?? 0)]]
   })
   return { rolls, groups, fixed: Object.fromEntries(fixed), flags: Object.fromEntries(flags) }
@@ -180,7 +180,7 @@ export function catalogItem(id: string, item: ItemData, kit: KitData): Item {
   }
   const wanted = kit.legacyModel ? 'body_legacy' : 'body_hd'
   const mesh = wanted in item.meshes ? wanted : Object.keys(item.meshes).find((name) => name.startsWith('body'))!
-  const painted = kit.passes ? item.meshes[mesh].filter((call, i) => call.composite && (i === 0 || !/scope/i.test(call.material))) : []
+  const painted = kit.passes ? item.meshes[mesh]!.filter((call, i) => call.composite && (i === 0 || !/scope/i.test(call.material))) : []
   const placed = (module: ModulePlace | undefined) => (mesh === 'body_legacy' && module?.legacy) || module || null
   const place = placed(item.stattrak)
   return {

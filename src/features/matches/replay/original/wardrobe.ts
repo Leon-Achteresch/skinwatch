@@ -1,0 +1,317 @@
+import { type BufferGeometry, DefaultLoadingManager, type Material, Mesh, type MeshPhysicalMaterial, type WebGLRenderer } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { addressOf, dataPath, GAME_ROOT, readFrom } from 'viewer/lib/asset-layout'
+import type { AgentModel } from 'viewer/lib/data/agents'
+import { type CatalogIndex, type DrawCall, type GloveItem, loadIndex, loadItem, type Paint, readData, VANILLA, type WeaponItem } from 'viewer/lib/data/catalog'
+import type { LoadTexture } from 'viewer/lib/materials/composite'
+import { WeaponComposite } from 'viewer/lib/materials/composite'
+import { gloveFinishes } from 'viewer/lib/materials/glove'
+import { plainFinish } from 'viewer/lib/materials/plain'
+import { WeaponFinish } from 'viewer/lib/materials/weapon'
+import { hiddenPart, LOOSE_PIECES, nameDrawCalls, removeDetachedIslands } from 'viewer/lib/viewer/geometry'
+import { adoptAncestors, anchorTorsoToArms, type ArmsSkeleton, CM_INV } from 'viewer/lib/viewer/skeleton'
+import { TextureSource } from 'viewer/lib/viewer/textures'
+import { skinFinder } from 'viewer/resolve'
+import type { Skin } from '../decode'
+import { type Motion, readMotion } from './motion'
+
+export interface Piece {
+  geometry: BufferGeometry
+  material: Material
+}
+
+export interface Layer {
+  pieces: Piece[]
+  skeleton: ArmsSkeleton
+}
+
+export interface Dressed {
+  layers: Layer[]
+  isOld: boolean
+  dispose: () => void
+}
+
+interface Shape {
+  geometry: BufferGeometry
+  call: DrawCall
+}
+
+interface Gear {
+  items: Record<string, { index: number; glb: string; meshes: Record<string, DrawCall[]>; skeleton: ArmsSkeleton }>
+  agents: { id: string; index: number; model: string }[]
+  models: Record<string, AgentModel>
+}
+
+interface Agents {
+  agents: { id: string; index: number; model: string }[]
+  models: Record<string, AgentModel>
+}
+
+export type Closeness = 'near' | 'far'
+
+const NAMED: Record<string, string> = { Splittergranate: 'weapon_hegrenade', Blendgranate: 'weapon_flashbang', Rauchgranate: 'weapon_smokegrenade', Köder: 'weapon_decoy', Bombe: 'weapon_c4' }
+const [T_KNIFE, MOLOTOV] = [59, 46]
+const SIZES = { near: { paint: 2048, glove: 1024, picture: 2048 }, far: { paint: 512, glove: 256, picture: 512 } } as const
+const KEPT = { near: 6, far: 40 } as const
+const FRESH = 60
+
+class Shelf<T extends { dispose: () => void }> {
+  private readonly all = new Map<string, { value: T | null; used: number }>()
+  private readonly lost = new Set<string>()
+
+  constructor(private readonly most: number) {}
+
+  take(key: string, make: () => Promise<T>): T | null {
+    const known = this.all.get(key)
+    if (known) {
+      known.used = performance.now()
+      this.all.delete(key)
+      this.all.set(key, known)
+      return known.value
+    }
+    if (this.lost.has(key)) return null
+    const entry = { value: null as T | null, used: performance.now() }
+    this.all.set(key, entry)
+    make().then(
+      (value) => {
+        if (this.all.get(key) === entry) entry.value = value
+        else value.dispose()
+      },
+      () => {
+        this.all.delete(key)
+        this.lost.add(key)
+      },
+    )
+    this.sweep()
+    return null
+  }
+
+  has(key: string) {
+    return this.lost.has(key)
+  }
+
+  private sweep() {
+    for (const [key, { value, used }] of this.all) {
+      if (this.all.size <= this.most) return
+      if (!value || performance.now() - used < FRESH * 1_000) continue
+      this.all.delete(key)
+      value.dispose()
+    }
+  }
+
+  clear() {
+    for (const { value } of this.all.values()) value?.dispose()
+    this.all.clear()
+  }
+}
+
+export class Wardrobe {
+  private readonly loader = new GLTFLoader()
+  private readonly shapes = new Map<string, Promise<Shape[]>>()
+  private readonly motions = new Map<string, Motion | 'loading' | 'missing'>()
+  private readonly find: ReturnType<typeof skinFinder>
+  private readonly byName: ReadonlyMap<string, string>
+  private readonly shelves = { near: new Shelf<Dressed>(KEPT.near), far: new Shelf<Dressed>(KEPT.far) }
+  private isGone = false
+
+  static async open(address: string, renderer: WebGLRenderer, light: (material: MeshPhysicalMaterial, isClose: boolean) => Material): Promise<Wardrobe> {
+    const page = await fetch(address)
+    const version = /data-version="(\w*)"/.exec(page.ok ? await page.text() : '')?.[1]
+    readFrom(new URL('.', address).href, version || undefined)
+    DefaultLoadingManager.setURLModifier(addressOf)
+    const [index, gear, agents, skeletons, arms] = await Promise.all([
+      loadIndex(), readData<Gear>('replay/gear.json'), readData<Agents>('agents.json'),
+      readData<Record<string, ArmsSkeleton>>('firstperson/weapon_skeletons.json'), readData<Record<string, ArmsSkeleton>>('firstperson/arms_models.json'),
+    ])
+    return new Wardrobe(renderer, light, index, gear, agents, skeletons, arms)
+  }
+
+  private constructor(
+    private readonly renderer: WebGLRenderer,
+    private readonly light: (material: MeshPhysicalMaterial, isClose: boolean) => Material,
+    private readonly index: CatalogIndex,
+    private readonly gear: Gear,
+    private readonly agents: Agents,
+    private readonly skeletons: Record<string, ArmsSkeleton>,
+    private readonly arms: Record<string, ArmsSkeleton>,
+  ) {
+    this.find = skinFinder(index)
+    this.byName = new Map(Object.entries(index.items).map(([item, { displayName }]) => [displayName, item]))
+  }
+
+  itemOf(name: string, skin: Skin | null, load: readonly number[]): string | null {
+    const found = skin && this.find.byIndex(skin.item, skin.paint)
+    if (found) return found.item
+    if (skin) return Object.entries(this.index.items).find(([, { defindex }]) => defindex === skin.item)?.[0] ?? null
+    if (name === 'Messer') return load.includes(T_KNIFE) ? 'weapon_knife_t' : 'weapon_knife'
+    if (name === 'Brandgranate') return load.includes(MOLOTOV) ? 'weapon_molotov' : 'weapon_incgrenade'
+    return NAMED[name] ?? this.byName.get(name) ?? null
+  }
+
+  motion(item: string): Motion | null {
+    const known = this.motions.get(item)
+    if (known) return typeof known === 'string' ? null : known
+    this.motions.set(item, 'loading')
+    fetch(addressOf(`extracted/viewer/replay/hands/${item}.bin`))
+      .then((answer) => (answer.ok ? answer.arrayBuffer() : Promise.reject(new Error(item))))
+      .then((bytes) => this.motions.set(item, readMotion(bytes)))
+      .catch(() => this.motions.set(item, 'missing'))
+    return null
+  }
+
+  weapon(item: string, skin: Skin | null, near: Closeness): Dressed | null {
+    const key = `${item}/${skin ? `${skin.paint}/${skin.seed}/${skin.wear}` : ''}`
+    return this.shelves[near].take(key, () => this.dressWeapon(item, skin, near))
+  }
+
+  hands(agent: number, gloves: Skin | null): Dressed | null {
+    const key = `hands/${agent}/${gloves ? `${gloves.item}/${gloves.paint}/${gloves.seed}/${gloves.wear}` : ''}`
+    return this.shelves.near.take(key, () => this.dressHands(agent, gloves))
+  }
+
+  private agentOf(agent: number): AgentModel {
+    for (const { agents, models } of [this.gear, this.agents]) {
+      const known = agents.find(({ index }) => index === agent)
+      if (known) return models[known.model]!
+    }
+    return this.gear.models[this.gear.agents[0]!.model]!
+  }
+
+  private textures(near: Closeness) {
+    const kept: (() => void)[] = []
+    const source = new TextureSource(this.renderer, kept, () => this.isGone, SIZES[near].picture)
+    const load: LoadTexture = (path, srgb, wrap) => (path.endsWith('.exr') ? source.exr(path) : source.load(path, srgb, wrap))
+    return { load, drop: () => kept.splice(0).forEach((dispose) => dispose()) }
+  }
+
+  private async plain(call: DrawCall, load: LoadTexture, isClose: boolean): Promise<Material> {
+    const { material, ready } = plainFinish(call, load)
+    await ready
+    return this.light(material, isClose)
+  }
+
+  private async paint(paint: Paint, item: WeaponItem, skin: Skin, near: Closeness, kept: LoadTexture): Promise<WeaponFinish> {
+    const inputs = this.textures(near)
+    const [composite, normal, glitter] = await Promise.all([
+      WeaponComposite.create(this.renderer, paint.passes, inputs.load, { size: SIZES[near].paint, compact: true }),
+      paint.normal ? kept(paint.normal, false) : null,
+      paint.glitter ? kept(paint.glitter, false) : null,
+    ])
+    const finish = new WeaponFinish(paint, item.rollPlan, composite, normal, glitter)
+    finish.update(this.renderer, skin.wear, skin.seed)
+    finish.settle()
+    inputs.drop()
+    this.light(finish.material, near === 'near')
+    return finish
+  }
+
+  private async dressWeapon(id: string, skin: Skin | null, near: Closeness): Promise<Dressed> {
+    const isClose = near === 'near'
+    const kept = this.textures(near)
+    const own = this.gear.items[id]
+    if (own) {
+      const shapes = await this.shapesOf(GAME_ROOT + own.glb, own.meshes, id, () => true)
+      const pieces = await Promise.all(shapes.map(async ({ geometry, call }) => ({ geometry, material: await this.plain(call, kept.load, isClose) })))
+      return { layers: [{ pieces, skeleton: own.skeleton }], isOld: false, dispose: () => this.throwAway(pieces, kept.drop) }
+    }
+    const kit = (skin && this.find.byIndex(skin.item, skin.paint)?.kit) ?? VANILLA
+    const item = (await loadItem(id, kit)) as WeaponItem
+    const shapes = await this.shapesOf(item.model, item.drawCalls, `${id}/${item.mesh}`, (mesh, call) => mesh === item.mesh && !hiddenPart(item, mesh, call))
+    const finishes: WeaponFinish[] = []
+    const pieces = await Promise.all(shapes.map(async ({ geometry, call }) => {
+      const paint = item.paints[call.material]
+      if (!paint || !skin) return { geometry, material: await this.plain(call, kept.load, isClose) }
+      const finish = await this.paint(paint, item, skin, near, kept.load)
+      finishes.push(finish)
+      return { geometry, material: finish.material }
+    }))
+    const dispose = () => {
+      for (const finish of finishes) finish.dispose()
+      this.throwAway(pieces, kept.drop)
+    }
+    return { layers: [{ pieces, skeleton: this.skeletons[dataPath(item.model)]! }], isOld: item.mesh === 'body_legacy', dispose }
+  }
+
+  private async dressHands(agent: number, gloves: Skin | null): Promise<Dressed> {
+    const model = this.agentOf(agent)
+    const kept = this.textures('near')
+    const calls = model.drawCalls.firstperson_default_gloves_arms ?? []
+    const skinned = calls.find(({ material }) => material.includes('bare_arm')) ?? calls[0]
+    const found = gloves && this.find.byIndex(gloves.item, gloves.paint)
+    const worn = found ? ((await loadItem(found.item, found.kit)) as GloveItem) : null
+    const groups = worn ? ['firstperson_sleeves'] : ['firstperson_sleeves', 'firstperson_default_gloves_arms']
+    const body = await this.shapesOf(GAME_ROOT + model.glb, model.drawCalls, `${model.glb}/${!!worn}`, (mesh) => groups.includes(mesh), (geometry) => anchorTorsoToArms(geometry, model.skeleton))
+    const pieces: Piece[] = await Promise.all(body.map(async ({ geometry, call }) => ({ geometry, material: await this.plain(call, kept.load, true) })))
+    const layers: Layer[] = [{ pieces, skeleton: model.skeleton }]
+    const ends: (() => void)[] = []
+    if (worn && gloves) {
+      const own = this.arms[dataPath(worn.model).replace(/\.glb$/, '.vmdl')] ?? (await readData<ArmsSkeleton>('firstperson/arms.json'))
+      const inputs = this.textures('near')
+      const [finishes, shapes] = await Promise.all([
+        gloveFinishes(this.renderer, worn, inputs.load, SIZES.near.glove),
+        this.shapesOf(worn.model, worn.drawCalls, worn.model, (mesh, call) => mesh.includes('viewmodel') && /glove_\w+_(left|right)\.vmat$|bare_arm/.test(call.material)),
+      ])
+      for (const finish of [finishes.left, finishes.right]) {
+        finish.update(this.renderer, gloves.wear, gloves.seed)
+        finish.settle()
+        this.light(finish.material, true)
+        ends.push(() => finish.dispose())
+      }
+      inputs.drop()
+      const arm = skinned ? await this.plain(skinned, kept.load, true) : null
+      const fingers: Piece[] = []
+      for (const { geometry, call } of shapes) {
+        const side = /glove_\w+_(left|right)\.vmat$/.exec(call.material)?.[1] as 'left' | 'right' | undefined
+        if (side) fingers.push({ geometry, material: finishes[side].material })
+        else if (arm) fingers.push({ geometry, material: arm })
+      }
+      layers.push({ pieces: fingers, skeleton: { ...adoptAncestors(own, model.skeleton), twists: model.skeleton.twists } })
+    }
+    const dispose = () => {
+      for (const end of ends) end()
+      this.throwAway(layers.flatMap(({ pieces }) => pieces), kept.drop)
+    }
+    return { layers, isOld: false, dispose }
+  }
+
+  private throwAway(pieces: readonly Piece[], drop: () => void) {
+    for (const { material } of pieces) material.dispose()
+    drop()
+  }
+
+  private shapesOf(
+    file: string, calls: Record<string, DrawCall[]>, key: string, wants: (mesh: string, call: DrawCall) => boolean,
+    mend?: (geometry: BufferGeometry) => void,
+  ): Promise<Shape[]> {
+    let known = this.shapes.get(key)
+    if (!known) {
+      known = this.loader.loadAsync(file).then(({ scene }) => {
+        nameDrawCalls(scene, calls)
+        scene.updateMatrixWorld(true)
+        const found: Shape[] = []
+        scene.traverse((node) => {
+          if (!(node instanceof Mesh) || /holster/.test(node.name + (node.parent?.name ?? ''))) return
+          const { mesh, call } = (node.userData.drawCall ?? {}) as { mesh?: string; call?: DrawCall }
+          if (!mesh || !call || !wants(mesh, call)) return
+          const geometry = node.geometry as BufferGeometry
+          if (mesh === 'body_hd' && LOOSE_PIECES.test(`${key.split('/')[0]}|`)) removeDetachedIslands(geometry)
+          geometry.applyMatrix4(node.matrixWorld)
+          mend?.(geometry)
+          geometry.applyMatrix4(CM_INV)
+          found.push({ geometry, call })
+        })
+        return found
+      })
+      known.catch(() => this.shapes.delete(key))
+      this.shapes.set(key, known)
+    }
+    return known
+  }
+
+  close() {
+    this.isGone = true
+    this.shelves.near.clear()
+    this.shelves.far.clear()
+    for (const shapes of this.shapes.values()) shapes.then((all) => all.forEach(({ geometry }) => geometry.dispose()), () => {})
+  }
+}

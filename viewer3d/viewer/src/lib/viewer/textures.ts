@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js'
-import { COMPOSITE_SIZE } from '@/lib/limits'
-import { fallbackTexture, shrink, type Wrap } from '@/lib/materials/composite'
+import { COMPOSITE_SIZE } from '../limits'
+import { fallbackTexture, shrink, type Wrap } from '../materials/composite'
 
 type Picture = ImageBitmap | HTMLImageElement
 
@@ -30,7 +30,7 @@ function bitmapsKeepAlpha(): Promise<boolean> {
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D), 0)
       const px = new Uint8Array(4)
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
-      return px[0] > 200 && px[1] > 100
+      return px[0]! > 200 && px[1]! > 100
     } catch {
       return true
     } finally {
@@ -47,7 +47,7 @@ export class TextureSource {
   private readonly images = new THREE.ImageLoader().setCrossOrigin('anonymous')
   private readonly decoding = new Map<string, { picture: Promise<Picture>; users: number }>()
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly disposables: (() => void)[], private readonly stale: () => boolean) {}
+  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly disposables: (() => void)[], private readonly stale: () => boolean, private readonly largest = COMPOSITE_SIZE) {}
 
   async load(path: string, srgb: boolean, [wrapS, wrapT]: Wrap = [THREE.RepeatWrapping, THREE.RepeatWrapping]): Promise<THREE.Texture> {
     const show = (picture: Picture) => {
@@ -85,8 +85,8 @@ export class TextureSource {
     const { width, height } = t.image as Picture
     t.flipY = false
     t.needsUpdate = true
-    const tooLarge = Math.max(width, height) > COMPOSITE_SIZE
-    const kept = tooLarge ? shrink(this.renderer, t, COMPOSITE_SIZE) : t
+    const tooLarge = Math.max(width, height) > this.largest
+    const kept = tooLarge ? shrink(this.renderer, t, this.largest) : t
     if (!tooLarge) this.renderer.initTexture(t)
     t.image = { width, height }
     this.disposables.push(() => kept.dispose())

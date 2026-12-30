@@ -1,5 +1,5 @@
-import { Color, MeshStandardMaterial, type MeshStandardMaterialParameters, ShaderChunk, Vector2 } from 'three'
-import { AIR, type Air, type Around, FILL, inject, NOISE, SHADOWS, SUN_LINE } from '../world/shading'
+import { Color, MeshStandardMaterial, type MeshStandardMaterialParameters, Vector2 } from 'three'
+import { AIR, type Air, type Around, FILL, inject, lightsOf, NOISE, SHADOWS } from '../world/shading'
 import type { GunLook } from './guns'
 
 export const FAMILIES = ['stripes', 'bands', 'camo', 'fade', 'panels', 'swirl'] as const
@@ -22,8 +22,6 @@ export function familyOf(name: string, seed: number, isBlade: boolean): Family {
 
 const GLOSS: Record<Family, readonly [rough: number, metal: number]> = { stripes: [0.3, 0.7], bands: [0.42, 0.25], camo: [0.6, 0.05], fade: [0.24, 0.85], panels: [0.36, 0.3], swirl: [0.26, 0.8] }
 const SLOTS = 6
-
-const LAST_LIGHT = '#if defined( RE_IndirectDiffuse )'
 
 const SKIN = /* glsl */ `
 vec3 tintAt(float slot) {
@@ -151,14 +149,7 @@ export function steelMaterial(air: Air, around: Around, isClose: boolean, parame
       normal = normalize(abs(area) * normal + lean);
     `)
     fragment = inject(fragment, '#include <shadowmap_pars_fragment>', SHADOWS)
-    const lights = inject(ShaderChunk.lights_fragment_begin, SUN_LINE, `${SUN_LINE} directLight.color *= uSunny;`)
-    fragment = inject(fragment, '#include <lights_fragment_begin>', !isClose ? lights : inject(lights, LAST_LIGHT, `
-      IncidentLight keyLight;
-      keyLight.direction = normalize(vec3(-0.52, 0.66, 0.54));
-      keyLight.color = (mix(uBelow, uAbove, 0.7) * 2.5 + 0.045) * (1.0 - 0.45 * uSunny * step(0.5, float(NUM_SUN_LIGHTS)));
-      keyLight.visible = true;
-      RE_Direct(keyLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
-      ${LAST_LIGHT}`))
+    fragment = inject(fragment, '#include <lights_fragment_begin>', lightsOf(isClose))
     fragment = inject(fragment, '#include <aomap_fragment>', `
       float upright = inverseTransformDirection(normal, viewMatrix).z * 0.5 + 0.5;
       vec3 around = mix(uBelow, uAbove, upright) * ${FILL};

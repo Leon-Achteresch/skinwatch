@@ -1,5 +1,5 @@
-import type { AgentEntry } from '@/lib/data/agents'
-import { VANILLA, type CatalogIndex } from '@/lib/data/catalog'
+import type { AgentEntry } from './lib/data/agents'
+import { VANILLA, type CatalogIndex } from './lib/data/catalog'
 
 export interface Choice {
   item: string
@@ -21,7 +21,7 @@ export function skinFinder({ items, skins }: CatalogIndex) {
     byIndex.set(`${defindex}:0`, { item, kit: VANILLA })
   }
   for (const { item, kit, name, paintIndex } of skins) {
-    const owner = items[item]
+    const owner = items[item]!
     if (!owner || kit === VANILLA) continue
     byName.set(fold(`${owner.displayName} | ${name}`), { item, kit })
     byIndex.set(`${owner.defindex}:${paintIndex}`, { item, kit })
@@ -41,6 +41,6 @@ export function skinFinder({ items, skins }: CatalogIndex) {
 }
 
 export function findAgent(agents: AgentEntry[], name: string): AgentEntry | null {
-  const [key, short] = [fold(name), fold(name.split(' | ')[0])]
-  return agents.find((agent) => fold(agent.name) === key) ?? agents.find((agent) => fold(agent.name.split(' | ')[0]) === short) ?? null
+  const [key, short] = [fold(name), fold(name.split(' | ')[0]!)]
+  return agents.find((agent) => fold(agent.name) === key) ?? agents.find((agent) => fold(agent.name.split(' | ')[0]!) === short) ?? null
 }

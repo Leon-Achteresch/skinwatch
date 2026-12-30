@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { handIK, worlds, type BonePose, type ViewmodelPose } from './firstperson'
+import { handIK, type ViewmodelPose } from './firstperson'
+import { worlds, type BonePose } from './skeleton'
 
 export const PASSAGE: Record<string, number> = { tir: 0.05, coup: 0.1, 'coup-lourd': 0.1, inspect: 0.2, secret: 0.2, recharge: 0.18, silencieux: 0.18, gants: 0.16, sortie: 0, repos: 0.22 }
 
