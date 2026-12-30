@@ -5,12 +5,14 @@ import type { MatchReport } from '@/bindings/MatchReport'
 import type { MatchRound } from '@/bindings/MatchRound'
 import { type Flight, poseAt, type Recording } from '../decode'
 import { ALIVE, recordingOf, type Sketch } from '../testing'
+import { bodyOf, BONES } from './body'
 import { bouncesOf, Cues } from './cues'
 import { beepAt, beepSince } from './effects'
 import { fallen, simulate } from './fall'
 import { factsOf, GUN_NAMES } from './guns'
 import { Pace } from './pace'
 import { standing } from './posture'
+import { loft } from './sculpt'
 import { overview } from './stage'
 import { lastBefore, Story } from './story'
 import { variantsOf, waveOf } from './synth'
@@ -177,4 +179,30 @@ it.each([1.9, 1, 0.46])('the view from above shows everyone at a width of %s', (
     expect(y).toBeLessThanOrEqual(0.661)
     expect(y).toBeGreaterThanOrEqual(-0.721)
   }
+})
+
+describe('figures', () => {
+  it('lofts a tube whose sides face outward in both directions', () => {
+    for (const ends of [[0, 4], [4, 0]]) {
+      const spots = loft(ends.map((x) => ({ at: [x, 0, 0], half: [1, 1], paint: [0xffffff, 1, 0] })), { sides: 8 }).getAttribute('position')
+      expect(spots.count).toBe(32 * 3)
+      for (let at = 0; at < 16 * 3; at += 3) {
+        const [a, b, c] = [0, 1, 2].map((corner) => new Vector3().fromBufferAttribute(spots, at + corner)) as [Vector3, Vector3, Vector3]
+        const out = b.clone().sub(a).cross(c.clone().sub(a))
+        expect(out.dot(a.clone().add(b).add(c).setX(0))).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  it('keeps every outfit light and bound to real bones', () => {
+    for (const side of ['t', 'ct'] as const) for (const helmet of [false, true]) {
+      const body = bodyOf({ side, helmet, isMe: false })
+      const [bones, weights] = [body.getAttribute('skinIndex'), body.getAttribute('skinWeight')]
+      expect(body.getAttribute('position').count / 3).toBeLessThan(6600)
+      for (let vertex = 0; vertex < bones.count; vertex += 7) {
+        expect(Math.max(bones.getX(vertex), bones.getY(vertex))).toBeLessThan(BONES.length)
+        expect(weights.getX(vertex) + weights.getY(vertex)).toBeCloseTo(1)
+      }
+    }
+  })
 })

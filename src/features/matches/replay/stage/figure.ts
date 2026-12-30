@@ -1,6 +1,6 @@
-import { Bone, CanvasTexture, CircleGeometry, GreaterDepth, Group, type Material, Matrix4, Mesh, MeshBasicMaterial, RingGeometry, type Scene, Skeleton, SkinnedMesh, Sprite, SpriteMaterial, SRGBColorSpace } from 'three'
+import { Bone, CanvasTexture, CircleGeometry, GreaterDepth, Group, type Material, Matrix4, Mesh, MeshBasicMaterial, RingGeometry, type Scene, Skeleton, SkinnedMesh, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three'
 import { type Air, type Around, newAround, thingMaterial } from '../world/shading'
-import { bodyOf, BONES, type BoneName, type Outfit } from './body'
+import { bodyOf, BONES, type BoneName, FORE, type Outfit, REST } from './body'
 import { modelOf } from './guns'
 import { dress, type Posture } from './posture'
 import { joined } from './sculpt'
@@ -10,6 +10,7 @@ export const ME = '#b8f03c'
 const ORDER = { ghost: 1, body: 2 } as const
 const LABEL = 30
 const RING = 11
+const wrist = new Vector3()
 
 const whole = new Map<string, ReturnType<typeof joined>>()
 
@@ -72,7 +73,7 @@ export class Figure {
     const bones = BONES.map(() => new Bone())
     for (const bone of bones) bone.matrixAutoUpdate = bone.matrixWorldAutoUpdate = false
     this.bones = Object.fromEntries(BONES.map((bone, index) => [bone, bones[index]!])) as Record<BoneName, Bone>
-    const skeleton = new Skeleton(bones, bones.map(() => new Matrix4()))
+    const skeleton = new Skeleton(bones, BONES.map((bone) => REST[bone].clone().invert()))
     this.material = thingMaterial({}, air, this.around)
     this.tint = new MeshBasicMaterial({ depthFunc: GreaterDepth, depthWrite: false, toneMapped: false })
     const skinned = (material: Material) => {
@@ -109,6 +110,7 @@ export class Figure {
     const geometry = bodyOf({ ...outfit, isMe: this.isMe })
     this.body.geometry = this.ghost.geometry = geometry
     dress(this.bones, posture)
+    for (const side of ['R', 'L'] as const) this.bones[`hand${side}`].matrixWorld.setPosition(wrist.set(FORE, 0, 0).applyMatrix4(this.bones[`fore${side}`].matrixWorld))
     this.gun.geometry = gunOf(weapon)
     this.gun.matrix.copy(posture.gun)
     this.gun.matrixWorldNeedsUpdate = true
