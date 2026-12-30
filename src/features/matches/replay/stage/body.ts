@@ -53,11 +53,12 @@ const BLACK: Paint = [0x1b1c20, 0.7, 0.05]
 const STEEL: Paint = [0x6f7378, 0.4, 0.7]
 const VISOR: Paint = [0x24384f, 0.1, 0.55]
 const WHITE: Paint = [0xe9e4da, 0.35, 0]
+const HAIR: Paint = [0x3b2a1f, 0.9, 0]
 const LIME: Paint = [0xb8f03c, 0.5, 0]
 
 const CLOTHES: Record<Outfit['side'], Cloth> = {
   t: {
-    shirt: [0xa59470, 0.92, 0], pants: [0x3d3a31, 0.94, 0], vest: [0x5f4d33, 0.86, 0], pouch: [0x473a28, 0.88, 0], boots: [0x2c221a, 0.78, 0],
+    shirt: [0xa59470, 0.92, 0], pants: [0x48443a, 0.94, 0], vest: [0x5f4d33, 0.86, 0], pouch: [0x473a28, 0.88, 0], boots: [0x2c221a, 0.78, 0],
     glove: [0x2c2620, 0.84, 0], mask: [0x6f6a4a, 0.95, 0], cap: [0x7c3f29, 0.95, 0], scarf: [0x77714f, 0.96, 0], accent: [0xf5a524, 0.6, 0],
   },
   ct: {
@@ -153,7 +154,7 @@ function sculptBody({ side, isMe, helmet }: Outfit): BufferGeometry[] {
     ], spine, true), { ends: [false, false] })
     for (const y of [-3.3, 0, 3.3]) box('chest', FRONT, [6.3 - Math.abs(y) * 0.06, y, -3.1], [2.4, 1.4, 1.7], pouch, y ? vest : accent)
     box('chest', FRONT, [6.3, 0.9, 2.7], [1.35, 2.7, 1], pouch, vest)
-    box('chest', FRONT, [5.9, -3.6, 3.2], [0.55, 0.9, 0.4], accent, null, 3)
+    box('chest', FRONT, [5.9, -3.6, 3.2], [0.6, 0.95, 0.22], accent)
     box('chest', BACK, [-6, -1.2, -0.6], [3.7, 3.3, 1.6], pouch, vest)
     box('chest', BACK, [-6, 3.6, 2.4], [2.7, 1.25, 1.7], BLACK)
     put('chest', strung([[-6.9, 3.7, 5], [-7, 3.8, 8], [-7.3, 3.9, 11.6]], () => ({ half: [0.14, 0.14], paint: BLACK })), { sides: 4, axes: UPWARD })
@@ -163,16 +164,17 @@ function sculptBody({ side, isMe, helmet }: Outfit): BufferGeometry[] {
 
   const face: Tint = isT ? SKIN : (angle) => (Math.abs(angle) < 0.95 ? SKIN : mask)
   const brow: Tint = isT ? SKIN : mask
-  const skull = (rows: readonly Row[], lofting: Lofting = {}) => put('head', rings(rows, () => [3, 3, 0], true), { sides: 14, axes: UPWARD, ...lofting })
+  const skull = (rows: readonly Row[], lofting: Lofting = {}) => put('head', rings(rows, () => [3, 3, 0], true), { sides: 12, axes: UPWARD, ...lofting })
   skull([
     [-4.9, 0.5, 0.5, mask, { shade: 0.7 }, 0.9], [-4.3, 2.1, 2, mask, { shade: 0.75 }, 0.85], [-3.3, 3, 2.75, mask, { shade: 0.9 }, 0.55], [-1.9, 3.6, 3.15, mask, {}, 0.2], [-0.75, 3.85, 3.3, mask, {}, -0.05],
     [-0.2, 3.92, 3.38, face, { shade: (angle) => (Math.abs(angle) < 0.9 ? 0.86 : 1) }, -0.15], [1.35, 4, 3.45, brow, { shade: (angle) => (Math.abs(angle) < 0.9 ? 0.7 : 1) }, -0.3], [3.2, 3.9, 3.4, brow, { shade: 0.85 }, -0.4], [4.9, 3.4, 3, brow, {}, -0.45], [6, 2.4, 2.1, brow, {}, -0.45], [6.6, 0.6, 0.5, brow, {}, -0.45],
   ], { ends: [false, false] })
   put('head', orb([3.45, 0, -1.15], [0.95, 0.8, 1.25], mask, 2), { sides: 6, axes: UPWARD, ends: [false, false] })
   put('head', orb([3.3, 0, 1.3], [0.75, 2.75, 0.55], brow, 1, undefined, { power: 2.6, shade: 0.9 }), { sides: 8, axes: UPWARD, ends: [false, false] })
-  for (const y of [-1.35, 1.35]) {
-    put('head', orb([3.36, y, 0.5], [0.24, 0.52, 0.24], WHITE, 1, undefined, { shade: 0.8 }), { sides: 6, axes: UPWARD, ends: [false, false] })
-    put('head', orb([3.52, y * 0.96, 0.5], [0.15, 0.24, 0.22], BLACK, 1), { sides: 6, axes: UPWARD, ends: [false, false] })
+  if (isT || !helmet) for (const y of [-1.35, 1.35]) {
+    put('head', orb([3.34, y, 0.5], [0.26, 0.62, 0.3], WHITE, 2, undefined, { shade: 0.8 }), { sides: 8, axes: UPWARD, ends: [false, false] })
+    put('head', orb([3.5, y * 0.96, 0.5], [0.15, 0.25, 0.26], BLACK, 2), { sides: 6, axes: UPWARD, ends: [false, false] })
+    if (isT) put('head', orb([3.62, y * 1.05, 1.12], [0.2, 0.7, 0.17], HAIR, 1), { sides: 6, axes: UPWARD, ends: [false, false] })
   }
   if (isT) for (const y of [-3.35, 3.35]) put('head', orb([-0.5, y, 0.3], [0.95, 0.5, 1.3], SKIN, 2, undefined, { shade: 0.9 }), { sides: 6, axes: UPWARD, ends: [false, false] })
   else {
@@ -194,7 +196,8 @@ function sculptBody({ side, isMe, helmet }: Outfit): BufferGeometry[] {
       box('head', FRONT, [4.4, 0, 3.3], [0.75, 0.85, 0.7], BLACK, null, 3)
       for (const y of [-4.25, 4.25]) box('head', y > 0 ? LEFT : RIGHT, [-0.4, y, 2.1], [0.42, 1.9, 0.4], BLACK, null, 3)
       skull([[-0.3, 4.02, 3.5, BLACK, {}, -0.15], [1.2, 4.1, 3.56, BLACK, {}, -0.3]], { ends: [false, false] })
-      put('head', orb([3.5, 0, 0.45], [0.85, 3.1, 1.05], VISOR, 2, undefined, { power: 3 }), { sides: 10, axes: UPWARD, ends: [false, false] })
+      box('head', FRONT, [2.9, 0, 0.5], [1.05, 2.6, 1.45], BLACK, null, 3)
+      box('head', FRONT, [4.2, 0, 0.5], [0.8, 2.3, 0.22], VISOR, null, 3)
     }
   } else if (isT) {
     skull([
@@ -211,13 +214,14 @@ function sculptBody({ side, isMe, helmet }: Outfit): BufferGeometry[] {
   for (const [arm, fore, hand, way] of [['armR', 'foreR', 'handR', 1], ['armL', 'foreL', 'handL', -1]] as const) {
     const skin: Skin = (far) => [index[arm], index[fore], ease(ARM - 2.3, ARM + 2.3, far)]
     const pit = dim(way, 0.68)
+    const cuff: Row[] = [[20.1, 1.6, 1.6, cloth.glove, { shade: 0.6 }], [20.15, 1.95, 1.95, cloth.glove], [21.3, 1.7, 1.7, pouch], [21.8, 1.6, 1.6, cloth.glove], [22.5, 1.3, 1.4, cloth.glove]]
     const end: Row[] = isT
-      ? [[14.3, 2.3, 2.2, shirt, { wave: fold(5, 0.04) }], [14.5, 2.62, 2.5, shirt], [15.3, 2.6, 2.48, shirt], [15.4, 2.2, 2.1, SKIN, { shade: 0.7 }], [17.6, 2, 1.95, SKIN], [20, 1.68, 1.7, SKIN], [21.2, 1.45, 1.5, SKIN], [22.3, 1.3, 1.4, SKIN]]
-      : [[15, 2.25, 2.1, shirt, { wave: fold(5) }], [17.6, 2.05, 1.98, shirt, { wave: fold(6) }], [19.6, 1.8, 1.8, shirt, { wave: fold(7, 0.05) }], [19.9, 1.95, 1.95, shirt], [20.5, 1.95, 1.95, shirt], [20.6, 1.5, 1.55, mask, { shade: 0.7 }], [22.3, 1.3, 1.4, mask]]
+      ? [[14.3, 2.3, 2.2, shirt, { wave: fold(5, 0.04) }], [14.5, 2.62, 2.5, shirt], [15.3, 2.6, 2.48, shirt], [15.4, 2.2, 2.1, SKIN, { shade: 0.7 }], [17.6, 2, 1.95, SKIN], [20, 1.62, 1.62, SKIN, { shade: 0.8 }], ...cuff]
+      : [[15, 2.25, 2.1, shirt, { wave: fold(5) }], [17.6, 2.05, 1.98, shirt, { wave: fold(6) }], [19.2, 1.8, 1.8, shirt, { wave: fold(7, 0.03) }], [19.5, 1.92, 1.92, shirt], [20, 1.86, 1.86, shirt, { shade: 0.8 }], ...cuff]
     put(arm, rings([
       [-3.05, 0.5, 0.5, shirt, { shade: 0.8 }], [-2.4, 2.05, 2.05, shirt, { shade: 0.85 }], [-1.3, 2.8, 2.8, shirt, { shade: pit }], [0.2, 3.1, 3.1, shirt, { shade: pit }], [2.2, 3, 2.95, shirt, { shade: pit, wave: fold(1) }],
-      [4.5, 2.78, 2.76, shirt], [4.6, 2.9, 2.88, accent], [6.3, 2.74, 2.72, accent], [6.4, 2.6, 2.6, shirt, { wave: fold(2) }], [8.6, 2.45, 2.4, shirt, { wave: fold(3, 0.05) }], [9.7, 2.42, 2.34, shirt, { wave: fold(4, 0.06) }],
-      [10.6, 2.3, 2.3, shirt], [11.4, 2.34, 2.34, shirt], [12.2, 2.34, 2.28, shirt, { wave: fold(5, 0.06) }], [13.3, 2.36, 2.22, shirt, { wave: fold(6, 0.05) }], ...end,
+      [4.5, 2.78, 2.76, shirt], [4.6, 2.9, 2.88, accent], [6.3, 2.74, 2.72, accent], [6.4, 2.6, 2.6, shirt, { wave: fold(2) }], [8.6, 2.45, 2.4, shirt, { wave: fold(3, 0.035) }], [9.7, 2.42, 2.34, shirt, { wave: fold(4, 0.04) }],
+      [10.6, 2.3, 2.3, shirt], [11.4, 2.34, 2.34, shirt], [12.2, 2.34, 2.28, shirt, { wave: fold(5, 0.04) }], [13.3, 2.36, 2.22, shirt, { wave: fold(6, 0.035) }], ...end,
     ], skin), { sides: 10, ends: [false, true] })
     if (!isT) put(fore, orb([0.5, 0, -1.9], [1.7, 2.1, 0.95], pouch, 2, [[0, 1, 0], [1, 0, 0]], { power: 2.6 }), { sides: 8, ends: [false, false] })
     const palm = new Sculpt()
@@ -251,8 +255,8 @@ function sculptBody({ side, isMe, helmet }: Outfit): BufferGeometry[] {
     }
     put(foot, rings([[-1.8, 2.7, 2.25, boots, { shade: 0.8 }, -0.2], [0, 2.5, 2.3, boots, {}, -0.3], [1.5, 2.46, 2.32, boots, {}, -0.35], [2, 2.54, 2.4, boots, {}, -0.35], [2.3, 1.6, 1.5, boots, { shade: 0.7 }, -0.35]], () => [index[foot], index[foot], 0], true), { sides: 10, axes: UPWARD, ends: [false, true] })
     const shoe = (rows: readonly (readonly [number, number, number, number])[], paint: Paint, power: number): Ring[] => rows.map(([x, z, thick, wide]) => ({ at: [x, 0, z], half: [thick, wide], paint, power }))
-    put(foot, shoe([[-3.2, -1.9, 0.5, 1], [-2.9, -1.55, 1.3, 1.9], [-2, -1.2, 1.65, 2.15], [0.5, -1.1, 1.75, 2.25], [2.6, -1.4, 1.45, 2.35], [4.6, -1.8, 1.05, 2.4], [6.3, -1.9, 0.95, 2.2], [7.2, -2, 0.85, 1.8], [7.65, -2.1, 0.6, 1.1]], boots, 3), { sides: 10 })
-    put(foot, shoe([[-3.35, -3.08, 0.3, 1.8], [-2.9, -3.08, 0.32, 2.2], [-0.3, -3.08, 0.32, 2.4], [0.3, -2.94, 0.18, 2.15], [1.5, -2.94, 0.18, 2.2], [2.1, -3.08, 0.32, 2.45], [5, -3.08, 0.32, 2.58], [7, -3.08, 0.32, 2.3], [7.85, -3.04, 0.28, 1.4]], BLACK, 4), { sides: 8 })
+    put(foot, shoe([[-3.2, -1.9, 0.5, 1], [-2.9, -1.55, 1.3, 1.9], [-2, -1.2, 1.65, 2.15], [0.5, -1.1, 1.75, 2.25], [2.6, -1.4, 1.45, 2.35], [4.6, -1.8, 1.05, 2.4], [6.3, -1.9, 0.95, 2.2], [7.2, -2, 0.85, 1.8], [7.65, -2.1, 0.6, 1.1]], boots, 3), { sides: 8 })
+    put(foot, shoe([[-3.3, -3.08, 0.32, 1.9], [-0.3, -3.08, 0.32, 2.4], [0.3, -2.94, 0.18, 2.15], [1.5, -2.94, 0.18, 2.2], [2.1, -3.08, 0.32, 2.45], [5.4, -3.08, 0.32, 2.58], [7.8, -3.06, 0.3, 1.6]], BLACK, 4), { sides: 8 })
   }
   return pieces
 }

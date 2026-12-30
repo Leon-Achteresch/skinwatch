@@ -29,7 +29,7 @@ export interface Moves {
 
 function forearm(side: Outfit['side'], isMe: boolean, isLeft: boolean): BufferGeometry {
   const sleeve = sleeveOf(side)
-  const { accent, bare } = glovesOf({ side, isMe })
+  const { glove, pad, accent, bare } = glovesOf({ side, isMe })
   const fold = (seed: number, deep: number) => (angle: number) => 1 + deep * Math.sin(3 * angle + seed * 1.7)
   const ring = (x: number, thick: number, wide: number, paint: Paint, shade = 1, wave?: (angle: number) => number) => ({ at: [x, 0, 0] as [number, number, number], half: [thick, wide] as const, paint, power: 2.3, shade, wave })
   const mark = (x: number, thick: number, wide: number, under: Paint) => (isLeft ? [ring(x, thick, wide, under), ring(x + 0.02, thick + 0.12, wide + 0.12, accent), ring(x + 0.62, thick + 0.1, wide + 0.1, accent), ring(x + 0.64, thick - 0.03, wide - 0.03, under)] : [])
@@ -37,14 +37,18 @@ function forearm(side: Outfit['side'], isMe: boolean, isLeft: boolean): BufferGe
   const lower = bare
     ? [
         ring(0.5, 2.46, 2.78, sleeve), ring(0.62, 2.72, 3.04, sleeve, 0.92), ring(1.2, 2.8, 3.1, sleeve, 1, fold(4, 0.03)), ring(1.9, 2.74, 3.04, sleeve, 0.9), ring(2.02, 2.36, 2.62, bare, 0.62),
-        ring(2.6, 2.34, 2.6, bare, 0.85), ring(3.8, 2.22, 2.48, bare), ring(5.2, 1.98, 2.24, bare), ...mark(6.2, 1.8, 2.06, bare), ring(7.2, 1.58, 1.9, bare), ring(8.4, 1.38, 1.7, bare, 0.85), ring(9.4, 1.24, 1.56, bare, 0.7), ring(10.5, 1.12, 1.46, bare, 0.6),
+        ring(2.6, 2.34, 2.6, bare, 0.85), ring(3.8, 2.22, 2.48, bare), ring(5.2, 1.98, 2.24, bare), ...mark(6.2, 1.8, 2.06, bare), ring(7.2, 1.58, 1.9, bare), ring(8.4, 1.36, 1.66, bare, 0.85), ring(9.4, 1.2, 1.5, bare, 0.7), ring(10.4, 1.08, 1.4, bare, 0.6),
       ]
     : [
         ring(1.4, 2.42, 2.72, sleeve, 1, fold(4, 0.035)), ring(2.8, 2.28, 2.54, sleeve, 1, fold(5, 0.03)), ring(4, 2.14, 2.38, sleeve, 1, fold(6, 0.03)), ...mark(4.5, 2.08, 2.32, sleeve), ring(5.3, 1.96, 2.2, sleeve, 0.92),
         ring(5.6, 2.08, 2.32, sleeve), ring(5.95, 1.88, 2.12, sleeve, 0.86), ring(6.3, 2, 2.24, sleeve), ring(6.65, 1.8, 2.04, sleeve, 0.86), ring(6.95, 1.9, 2.14, sleeve), ring(7.12, 1.72, 1.98, sleeve, 0.8),
-        ring(7.16, 1.9, 2.14, sleeve), ring(7.5, 1.94, 2.18, sleeve), ring(7.72, 1.86, 2.1, sleeve, 0.85), ring(7.76, 1.42, 1.68, sleeve, 0.5), ring(9, 1.3, 1.58, sleeve, 0.5), ring(10.5, 1.12, 1.46, sleeve, 0.5),
+        ring(7.16, 1.9, 2.14, sleeve), ring(7.5, 1.94, 2.18, sleeve), ring(7.72, 1.86, 2.1, sleeve, 0.85), ring(7.76, 1.4, 1.66, sleeve, 0.5), ring(9, 1.26, 1.54, sleeve, 0.5), ring(10.4, 1.08, 1.4, sleeve, 0.5),
       ]
-  return new Sculpt().loft([...upper, ...lower], { sides: 20, ends: [false, true] }).build()
+  const cuff = [
+    ring(8.6, 1.34, 1.62, glove, 0.4), ring(8.1, 1.48, 1.76, glove, 0.5), ring(8.06, 1.64, 1.92, glove), ring(8.3, 1.66, 1.94, glove), ring(9.3, 1.48, 1.76, glove, 0.9), ring(9.34, 1.58, 1.86, pad),
+    ring(9.86, 1.5, 1.78, pad), ring(9.9, 1.4, 1.68, glove, 0.85), ring(10.5, 1.24, 1.56, glove, 0.8),
+  ]
+  return new Sculpt().loft([...upper, ...lower], { sides: 20, ends: [false, true] }).loft(cuff, { sides: 16, ends: [false, true] }).build()
 }
 
 const geometries = new Map<string, BufferGeometry>()
