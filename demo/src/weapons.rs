@@ -77,6 +77,20 @@ pub fn weapon_of(id: &str) -> Weapon {
     }
 }
 
+pub fn glove_name(item: u32) -> Option<&'static str> {
+    Some(match item {
+        4725 => "Broken Fang Gloves",
+        5027 => "Bloodhound Gloves",
+        5030 => "Sport Gloves",
+        5031 => "Driver Gloves",
+        5032 => "Hand Wraps",
+        5033 => "Moto Gloves",
+        5034 => "Specialist Gloves",
+        5035 => "Hydra Gloves",
+        _ => return None,
+    })
+}
+
 pub fn real_weapon<'a>(hurt: &'a str, fired: &'a str) -> &'a str {
     let fired = fired.strip_prefix("weapon_").unwrap_or(fired);
     match (hurt, fired) {

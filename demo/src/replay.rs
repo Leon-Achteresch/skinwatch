@@ -8,6 +8,7 @@ use skinwatch_matches::TICKS_PER_SECOND;
 
 use crate::analyze::Analysis;
 use crate::facts::SECOND;
+use crate::looks::{Looks, Skin};
 use crate::table::{Cell, STEP, Table, number, text};
 use crate::trace::{BEFORE, Flight};
 use crate::weapons::{Class, Weapon, ZEUS, shown_name, weapon_of};
@@ -35,6 +36,10 @@ struct Header<'a> {
     reloads: Vec<(i32, u8)>,
     plants: Vec<(i32, u8)>,
     hurts: Vec<(i32, Option<u8>, u8, u8, bool)>,
+    crosshairs: Vec<(i32, u8, String)>,
+    skins: Vec<Skin>,
+    worn: Vec<(i32, u8, u16, Option<u16>)>,
+    gloves: Vec<(i32, u8, Option<u16>)>,
 }
 
 #[derive(Serialize)]
@@ -106,10 +111,11 @@ fn pack(table: &Table, analysis: &Analysis, frame: i32) -> std::io::Result<Vec<u
     let mut body = Vec::new();
     let mut extra = Vec::new();
     let mut spans = Vec::new();
+    let mut looks = Looks::default();
     for round in &analysis.rounds {
         let from = (round.live - BEFORE).max(round.start) / STEP * STEP;
         let ticks: Vec<i32> = (from..=round.until).step_by(frame as usize).collect();
-        for player in &analysis.order {
+        for (index, player) in analysis.order.iter().enumerate() {
             let mut last = Cell::default();
             let cells: Vec<Cell> = ticks
                 .iter()
@@ -121,6 +127,10 @@ fn pack(table: &Table, analysis: &Analysis, frame: i32) -> std::io::Result<Vec<u
                     last
                 })
                 .collect();
+            let alive = cells.iter().zip(&ticks).filter(|(cell, _)| cell.alive);
+            for (cell, tick) in alive {
+                looks.note(table, index as u8, *tick, cell);
+            }
             for axis in 0..3 {
                 delta(
                     cells.iter().map(|cell| cell.place[axis].round() as i16),
@@ -194,6 +204,10 @@ fn pack(table: &Table, analysis: &Analysis, frame: i32) -> std::io::Result<Vec<u
         reloads: acts("weapon_reload").collect(),
         plants: acts("bomb_beginplant").collect(),
         hurts: hurts.collect(),
+        crosshairs: looks.crosshairs,
+        skins: looks.skins,
+        worn: looks.worn,
+        gloves: looks.gloves,
     };
     let header = serde_json::to_vec(&header)?;
     let mut packed = GzEncoder::new(Vec::new(), Compression::best());

@@ -1,4 +1,4 @@
-import type { Flight, Recording } from './decode'
+import type { Flight, Recording, Skin } from './decode'
 import { parse } from './decode'
 
 export interface Frame {
@@ -32,6 +32,10 @@ export interface Sketch {
   reloads: [number, number][]
   plants: [number, number][]
   hurts: [number, number | null, number, number, boolean][]
+  crosshairs?: [number, number, string][]
+  skins?: Skin[]
+  worn?: [number, number, number, number | null][]
+  gloves?: [number, number, number | null][]
   isOld: boolean
   frameAt: (round: number, player: number, frame: number) => Partial<Frame>
 }

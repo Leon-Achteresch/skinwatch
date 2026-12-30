@@ -2,10 +2,13 @@ use std::collections::{HashMap, HashSet};
 
 use skinwatch_core::types::{
     AlertEvent, AppState, CatalogItem, Cents, Comparison, Confidence, FeeProfile, History,
-    NewWatchEntry, Plan, PlanOptions, Settings, Skin, SkinHit, UnixMs, WatchEntry,
+    NewWatchEntry, Plan, PlanOptions, Settings, ShownSkin, Skin, SkinHit, UnixMs, WatchEntry,
+    WornSkin,
 };
+use skinwatch_planner::contracts::wear_at;
 use url::Url;
 
+use crate::colors;
 use crate::db::{self, json};
 use crate::floats::MARKET;
 use crate::guest::MOST_ENTRIES;
@@ -20,6 +23,7 @@ const MAX_PAYOUT_MINIMUM: Cents = 1_000_000;
 const MAX_TIERS: usize = 10;
 const MAX_KEY_LENGTH: usize = 512;
 const MAX_QUERY_LENGTH: usize = 200;
+const MOST_WORN: usize = 400;
 
 pub fn valid_quantity(quantity: u32) -> Result<(), EngineError> {
     if (1..=1_000).contains(&quantity) {
@@ -153,6 +157,20 @@ impl Engine {
         let view = self.known_view(name)?;
         let name = name.to_owned();
         self.compute(move || view.skin(&name, now)).await
+    }
+
+    pub fn worn_skins(&self, skins: &[WornSkin]) -> Vec<Option<ShownSkin>> {
+        let catalog = self.state().catalog.clone();
+        let shown = skins.iter().take(MOST_WORN).map(|skin| {
+            let item = catalog.worn(&skin.weapon, skin.paint, wear_at(skin.wear))?;
+            let colors = colors::of(&item.name).unwrap_or_default();
+            let colors = colors.iter().map(|color| format!("#{:06x}", color.rgb));
+            Some(ShownSkin {
+                colors: colors.collect(),
+                item,
+            })
+        });
+        shown.collect()
     }
 
     fn known_view(&self, name: &str) -> Result<View, EngineError> {

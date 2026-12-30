@@ -251,6 +251,26 @@ impl Catalog {
         })
     }
 
+    pub fn worn(&self, weapon: &str, paint_index: u32, wear: &str) -> Option<CatalogItem> {
+        let weapons = [weapon.to_owned(), format!("★ {weapon}")];
+        if paint_index == 0 {
+            return weapons.iter().find_map(|name| self.get(name));
+        }
+        let found = weapons.iter().find_map(|weapon| {
+            let start = format!("{weapon} | ");
+            let own = self.skins.range(start.clone()..);
+            own.take_while(|(name, _)| name.starts_with(&start))
+                .filter(|(_, paint)| paint.paint_index == paint_index)
+                .map(|(name, _)| split_name(name))
+                .max_by_key(|name| name.phase.is_some())
+        })?;
+        let exact = with_phase(&format!("{} ({wear})", found.family), found.phase);
+        self.get(&exact).or_else(|| {
+            let others = family_names(&found.family);
+            others.iter().find_map(|name| self.get(name))
+        })
+    }
+
     pub fn variants(&self, item: &CatalogItem) -> Vec<SkinVariant> {
         let names = family_names(&split_name(&item.name).family);
         let known = names.iter().filter_map(|name| self.get(name));
@@ -822,6 +842,53 @@ mod tests {
             names("JÖRMUNGANDR fn"),
             ["AUG | Flame Jörmungandr (Factory New)"]
         );
+    }
+
+    #[test]
+    fn a_worn_skin_is_found_by_weapon_and_paint() {
+        let catalog = catalog_of(
+            &json!([
+                painted("Rifles", "AK-47 | Redline (Field-Tested)", "282", "a"),
+                painted("Rifles", "AK-47 | Redline (Well-Worn)", "282", "a"),
+                painted("Rifles", "AK-47 | Slate (Field-Tested)", "1035", "b"),
+                painted("Rifles", "M4A4 | Redline (Field-Tested)", "282", "c"),
+                painted(
+                    "Gloves",
+                    "★ Sport Gloves | Vice (Field-Tested)",
+                    "10048",
+                    "d"
+                ),
+                doppler("★ Karambit | Doppler (Factory New)", "418", "Phase 1"),
+                doppler("★ Karambit | Doppler (Factory New)", "419", "Phase 2"),
+                skin("Knives", "★ Karambit"),
+            ]),
+            &json!([]),
+        );
+        let worn = |weapon: &str, paint, wear: &str| {
+            let item = catalog.worn(weapon, paint, wear);
+            item.map(|item| item.name)
+        };
+        let found = |name: &str| Some(name.to_owned());
+        assert_eq!(
+            worn("AK-47", 282, "Well-Worn"),
+            found("AK-47 | Redline (Well-Worn)")
+        );
+        assert_eq!(
+            worn("AK-47", 282, "Factory New"),
+            found("AK-47 | Redline (Field-Tested)")
+        );
+        assert_eq!(
+            worn("Sport Gloves", 10048, "Field-Tested"),
+            found("★ Sport Gloves | Vice (Field-Tested)")
+        );
+        assert_eq!(
+            worn("Karambit", 419, "Factory New"),
+            found("★ Karambit | Doppler Phase 2 (Factory New)")
+        );
+        assert_eq!(worn("Karambit", 0, "Factory New"), found("★ Karambit"));
+        assert_eq!(worn("AK-47", 0, "Factory New"), None);
+        assert_eq!(worn("AK-47", 5, "Factory New"), None);
+        assert_eq!(worn("AK", 282, "Field-Tested"), None);
     }
 
     #[test]

@@ -872,8 +872,7 @@ mod tests {
             ticks,
             areas: vec!["Mitte".into()],
             weapons: vec!["AK-47".into()],
-            loads: Vec::new(),
-            thrown: Vec::new(),
+            ..Table::default()
         }
     }
 

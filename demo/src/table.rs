@@ -14,7 +14,7 @@ use crate::DemoError;
 pub const STEP: i32 = 2;
 const BLIND: &str = "player_blind";
 const FLASH_LATE: i32 = 8;
-const PROPS: [&str; 27] = [
+const PROPS: [&str; 36] = [
     "X",
     "Y",
     "Z",
@@ -42,6 +42,15 @@ const PROPS: [&str; 27] = [
     "zoom_lvl",
     "has_helmet",
     "is_airborne",
+    "crosshair_code",
+    "item_def_idx",
+    "weapon_skin_id",
+    "weapon_paint_seed",
+    "weapon_float",
+    "glove_item_idx",
+    "glove_paint_id",
+    "glove_paint_seed",
+    "glove_paint_float",
 ];
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -72,6 +81,17 @@ pub struct Cell {
     pub helmet: bool,
     pub airborne: bool,
     pub load: u16,
+    pub crosshair: u16,
+    pub skin: u16,
+    pub glove: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Paint {
+    pub item: u32,
+    pub paint: u32,
+    pub seed: u32,
+    pub wear_bits: u32,
 }
 
 pub struct Thrown {
@@ -80,6 +100,7 @@ pub struct Thrown {
     pub path: Vec<(i32, [f32; 3])>,
 }
 
+#[derive(Default)]
 pub struct Table {
     pub map: String,
     pub server: Option<String>,
@@ -90,6 +111,8 @@ pub struct Table {
     pub areas: Vec<String>,
     pub weapons: Vec<String>,
     pub loads: Vec<Vec<u32>>,
+    pub crosshairs: Vec<String>,
+    pub paints: Vec<Paint>,
     pub thrown: Vec<Thrown>,
 }
 
@@ -356,13 +379,8 @@ pub fn load(bytes: &[u8]) -> Result<Table, DemoError> {
             .cloned()
             .filter(|name| !name.is_empty()),
         events,
-        players: Vec::new(),
-        ticks: Vec::new(),
-        cells: Vec::new(),
-        areas: Vec::new(),
-        weapons: Vec::new(),
-        loads: Vec::new(),
         thrown: thrown(&flying),
+        ..Table::default()
     };
     fill(&mut table, &output);
     let has_blinds = table.events.iter().any(|event| event.name == BLIND);
@@ -447,10 +465,26 @@ fn fill(table: &mut Table, output: &DemoOutput) {
         zoom,
         helmet,
         airborne,
+        crosshair,
+        item,
+        skin,
+        seed,
+        wear,
+        glove,
+        glove_skin,
+        glove_seed,
+        glove_wear,
     ] = PROPS.map(column);
+    let painted = |[item, paint, seed, wear]: [Column; 4], row: usize| Paint {
+        item: item.number(row) as u32,
+        paint: paint.number(row) as u32,
+        seed: seed.number(row) as u32,
+        wear_bits: wear.float(row).to_bits(),
+    };
     let mut known: HashMap<u64, usize> = HashMap::new();
     let (mut areas, mut weapons) = (Known::<String>::new(), Known::<String>::new());
     let mut loads = Known::<Vec<u32>>::new();
+    let (mut crosshairs, mut paints) = (Known::<String>::new(), Known::<Paint>::new());
     let rows = tick.len();
     for row in 0..rows {
         let Some(id) = id.id(row).filter(|id| *id != 0) else {
@@ -511,11 +545,16 @@ fn fill(table: &mut Table, output: &DemoOutput) {
             helmet: helmet.flag(row),
             airborne: airborne.flag(row),
             load: loads.index(carried),
+            crosshair: crosshairs.index(crosshair.text(row)),
+            skin: paints.index(&painted([item, skin, seed, wear], row)),
+            glove: paints.index(&painted([glove, glove_skin, glove_seed, glove_wear], row)),
         });
     }
     table.areas = areas.all;
     table.weapons = weapons.all;
     table.loads = loads.all;
+    table.crosshairs = crosshairs.all;
+    table.paints = paints.all;
 }
 
 impl Table {

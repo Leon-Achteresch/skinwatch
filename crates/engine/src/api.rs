@@ -13,6 +13,7 @@ pub const COMMANDS: &[&str] = &[
     "search_items",
     "search_skins",
     "get_skin",
+    "worn_skins",
     "open_item",
     "compare_item",
     "item_history",
@@ -128,6 +129,10 @@ impl Engine {
             "get_skin" => {
                 let name: String = arg(args, "name")?;
                 reply(self.get_skin(&name).await?)
+            }
+            "worn_skins" => {
+                let skins: Vec<_> = arg(args, "skins")?;
+                reply(self.worn_skins(&skins))
             }
             "open_item" => {
                 let name: String = arg(args, "name")?;

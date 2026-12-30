@@ -36,6 +36,7 @@ import type { Profile } from '@/bindings/Profile'
 import type { ProfileDraft } from '@/bindings/ProfileDraft'
 import type { Pros } from '@/bindings/Pros'
 import type { Settings } from '@/bindings/Settings'
+import type { ShownSkin } from '@/bindings/ShownSkin'
 import type { SiteDeal } from '@/bindings/SiteDeal'
 import type { SiteWish } from '@/bindings/SiteWish'
 import type { Skin } from '@/bindings/Skin'
@@ -52,6 +53,7 @@ import type { TradeUp } from '@/bindings/TradeUp'
 import type { TradeUpDraft } from '@/bindings/TradeUpDraft'
 import type { Training } from '@/bindings/Training'
 import type { WatchEntry } from '@/bindings/WatchEntry'
+import type { WornSkin } from '@/bindings/WornSkin'
 import { createHttpBackend } from './http'
 import { type ConnectionStatus, getPlatform, host, setConnection } from './platform'
 
@@ -156,6 +158,7 @@ export interface Commands {
   search_items: { args: { query: string; limit: number }; result: CatalogItem[] }
   search_skins: { args: { query: string; limit: number }; result: SkinHit[] }
   get_skin: { args: { name: string }; result: Skin }
+  worn_skins: { args: { skins: WornSkin[] }; result: (ShownSkin | null)[] }
   open_item: { args: { name: string }; result: null }
   compare_item: { args: { name: string; quantity: number }; result: Comparison }
   item_history: { args: { name: string; days: number }; result: History }
