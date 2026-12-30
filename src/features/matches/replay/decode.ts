@@ -36,6 +36,8 @@ interface Header {
   gloves?: [number, number, number | null][]
   agents?: [number, number, number][]
   views?: [tick: number, player: number, place: [right: number, ahead: number, up: number, fov: number], isLeft: boolean][]
+  kicks?: [tick: number, player: number, turn: [pitch: number, yaw: number, pitchSpeed: number, yawSpeed: number, nod: number, shake: number]][]
+  flinches?: [tick: number, player: number, pitch: number][]
 }
 
 export interface Track {

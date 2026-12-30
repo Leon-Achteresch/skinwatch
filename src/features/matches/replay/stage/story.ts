@@ -6,6 +6,7 @@ import { type Flight, type Pose, poseAt, type Recording } from '../decode'
 import { type Facts, factsOf } from './guns'
 import { aimOf, eyesOf } from './posture'
 import { chance } from './puffs'
+import { strayAt } from './recoil'
 
 const FAR = 6_000
 const CALM = 2.4
@@ -198,9 +199,8 @@ export class Story {
     const eyes = eyesOf(pose)
     const hurt = this.recording.hurts?.find(([at, by]) => by === player && at >= tick && at <= tick + 1)
     const victim = hurt ? poseAt(this.recording, round, hurt[2], tick) : null
-    const climb = Math.min(order, 10) * 0.55 * Math.min(1.3, facts.kick)
-    const side = Math.sin(order * 0.55) * Math.min(1, Math.max(0, order - 5) / 6) * 2.4
-    const { ahead, left, up } = aimOf(pose.yaw + side, pose.pitch - climb)
+    const [down, side] = strayAt(this.recording, player, tick) ?? [-Math.min(order, 10) * 0.55 * Math.min(1.3, facts.kick), Math.sin(order * 0.55) * Math.min(1, Math.max(0, order - 5) / 6) * 2.4]
+    const { ahead, left, up } = aimOf(pose.yaw + side, pose.pitch + down)
     const struck = victim ? eyesOf(victim).add(new Vector3(0, 0, hurt![4] ? 0 : -15 + chance(tick) * 6)) : null
     if (struck) ahead.copy(struck).sub(eyes).normalize()
     const isShot = facts.spare === 32

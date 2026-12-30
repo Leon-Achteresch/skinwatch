@@ -19,6 +19,7 @@ import { Lens } from './lens'
 import { Pace } from './pace'
 import { aimOf, type Doing, eyesOf, type Posture, RADIANS, smooth, standing } from './posture'
 import { chance, Puffs } from './puffs'
+import { recoilAt } from './recoil'
 import { Screen } from './screen'
 import { floorOf } from './spread'
 import { lastBefore, type Story } from './story'
@@ -36,13 +37,20 @@ export interface Wish {
   isHeld?: boolean
 }
 
+interface Jolt {
+  pitch: number
+  yaw: number
+  roll: number
+  gun: readonly [pitch: number, yaw: number]
+}
+
 export interface Progress {
   part: number
   isDone: boolean
   hasFailed: boolean
 }
 
-const FOV = 74
+const FOV = 73.74
 const FOV_HANDS = 62
 const FOV_ABOVE = 42
 const NARROW = 1.25
@@ -61,6 +69,8 @@ const NEVER = Infinity
 const WISP = 26
 const TICKS = 64
 const LANDING = 18
+const ROUGH = 303
+const STILL: Jolt = { pitch: 0, yaw: 0, roll: 0, gun: [0, 0] }
 const OVERVIEW = 3_800
 const BACK = new Vector3(0, -1_900, 3_300).normalize()
 const UPWARD = new Vector3(0, 3_300, 1_900).normalize()
@@ -113,6 +123,8 @@ export class Stage {
   private readonly first: FirstPerson
   private readonly witness: Witness
   private readonly eyes = new Matrix4()
+  private readonly stand = new Matrix4()
+  private readonly lift = new Matrix4()
   private readonly muzzle = new Vector3()
   private wardrobe: Wardrobe | 'opening' | null = null
   private ready: (() => void) | null = null
@@ -476,8 +488,7 @@ export class Stage {
     const { facts, sinceShot } = doing
     const moves = this.movesOf(player, pose, tick, doing)
     const { shells } = moves
-    const { ahead, left, up } = aimOf(pose.yaw, pose.pitch)
-    this.eyes.makeBasis(ahead, left, up).setPosition(eyesOf(pose))
+    const ahead = new Vector3().setFromMatrixColumn(this.eyes, 0)
     this.view.root.visible = !this.original(player, pose, tick, moves)
     if (this.view.root.visible) {
       this.view.show(pose, this.holdingOf(player, pose, tick), this.outfitOf(player, pose.helmet), moves)
@@ -538,39 +549,55 @@ export class Stage {
     return strong
   }
 
-  private jolt(player: number, pose: Pose, eyes: Vector3, tick: number) {
-    const facts = factsOf(pose.weapon)
+  private dropped(player: number, pose: Pose, tick: number) {
+    const landed = pose.airborne ? null : this.landedOf(player, tick)
+    const speed = landed === null ? 0 : -(poseAt(this.recording, this.round, player, tick - landed - this.recording.frameTicks)?.vz ?? 0)
+    return speed > ROUGH ? { speed, left: Math.exp((-18 * landed!) / TICKS) } : null
+  }
+
+  private jolt(player: number, pose: Pose, eyes: Vector3, tick: number): Jolt {
+    const shaken = this.tremor(eyes, tick)
+    let [pitch, yaw, roll] = [-shaken * Math.sin(tick * 1.1), shaken * 0.6 * Math.sin(tick * 0.97 + 2), shaken * Math.sin(tick * 0.83 + 1)]
+    const fall = this.dropped(player, pose, tick)
+    if (fall) [pitch, roll] = [pitch + 0.75 * fall.left, roll + fall.speed * 0.013 * fall.left]
+    const recoil = recoilAt(this.recording, player, tick)
+    if (recoil) return { pitch: pitch + recoil.camera[0], yaw: yaw + recoil.camera[1], roll, gun: recoil.gun }
     const shot = this.story.since(this.story.shots[player]!, tick)
-    const kick = shot < 30 && shot <= pose.drawn ? facts.kick * Math.exp(-shot / 5) * smooth(-0.6, 1.4, shot) : 0
-    let [nod, roll] = [kick * 0.5, 0]
+    if (shot < 30 && shot <= pose.drawn) pitch -= factsOf(pose.weapon).kick * Math.exp(-shot / 5) * smooth(-0.6, 1.4, shot) * 0.5
     for (const [at, , victim, damage] of this.recording.hurts ?? []) {
       const since = tick - at
-      if (victim !== player || since < 0 || since > 30) continue
-      const hit = Math.min(1, damage / 50) * Math.exp(-since / 6) * smooth(-0.5, 2, since)
-      nod += hit * 1.6
-      roll += hit * (chance(at) - 0.5) * 5
+      if (victim === player && since >= 0 && since <= 30) pitch -= Math.min(1, damage / 50) * Math.exp(-since / 6) * smooth(-0.5, 2, since) * 1.6
     }
-    const shaken = this.tremor(eyes, tick)
-    nod += shaken * Math.sin(tick * 1.1)
-    roll += shaken * Math.sin(tick * 0.83 + 1)
-    return { nod, roll, sway: shaken * 0.6 * Math.sin(tick * 0.97 + 2) }
+    return { pitch, yaw, roll, gun: [0, 0] }
+  }
+
+  private raise({ pitch, yaw, roll, gun: [down, aside] }: Jolt, eyes: Vector3) {
+    const { ahead, left, up } = aimOf(yaw, pitch)
+    const tilt = new Matrix4().makeRotationAxis(ahead, -roll * RADIANS)
+    this.stand.makeBasis(ahead, left.applyMatrix4(tilt), up.applyMatrix4(tilt)).setPosition(eyes)
+    const share = Math.tan((this.handsFov / 2) * RADIANS) / Math.tan((this.fov / 2) * RADIANS)
+    this.lift.identity()
+    this.lift.elements[1] = Math.tan(aside * RADIANS) * share
+    this.lift.elements[2] = -Math.tan(down * RADIANS) * share
+    this.eyes.multiplyMatrices(this.stand, this.lift)
   }
 
   private fromEyes(player: number, pose: Pose, tick: number, pace: number) {
     const facts = factsOf(pose.weapon)
     const eyes = eyesOf(pose)
-    const { nod, roll, sway } = this.isStill ? { nod: 0, roll: 0, sway: 0 } : this.jolt(player, pose, eyes, tick)
+    const jolt = this.isStill ? STILL : this.jolt(player, pose, eyes, tick)
     const { turn } = this.glass
-    const [yaw, pitch] = [pose.yaw + sway, pose.pitch - nod]
+    const [yaw, pitch] = [pose.yaw + jolt.yaw, pose.pitch + jolt.pitch]
     turn.pitch = Math.max(-89 - pitch, Math.min(89 - pitch, turn.pitch))
     this.isLooking = turn.yaw !== 0 || turn.pitch !== 0
-    this.aim(eyes, yaw + turn.yaw, pitch + turn.pitch, roll)
+    this.aim(eyes, yaw + turn.yaw, pitch + turn.pitch, jolt.roll)
     const seen = aimOf(yaw, pitch).ahead.applyQuaternion(this.camera.quaternion.clone().invert())
     const { x, y } = this.glass.reach
     if (!this.isLooking) this.screen.look.uAim.value.set(0, 0)
     else if (seen.z < 0) this.screen.look.uAim.value.set(seen.x / (-seen.z * x), seen.y / (-seen.z * y))
     else this.screen.look.uAim.value.set(9, 9)
     this.lens(pose.zoom && facts.zooms && !this.isLooking ? (facts.zooms[pose.zoom - 1] ?? facts.zooms.at(-1)!) : FOV, pace)
+    this.raise({ ...jolt, yaw, pitch }, eyes)
   }
 
   private limited(from: Vector3, way: Vector3, far: number) {
@@ -733,9 +760,9 @@ export class Stage {
   private muzzleOf(player: number, isInside: boolean): Vector3 | null {
     const pose = this.poses[player]
     if (isInside && player === this.focus) {
-      const { x, y, z } = this.muzzle
+      const { x, y, z } = this.muzzle.clone().applyMatrix4(this.lift)
       const wider = Math.tan((this.camera.fov / 2) * RADIANS) / Math.tan((this.close.fov / 2) * RADIANS)
-      return new Vector3(x, y * wider, z * wider).applyMatrix4(this.eyes)
+      return new Vector3(x, y * wider, z * wider).applyMatrix4(this.stand)
     }
     const posture = this.postures[player]
     return pose && posture ? new Vector3(...factsOf(pose.weapon).muzzle).applyMatrix4(posture.gun) : null
