@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildRays, type Point3, Rays } from '../world/rays'
-import { Cloud } from './cloud'
+import { Cloud, finish } from './cloud'
 
 const SIZE = 26
 const WIDE = 2_000
@@ -38,7 +38,7 @@ describe('smoke cloud', () => {
   })
 
   it('gets darker inside where the sun has to pass smoke', () => {
-    const { data } = open.filled(EVEN, [0, 0, 1])
+    const { data } = finish(open.filling(EVEN, [0, 0, 1]))
     const sunAt = (index: number) => data[index * 4 + 2]!
     const column = open.puffs.filter(({ x, y }) => x === 0 && y === 0).sort((one, two) => one.z - two.z)
     expect(sunAt(column.at(-1)!.index)).toBeGreaterThan(sunAt(column[0]!.index) * 2)

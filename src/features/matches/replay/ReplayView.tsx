@@ -15,6 +15,7 @@ import { mapName, useMapPicture, useMapPlaces, useWalls, useWorld, viewerPage } 
 import { type Scene, scenesOf, sideOf, TICKS } from '../model'
 import { decode, type Pose, type Recording, type Skin, wornBy } from './decode'
 import { Arms, Banner, Chance, Defusing, Feed, Jump, NamePlate, PLACES, Scoreboard, Squad, squadOf, Vitals } from './hud/Hud'
+import { drawAhead } from './hud/icons'
 import { drawRadar } from './hud/radar'
 import { type Shelf, SkinsDialog } from './hud/Skins'
 import { chanceAt, jumpAt, Rounds, Timeline } from './hud/Timeline'
@@ -173,6 +174,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     const voice = new Sound(isSmall)
     voice.turn(!isQuiet())
     voice.prepare(recording.weapons)
+    void drawAhead(recording)
     sound.current = voice
     let next: Stage | null = null
     try {
@@ -505,7 +507,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
           <div className="absolute inset-x-0 top-0 flex flex-col items-center gap-2">
             <AnimatePresence>
               {change !== null && <Jump key={change} change={change} />}
-              {isFree && !playing && <Held key="held" mode={mode} />}
+              {isFree && !playing && <Held key="held" mode={mode} isTight={change !== null} />}
             </AnimatePresence>
           </div>
           <div className="flex min-w-0 flex-col items-end gap-2">
@@ -711,13 +713,13 @@ const Round = ({ label, className, children, onClick }: { label: string; classNa
 
 const level = (zoom: number) => `${zoom.toFixed(1).replace('.', ',')}×`
 
-const Held = ({ mode }: { mode: CameraMode }) => (
+const Held = ({ mode, isTight }: { mode: CameraMode; isTight: boolean }) => (
   <motion.p
     role="status"
     initial={{ opacity: 0, y: -8 }}
     animate={{ opacity: 1, y: 0 }}
     exit={{ opacity: 0, y: -8 }}
-    className="bg-canvas/78 text-soft flex h-8 items-center gap-3 rounded-full border border-white/8 px-3 text-xs [&_svg]:size-3.5"
+    className={cx('bg-canvas/78 text-soft flex h-8 items-center gap-3 rounded-full border border-white/8 px-3 text-xs [&_svg]:size-3.5', isTight && 'flat:hidden')}
   >
     <span className="text-warn flex items-center gap-1.5 font-semibold">
       <Pause className="fill-current" aria-hidden /> Pause

@@ -1,9 +1,10 @@
-import { AdditiveBlending, DepthTexture, HalfFloatType, LinearFilter, Mesh, NearestFilter, NoBlending, NoToneMapping, OrthographicCamera, type PerspectiveCamera, PlaneGeometry, RGFormat, Scene, ShaderMaterial, type Texture, UnsignedByteType, UnsignedIntType, Vector2, Vector3, Vector4, type WebGLRenderer, WebGLRenderTarget } from 'three'
+import { AdditiveBlending, type Camera, DepthTexture, HalfFloatType, LinearFilter, Mesh, NearestFilter, NoBlending, NoToneMapping, OrthographicCamera, type PerspectiveCamera, PlaneGeometry, RGFormat, Scene, ShaderMaterial, type Texture, UnsignedByteType, UnsignedIntType, Vector2, Vector3, Vector4, type WebGLRenderer, WebGLRenderTarget } from 'three'
 import type { Mark } from '../crosshair'
 import type { Behind } from './puffs'
 
 const CORNERS = 'out vec2 vAt; void main() { vAt = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }'
-const SMOOTHING = 4
+const SMOOTHING = { coarse: 4, fine: 2 } as const
+const SHARPENED = 0.8
 const GLOWS = 4
 const GLOW_PART = 4
 const LEAST_LENS = 0.0001
@@ -104,6 +105,7 @@ const FINISH = /* glsl */ `
   uniform float uGrade;
   uniform float uGrain;
   uniform vec2 uSize;
+  uniform float uSharp;
   uniform float uFlash;
   uniform float uScope;
   uniform float uBlur;
@@ -149,10 +151,29 @@ const FINISH = /* glsl */ `
     }
     return mark;
   }
+  vec3 even(vec2 uv) {
+    vec3 light = max(texture(uWorld, uv).rgb, vec3(0.0));
+    return sqrt(light / (1.0 + max(light.r, max(light.g, light.b))));
+  }
+  vec3 crisp(vec2 uv) {
+    vec2 dot_ = 1.0 / uSize;
+    vec3 mid = even(uv);
+    vec3 up = even(uv + vec2(0.0, dot_.y));
+    vec3 down = even(uv - vec2(0.0, dot_.y));
+    vec3 right = even(uv + vec2(dot_.x, 0.0));
+    vec3 left = even(uv - vec2(dot_.x, 0.0));
+    vec3 low = min(min(up, down), min(left, right));
+    vec3 high = max(max(up, down), max(left, right));
+    vec3 room = max(-min(low, mid) / (4.0 * high + 0.0001), (1.0 - max(high, mid)) / (4.0 * low - 4.0001));
+    float lobe = clamp(max(room.r, max(room.g, room.b)), -0.1875, 0.0) * uSharp;
+    vec3 light = (lobe * (up + down + left + right) + mid) / (4.0 * lobe + 1.0);
+    light *= light;
+    return light / max(1.0 - max(light.r, max(light.g, light.b)), 0.002);
+  }
   void main() {
     vec2 uv = vAt * 0.5 + 0.5;
     vec4 seen = texture(uWorld, uv);
-    vec3 light = seen.rgb;
+    vec3 light = uSharp > 0.0 ? crisp(uv) : seen.rgb;
     float strong = dot(light, vec3(0.2126, 0.7152, 0.0722));
     light *= mix(1.0, texture(uShade, uv).r, uShading * clamp(seen.a, 0.0, 1.0) * (1.0 - smoothstep(0.6, 2.0, strong)));
     light += texture(uGlow, uv).rgb * uGlowing;
@@ -214,6 +235,11 @@ const FINISH = /* glsl */ `
 const plain = (fragmentShader: string, uniforms: ShaderMaterial['uniforms']) =>
   new ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, blending: NoBlending, uniforms, vertexShader: CORNERS, fragmentShader })
 
+interface Buffers {
+  __webglFramebuffer: WebGLFramebuffer
+  __webglMultisampledFramebuffer?: WebGLFramebuffer
+}
+
 export class Screen {
   readonly look = {
     uWorld: { value: null as Texture | null },
@@ -224,6 +250,7 @@ export class Screen {
     uGrade: { value: 1 },
     uGrain: { value: 0 },
     uSize: { value: new Vector2(1, 1) },
+    uSharp: { value: 0 },
     uFlash: { value: 0 },
     uScope: { value: 0 },
     uBlur: { value: 0 },
@@ -241,6 +268,8 @@ export class Screen {
   readonly world: WebGLRenderTarget
   readonly behind: Behind = { uDepth: { value: null }, uLens: { value: new Vector4() }, uIsSoft: { value: 0 } }
   hasExtras = true
+  private needsDepth = false
+  private isAdding = false
   private readonly scene = new Scene()
   private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
   private readonly quad: Mesh<PlaneGeometry, ShaderMaterial>
@@ -255,7 +284,7 @@ export class Screen {
   constructor(private readonly renderer: WebGLRenderer, hasDepth: boolean) {
     const canGlow = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float')
     const type = canGlow ? HalfFloatType : UnsignedByteType
-    this.world = new WebGLRenderTarget(1, 1, { type, samples: SMOOTHING, minFilter: LinearFilter, magFilter: LinearFilter, resolveDepthBuffer: false })
+    this.world = new WebGLRenderTarget(1, 1, { type, samples: SMOOTHING.coarse, minFilter: LinearFilter, magFilter: LinearFilter, resolveDepthBuffer: false })
     this.glows = canGlow ? Array.from({ length: GLOWS }, () => new WebGLRenderTarget(1, 1, { type, depthBuffer: false })) : []
     if (hasDepth && canGlow) {
       this.world.depthTexture = new DepthTexture(1, 1, UnsignedIntType)
@@ -271,11 +300,23 @@ export class Screen {
     this.quad = new Mesh(new PlaneGeometry(2, 2), this.finish)
     this.quad.frustumCulled = false
     this.scene.add(this.quad)
+    const { shadowMap } = renderer
+    const cast = shadowMap.render.bind(shadowMap)
+    shadowMap.render = (...all) => {
+      cast(...all)
+      if (this.isAdding) this.world.samples = 0
+    }
   }
 
-  resize(width: number, height: number) {
+  resize(width: number, height: number, isFine: boolean) {
     const [wide, tall] = [Math.max(1, Math.round(width)), Math.max(1, Math.round(height))]
+    const samples = isFine ? SMOOTHING.fine : SMOOTHING.coarse
+    if (this.world.samples !== samples) {
+      this.world.samples = samples
+      this.world.dispose()
+    }
     this.world.setSize(wide, tall)
+    this.look.uSharp.value = wide < this.look.uSize.value.x ? SHARPENED : 0
     for (const shade of this.shades) shade.setSize(Math.ceil(wide / 2), Math.ceil(tall / 2))
     for (const [level, glow] of this.glows.entries()) glow.setSize(Math.max(1, Math.ceil(wide / (GLOW_PART << level))), Math.max(1, Math.ceil(tall / (GLOW_PART << level))))
   }
@@ -304,14 +345,37 @@ export class Screen {
   }
 
   begin(hasDepth: boolean) {
-    this.world.resolveDepthBuffer = this.isDeep && hasDepth
+    this.needsDepth = this.isDeep && hasDepth
     this.renderer.setRenderTarget(this.world)
+  }
+
+  add(scene: Scene, camera: Camera) {
+    const { samples } = this.world
+    this.isAdding = true
+    this.renderer.render(scene, camera)
+    this.isAdding = false
+    this.world.samples = samples
+  }
+
+  private settle(isDepth: boolean) {
+    const { renderer, world } = this
+    const { state } = renderer
+    const gl = renderer.getContext() as WebGL2RenderingContext
+    const { __webglFramebuffer: whole, __webglMultisampledFramebuffer: sampled } = renderer.properties.get(world) as Buffers
+    if (!sampled) return
+    state.bindFramebuffer(gl.READ_FRAMEBUFFER, sampled)
+    state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, whole)
+    if (!isDepth) gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.DEPTH_ATTACHMENT])
+    gl.blitFramebuffer(0, 0, world.width, world.height, 0, 0, world.width, world.height, isDepth ? gl.DEPTH_BUFFER_BIT : gl.COLOR_BUFFER_BIT, gl.NEAREST)
+    state.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+    state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
   }
 
   darken({ fov, aspect, near, far, view }: PerspectiveCamera, shading: number) {
     const { uIsSoft, uLens } = this.behind
     this.look.uShading.value = uIsSoft.value = 0
-    if (!this.shade || !this.soften || !this.world.resolveDepthBuffer) return
+    if (!this.shade || !this.soften || !this.needsDepth) return
+    this.settle(true)
     const [first, second] = this.shades as [WebGLRenderTarget, WebGLRenderTarget]
     const tall = Math.max(LEAST_LENS, Math.tan((fov * Math.PI) / 360))
     const zoom = view?.enabled ? view.fullHeight / view.height : 1
@@ -324,12 +388,12 @@ export class Screen {
     this.pass(this.soften, second, first)
     this.look.uShade.value = second.texture
     this.look.uShading.value = shading
-    this.world.resolveDepthBuffer = false
     this.renderer.setRenderTarget(this.world)
   }
 
   end() {
     const { renderer, glows, look } = this
+    this.settle(false)
     look.uGlowing.value = 0
     if (this.hasExtras && glows.length) {
       const mapping = renderer.toneMapping

@@ -3,12 +3,14 @@ import { SunLight } from 'three/addons/lights/SunLight.js'
 import { LIGHT_SCALE } from './light'
 import { LAYERS, type Mood, moodOf } from './moods'
 import { type RayData, Rays } from './rays'
+import { Shade } from './shade'
 import { type Air, airOf, type Around, mapMaterial } from './shading'
 import { newSky } from './sky'
 import { SURFACE_PIXELS, type SurfaceData } from './surfaces'
 import type { MapShape, News } from './worker'
 
 export const SHADOW_REACH = 1_700
+const SHADOW_PIXELS = { large: 2_208, small: 1_104 } as const
 const PROBE = 96
 const HIGH = 100_000
 
@@ -31,6 +33,7 @@ export class World {
   readonly mood: Mood
   readonly air: Air
   readonly sun: SunLight
+  private readonly shade = new Shade()
   readonly group = new Group()
   readonly time = { value: 0 }
   readonly detail: { value: DataArrayTexture | null } = { value: null }
@@ -52,11 +55,12 @@ export class World {
     this.sun = new SunLight(new Color(...sunlight), Math.PI)
     this.sun.position.set(...sun)
     this.sun.castShadow = true
-    this.sun.shadow.mapSize.set(hasShadows ? 2_048 : 1_024, hasShadows ? 2_048 : 1_024)
-    this.sun.shadow.camera.far = SHADOW_REACH
-    this.sun.shadow.normalBias = 1.1
-    this.sun.shadow.radius = 1.6
-    this.sun.shadow.bias = -0.0004
+    this.sun.shadow = this.shade
+    this.shade.mapSize.setScalar(hasShadows ? SHADOW_PIXELS.large : SHADOW_PIXELS.small)
+    this.shade.camera.far = SHADOW_REACH
+    this.shade.normalBias = 1.1
+    this.shade.radius = 1.6
+    this.shade.bias = -0.0004
     this.sky = newSky(this.mood, this.air, this.detail, this.time)
     this.group.add(this.sky)
     scene.add(this.group, this.sun)
@@ -107,6 +111,11 @@ export class World {
       this.group.add(mesh)
     }
     this.isShown = true
+    this.renew()
+  }
+
+  renew() {
+    this.shade.renew()
   }
 
   private measure({ position, normal, light }: MapShape) {

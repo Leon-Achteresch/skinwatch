@@ -3,7 +3,7 @@ import { addressOf, VIEWER_DATA } from '../asset-layout'
 import { readData, type Params, type PassInputs } from '../data/catalog'
 import { COMPOSITE_SIZE } from '../limits'
 import { evalExpr, vec, type ExprContext, type Instr, type Value } from './composite-expr'
-import { disposeMaterial } from '../viewer/dispose'
+import { disposeTextures } from '../viewer/dispose'
 
 export type { ExprContext }
 export type Wrap = [THREE.Wrapping, THREE.Wrapping]
@@ -120,7 +120,7 @@ class CompositePass {
   }
 
   settle(): void {
-    disposeMaterial(this.material)
+    disposeTextures(this.material)
     this.quad.geometry.dispose()
     for (const d of this.disposers) d()
   }

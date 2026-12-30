@@ -1,7 +1,7 @@
 import { FloatType } from 'three'
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js'
 import type { Strip } from 'viewer/lib/viewer/textures'
-import { floatsOf, STRIP } from './strips'
+import { floatsOf, rowsOf } from './strips'
 
 const AS_STORED: ImageBitmapOptions = { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }
 
@@ -16,10 +16,11 @@ async function pictureOf(file: Blob, largest: number) {
 
 async function cut(picture: ImageBitmap): Promise<Strip[]> {
   const { width, height } = picture
-  if (height <= STRIP) return [{ width, height, data: picture }]
-  const strips = await Promise.all(Array.from({ length: Math.ceil(height / STRIP) }, async (_, row) => {
-    const tall = Math.min(STRIP, height - row * STRIP)
-    return { width, height: tall, data: await createImageBitmap(picture, 0, row * STRIP, width, tall, AS_STORED) }
+  const rows = rowsOf(width)
+  if (height <= rows) return [{ width, height, data: picture }]
+  const strips = await Promise.all(Array.from({ length: Math.ceil(height / rows) }, async (_, strip) => {
+    const tall = Math.min(rows, height - strip * rows)
+    return { width, height: tall, data: await createImageBitmap(picture, 0, strip * rows, width, tall, AS_STORED) }
   }))
   picture.close()
   return strips

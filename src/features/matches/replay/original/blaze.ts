@@ -1,5 +1,6 @@
 import { type BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type Material, Matrix4, PointLight, Quaternion, Vector3 } from 'three'
-import { chance, type Behind, nothingBehind, type Rgb } from '../stage/puffs'
+import { chance } from '../stage/chance'
+import { type Behind, nothingBehind, type Rgb } from '../stage/puffs'
 import type { Around } from '../world/shading'
 import { burn, type Hearth as Sink, type Hold, shotsOf, type View } from './fire'
 import { Flames } from './flames'

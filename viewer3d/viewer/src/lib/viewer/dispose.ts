@@ -10,7 +10,18 @@ export function disposeMaterial(material: THREE.Material): void {
   disposeMaterials([material])
 }
 
+export function disposeTextures(material: THREE.Material): void {
+  for (const t of texturesOf([material])) t.dispose()
+}
+
 export function disposeMaterials(materials: Iterable<THREE.Material>): void {
+  const all = [...materials]
+  const textures = texturesOf(all)
+  for (const m of all) m.dispose()
+  for (const t of textures) t.dispose()
+}
+
+function texturesOf(materials: Iterable<THREE.Material>): Set<THREE.Texture> {
   const textures = new Set<THREE.Texture>()
   const take = (v: unknown) => { if (v instanceof THREE.Texture && !v.isRenderTargetTexture) textures.add(v) }
   for (const m of materials) {
@@ -22,7 +33,6 @@ export function disposeMaterials(materials: Iterable<THREE.Material>): void {
         else take(u.value)
       }
     }
-    m.dispose()
   }
-  for (const t of textures) t.dispose()
+  return textures
 }

@@ -1,4 +1,4 @@
-import { type BufferGeometry, Euler, Group, type Material, Matrix4, type MeshPhysicalMaterial, SkinnedMesh, Vector3 } from 'three'
+import { type BufferGeometry, Euler, Group, type Material, Matrix4, type MeshPhysicalMaterial, SkinnedMesh, Sphere, Vector3 } from 'three'
 import type { Pose as Standing, Seat } from '../decode'
 import { RADIANS, smooth } from '../stage/posture'
 import { gripOf, type Hold } from './fire'
@@ -8,6 +8,7 @@ import { type Deeds, perform, playsOf } from './script'
 import type { Dressed } from './wardrobe'
 
 const SAME = new Matrix4()
+const NOWHERE = new Sphere()
 const KEPT = 14
 const STEP = 70
 const LAG = 1.6
@@ -44,6 +45,7 @@ export function meshOf(geometry: BufferGeometry, material: Material, binding: Bi
   const mesh = new SkinnedMesh(geometry, material)
   mesh.bindMode = 'detached'
   mesh.bind(binding.palette, SAME)
+  mesh.boundingSphere = NOWHERE
   mesh.frustumCulled = false
   mesh.matrixAutoUpdate = false
   return mesh

@@ -15,11 +15,6 @@ export interface Behind {
 
 export const nothingBehind = (): Behind => ({ uDepth: { value: null }, uLens: { value: new Vector4() }, uIsSoft: { value: 0 } })
 
-export const chance = (seed: number) => {
-  const value = Math.sin(seed * 127.1 + 311.7) * 43_758.5453
-  return value - Math.floor(value)
-}
-
 export class Puffs {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>
   private readonly center: Float32Array

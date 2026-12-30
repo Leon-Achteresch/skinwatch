@@ -1,10 +1,10 @@
 import { Vector3 } from 'three'
 import type { Rays } from '../world/rays'
 import type { Flight, GrenadeKind, Pose } from '../decode'
+import { chance } from './chance'
 import { beepSince, burstOf } from './effects'
 import { factsOf } from './guns'
 import { eyesOf } from './posture'
-import { chance } from './puffs'
 import { lastBefore, type Story } from './story'
 
 export type SoundName =

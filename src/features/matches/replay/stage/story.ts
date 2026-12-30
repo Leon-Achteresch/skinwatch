@@ -3,9 +3,9 @@ import type { MatchKill } from '@/bindings/MatchKill'
 import type { MatchReport } from '@/bindings/MatchReport'
 import type { Rays } from '../world/rays'
 import { type Flight, type Pose, poseAt, type Recording } from '../decode'
+import { chance } from './chance'
 import { type Facts, factsOf } from './guns'
 import { aimOf, eyesOf } from './posture'
-import { chance } from './puffs'
 import { strayAt } from './recoil'
 
 const FAR = 6_000
@@ -15,6 +15,8 @@ const CLEARING = 0.4
 const DEFUSES = 17
 const SCORCH = { damage: 9, reach: 260, ticks: 460 }
 const BLAST = 6
+const GLANCE = 0.5
+const GLANCES = 16
 
 export interface Hit {
   at: Vector3
@@ -127,6 +129,12 @@ export class Story {
       this.lives.set(key, span)
     }
     return span
+  }
+
+  soon(round: number, player: number, tick: number): Pose[] {
+    const { recording } = this
+    const ahead = Array.from({ length: GLANCES }, (_, glance) => poseAt(recording, round, player, tick + (glance + 1) * GLANCE * recording.ticksPerSecond))
+    return ahead.filter((pose) => !!pose?.alive) as Pose[]
   }
 
   poseOf(round: number, player: number, tick: number): Pose | null {

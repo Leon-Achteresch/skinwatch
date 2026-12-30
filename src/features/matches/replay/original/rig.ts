@@ -1,15 +1,28 @@
-import { Bone, Quaternion, Skeleton, Vector3 } from 'three'
+import { Bone, DataTexture, FloatType, Quaternion, RGBAFormat, Skeleton, Vector3 } from 'three'
 import type { ArmsSkeleton } from 'viewer/lib/viewer/skeleton'
 import { attach, type Pose, STRIDE } from './motion'
 
-class Palette extends Skeleton {
+const IN_FLIGHT = 3
+
+export class Palette extends Skeleton {
+  private readonly waiting: DataTexture[]
+
   constructor(count: number) {
     super(Array.from({ length: count }, () => new Bone()))
     this.computeBoneTexture()
+    const { data, width, height } = this.boneTexture!.image
+    this.waiting = Array.from({ length: IN_FLIGHT - 1 }, () => new DataTexture(data, width, height, RGBAFormat, FloatType))
   }
 
   override update() {
-    this.boneTexture!.needsUpdate = true
+    this.waiting.push(this.boneTexture!)
+    this.boneTexture = this.waiting.shift()!
+    this.boneTexture.needsUpdate = true
+  }
+
+  override dispose() {
+    super.dispose()
+    for (const texture of this.waiting) texture.dispose()
   }
 }
 

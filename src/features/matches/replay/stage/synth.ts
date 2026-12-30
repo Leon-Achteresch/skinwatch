@@ -1,8 +1,15 @@
+import { chance } from './chance'
 import type { SoundName } from './cues'
-import { factsOf } from './guns'
-import { chance } from './puffs'
+import type { Facts } from './guns'
 
 export type Wave = Float32Array<ArrayBuffer>
+
+export interface Order {
+  sound: SoundName
+  weapon: string
+  variant: number
+  facts: Pick<Facts, 'kick' | 'quiet' | 'spare' | 'hold'>
+}
 
 const TAU = Math.PI * 2
 const PEAK = 0.92
@@ -36,8 +43,7 @@ function filter(rate: number) {
 type Voice = (time: number, white: number) => number
 type Recipe = (rate: number, seed: number) => { seconds: number; voice: Voice; drive?: number }
 
-function gun(weapon: string): Recipe {
-  const { kick, quiet, spare, hold } = factsOf(weapon)
+function gun(weapon: string, { kick, quiet, spare, hold }: Order['facts']): Recipe {
   const own = [...weapon].reduce((sum, letter) => sum + letter.charCodeAt(0), 0)
   const shift = 0.92 + chance(own) * 0.16
   const isShot = spare === 32
@@ -184,9 +190,10 @@ const RECIPES: Record<Exclude<SoundName, 'shot'>, Recipe> = {
 const VARIANTS: Partial<Record<SoundName, number>> = { shot: 3, step: 5, impact: 3, bounce: 3, burn: 3, hit: 3 }
 
 export const variantsOf = (sound: SoundName) => VARIANTS[sound] ?? 1
+export const SOUNDS = Object.keys(RECIPES) as SoundName[]
 
-export function waveOf(sound: SoundName, weapon: string, variant: number, rate: number): Wave {
-  const recipe = sound === 'shot' ? gun(weapon) : RECIPES[sound]
+export function waveOf({ sound, weapon, variant, facts }: Order, rate: number): Wave {
+  const recipe = sound === 'shot' ? gun(weapon, facts) : RECIPES[sound]
   const seed = variant * 31.7 + sound.length * 5.3 + weapon.length
   const random = randomOf(seed)
   const { seconds, voice, drive } = recipe(rate, seed)

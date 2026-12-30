@@ -1,7 +1,7 @@
 import type { Strip } from 'viewer/lib/viewer/textures'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Pictures } from './pictures'
-import { floatsOf, STRIP } from './strips'
+import { floatsOf, rowsOf } from './strips'
 
 class Helper {
   static all: Helper[] = []
@@ -71,6 +71,36 @@ test('dieselbe Datei kommt gleichzeitig nur einmal aus dem Netz, eine fehlende m
   expect(fetched).toEqual(['fehlt', 'rost', 'rost'])
 })
 
+test('je Bild bekommt die Grafikkarte nur kurz Nachschub, danach geht es im nächsten Bild weiter', async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+  const pictures = new Pictures()
+  pictures.isHurried = false
+  let done = 0
+  const fill = async () => {
+    for (let index = 0; index < 5; index++) {
+      await pictures.turn(strip(128))
+      clock.mockReturnValue(performance.now() + 1)
+      done++
+    }
+  }
+  const filled = fill()
+  const seen: number[] = []
+  while (done < 5) {
+    frame()
+    await settled()
+    seen.push(done)
+  }
+  await filled
+  expect(seen).toEqual([2, 4, 5])
+  expect(frames).toHaveLength(0)
+  clock.mockRestore()
+})
+
+test('Streifen sind immer ähnlich groß, egal wie breit das Bild ist', () => {
+  expect([256, 512, 1024, 2048, 4096].map((width) => width * rowsOf(width))).toEqual(Array(5).fill(2048 * 128))
+  expect(rowsOf(2 ** 20)).toBe(1)
+})
+
 test('je Bild wandert nur eine begrenzte Menge auf die Grafikkarte, Kleines zuerst', async () => {
   const pictures = new Pictures()
   pictures.isHurried = false
@@ -106,13 +136,15 @@ test('beim Schließen bleibt nichts hängen', async () => {
 })
 
 test('Positionskarten werden gedreht, ausgedünnt und in Streifen geteilt', () => {
-  const [wide, high] = [4, STRIP + 2]
+  const wide = 512
+  const rows = rowsOf(wide * 4)
+  const high = rows + 2
   const data = new Float32Array(wide * high * 4).map((_, at) => Math.floor(at / 4))
   const full = floatsOf(data, wide, high, 4096)
-  expect(full.map(({ width, height }) => [width, height])).toEqual([[4, STRIP], [4, 2]])
+  expect(full.map(({ width, height }) => [width, height])).toEqual([[wide, rows], [wide, 2]])
   expect((full[0]!.data as Float32Array)[0]).toBe((high - 1) * wide)
-  expect((full[1]!.data as Float32Array).at(-1)).toBe(3)
-  const [half] = floatsOf(data, wide, high, high / 2)
-  expect([half!.width, half!.height]).toEqual([2, high / 2])
+  expect((full[1]!.data as Float32Array).at(-1)).toBe(wide - 1)
+  const [half] = floatsOf(data, wide, high, wide / 2)
+  expect([half!.width, half!.height]).toEqual([wide / 2, high / 2])
   expect([...(half!.data as Float32Array).subarray(0, 8)]).toEqual([...Array(4).fill((high - 1) * wide), ...Array(4).fill((high - 1) * wide + 2)])
 })

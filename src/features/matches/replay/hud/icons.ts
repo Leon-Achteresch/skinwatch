@@ -1,3 +1,4 @@
+import type { Recording } from '../decode'
 import { isKnown, modelOf } from '../stage/guns'
 
 export interface Icon {
@@ -84,4 +85,11 @@ export function iconOf(weapon: string): Icon | null {
     icons.set(name, icon)
   }
   return icon
+}
+
+export async function drawAhead({ weapons, loads = [] }: Recording) {
+  for (const weapon of new Set([...weapons, ...loads.flat().map((id) => ITEMS[id] ?? '')])) {
+    iconOf(weapon)
+    await new Promise((done) => setTimeout(done))
+  }
 }

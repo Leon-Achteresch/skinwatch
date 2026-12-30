@@ -1,19 +1,21 @@
-import { CanvasTexture, Color, type DataArrayTexture, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, type MeshStandardMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three'
+import { CanvasTexture, Color, type DataArrayTexture, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, type MeshStandardMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3 } from 'three'
 import type { Point3, Rays } from '../world/rays'
 import { type Air, type Around, newAround, thingMaterial } from '../world/shading'
 import type { Flight, Pose } from '../decode'
 import { Blasts, type Powder } from '../original/blast'
 import { Carpet, type Ground } from '../original/ground'
 import { Beams } from './beams'
+import { chance } from './chance'
 import { Cloud, type Light, type Puff } from './cloud'
 import { type Facts, modelOf } from './guns'
 import { smooth } from './posture'
-import { type Behind, chance, Puffs, type Rgb } from './puffs'
+import { type Behind, Puffs, type Rgb } from './puffs'
 import { grownBy, type Hole, leftOf, type Smokes } from './smoke'
 import { type Cell, floorOf, spreadFire } from './spread'
 import type { Hit, Story } from './story'
 
 const MARKS = 900
+const HOLE = 96
 const BURNS = 720
 const BURNT = 640
 const TRACER = 150
@@ -92,19 +94,38 @@ function soot(): CanvasTexture {
   return new CanvasTexture(canvas)
 }
 
+function roughEdge(seed: number) {
+  const waves = Array.from({ length: 9 }, (_, wave) => [wave + 2, chance(seed + wave) * 6.3, (chance(seed * 1.7 + wave) - 0.2) / (wave + 2)] as const)
+  return (turn: number) => waves.reduce((sum, [many, from, strong]) => sum + Math.sin(turn * many + from) * strong, 0)
+}
+
 function holeTexture(): CanvasTexture {
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 64
+  canvas.width = canvas.height = HOLE
   const paint = canvas.getContext('2d')!
-  const ring = paint.createRadialGradient(32, 32, 4, 32, 32, 30)
-  ring.addColorStop(0, 'rgba(8,7,6,0.98)')
-  ring.addColorStop(0.24, 'rgba(14,12,10,0.95)')
-  ring.addColorStop(0.36, 'rgba(120,108,92,0.62)')
-  ring.addColorStop(0.62, 'rgba(70,62,52,0.3)')
-  ring.addColorStop(1, 'rgba(40,36,30,0)')
-  paint.fillStyle = ring
-  paint.fillRect(0, 0, 64, 64)
-  return new CanvasTexture(canvas)
+  const picture = paint.createImageData(HOLE, HOLE)
+  const [chipped, sunken, core] = [roughEdge(3), roughEdge(23), roughEdge(11)]
+  for (let spot = 0; spot < HOLE * HOLE; spot++) {
+    const across = (((spot % HOLE) + 0.5) / HOLE) * 2 - 1
+    const up = ((Math.floor(spot / HOLE) + 0.5) / HOLE) * 2 - 1
+    const far = Math.hypot(across, up)
+    const turn = Math.atan2(up, across)
+    const grain = chance(spot * 1.31) - 0.5
+    const edge = 0.56 + chipped(turn) * 0.3 + grain * 0.02
+    const slope = 0.34 + sunken(turn) * 0.16
+    const middle = 0.17 + core(turn) * 0.09
+    const chip = 1 - smooth(edge - 0.03, edge + 0.03, far)
+    const deep = 1 - smooth(middle - 0.03, middle + 0.05, far)
+    const plaster = 0.8 - (1 - smooth(slope - 0.12, slope + 0.1, far)) * 0.34 - smooth(edge - 0.16, edge - 0.02, far) * chip * 0.12 + grain * 0.12
+    const tone = (plaster + (0.05 - plaster) * deep) * 255
+    const dust = Math.max(0, 1 - far) ** 1.6 * (0.36 + grain * 0.21)
+    picture.data.set([tone, tone * 0.95, tone * 0.88, Math.max(chip * 0.96, dust) * 255], spot * 4)
+  }
+  paint.putImageData(picture, 0, 0)
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = SRGBColorSpace
+  texture.anisotropy = 8
+  return texture
 }
 
 export const isTraced = ({ hold, quiet, spare, gap }: Facts, order: number) => !quiet && (hold === 'pistol' || spare < 40 || spare > 150 || gap > 8 || order % EACH === 0)
@@ -205,7 +226,7 @@ export class Effects {
         const { at, normal, isWall } = hit
         if (!isWall || this.markTicks.length >= MARKS) continue
         this.marks.setColorAt(this.markTicks.length, tone.setScalar(this.dimOf(hit)))
-        const size = 2.6 + chance(tick + index * 3.7) * 1.5
+        const size = 3.8 + chance(tick + index * 3.7) * 2.2
         turn.setFromUnitVectors(Z, normal).multiply(new Quaternion().setFromAxisAngle(Z, chance(tick * 1.7 + index) * 6.3))
         matrix.compose(at.clone().addScaledVector(normal, 0.12), turn, new Vector3(size, size, 1))
         this.marks.setMatrixAt(this.markTicks.length, matrix)
@@ -504,7 +525,7 @@ export class Effects {
       }
       if (kind === 'smoke' && burst - tick < TICKS) {
         const cloud = this.cloudOf(flight)
-        if (this.isDeep && burst - tick < READY) this.smoke?.prepare(cloud, this.shineAt, this.sun)
+        if (this.isDeep && burst - tick < READY) this.smoke?.brew(cloud, this.shineAt, this.sun)
       }
       if (tick < burst || (flight.until === null && (kind === 'smoke' || kind === 'fire'))) continue
       const time = tick - burst

@@ -1,4 +1,4 @@
-import { ACESFilmicToneMapping, AdditiveBlending, Color, CustomBlending, GridHelper, Group, type Material, Matrix4, OneFactor, OneMinusSrcAlphaFactor, PCFShadowMap, PerspectiveCamera, PMREMGenerator, PointLight, Scene, SkinnedMesh, SrcAlphaFactor, type Texture, Vector3, WebGLRenderer, ZeroFactor } from 'three'
+import { ACESFilmicToneMapping, AdditiveBlending, Color, CustomBlending, Frustum, GridHelper, Group, type Material, Matrix4, OneFactor, OneMinusSrcAlphaFactor, PCFShadowMap, PerspectiveCamera, PMREMGenerator, PointLight, Scene, SkinnedMesh, Sphere, SrcAlphaFactor, type Texture, Vector3, WebGLRenderer, ZeroFactor } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { SunLight } from 'three/addons/lights/SunLight.js'
 import type { MatchReport } from '@/bindings/MatchReport'
@@ -14,6 +14,7 @@ import { inWorld, newAround, newDyes, SOLID, thingMaterial } from '../world/shad
 import { newSky } from '../world/sky'
 import type { News, Task } from '../world/worker'
 import { World } from '../world/world'
+import { chance } from './chance'
 import { Effects } from './effects'
 import { type Fall, fallen, simulate } from './fall'
 import { Figure, type Holding, OVERHEAD } from './figure'
@@ -22,7 +23,7 @@ import { Lens } from './lens'
 import { Pace } from './pace'
 import { lifted, type Name } from './names'
 import { aimOf, type Doing, eyesOf, type Posture, RADIANS, smooth, standing } from './posture'
-import { chance, Puffs } from './puffs'
+import { Puffs } from './puffs'
 import { recoilAt } from './recoil'
 import { HITS, Screen } from './screen'
 import { Smokes } from './smoke'
@@ -86,7 +87,8 @@ const UPWARD = new Vector3(0, 3_300, 1_900).normalize()
 const ROOM = { side: 0.8, top: 0.66, bottom: 0.72 }
 const SHARP = { small: 1.5, large: 2 }
 const SHOWN = { small: 3, large: 2 }
-const MOST_PIXELS = 3_300_000
+const MOST_PIXELS = { fine: 1_900_000, coarse: 3_300_000 } as const
+const FINE = 1.5
 const MOST_SHOWN = 8_300_000
 const WIDE = 0.72
 const BEHIND = Math.hypot(112, 22)
@@ -102,6 +104,8 @@ const EMPTY = new Color(...SOLID)
 const SCOPING = [4, 8, 12, 16] as const
 const BURNING = 4
 const PAIR = 'weapon_elite'
+const AROUND = { up: 36, reach: 170 } as const
+const [TALL, LARGE] = [72, 480]
 const AGENTS = { t: 5036, ct: 5037 } as const
 const HARD = { blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: ZeroFactor } as const
 const CLEAR = { ...HARD, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor } as const
@@ -172,6 +176,8 @@ export class Stage {
   private readonly screen: Screen
   private readonly glass: Lens
   private readonly pace = new Pace(() => (this.isStale = true))
+  private readonly sight = new Frustum()
+  private readonly ball = new Sphere(new Vector3(), AROUND.reach)
   private environment!: Texture
   private readonly resize: ResizeObserver
   private readonly keys = new Set<string>()
@@ -206,6 +212,7 @@ export class Stage {
     this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
     this.screen = new Screen(this.renderer, !isSmall)
     const { renderer, scene, inner } = this
+    renderer.debug.checkShaderErrors = import.meta.env.DEV
     renderer.toneMapping = ACESFilmicToneMapping
     renderer.toneMappingExposure = EXPOSURE
     renderer.shadowMap.enabled = true
@@ -244,6 +251,7 @@ export class Stage {
     window.addEventListener('blur', this.release)
     this.resize = new ResizeObserver(() => (this.isStale = true))
     this.resize.observe(canvas.parentElement ?? canvas)
+    if (this.isFine) this.pace.level = 1
     this.fit()
     this.ask({ paint: true })
   }
@@ -297,17 +305,21 @@ export class Stage {
     return 1 / step
   }
 
+  private get isFine() {
+    return !this.isSmall && devicePixelRatio >= FINE
+  }
+
   private fit() {
     this.isStale = false
     const { clientWidth, clientHeight } = this.canvas.parentElement ?? this.canvas
     if (!clientWidth || !clientHeight) return
-    const { screen, pace, renderer } = this
+    const { screen, pace, renderer, isFine } = this
     const size = this.isSmall ? 'small' : 'large'
     const shown = Math.min(devicePixelRatio, SHOWN[size], Math.sqrt(MOST_SHOWN / (clientWidth * clientHeight)))
-    const sharp = Math.min(shown, SHARP[size], Math.sqrt(MOST_PIXELS / (clientWidth * clientHeight))) * pace.look.share
+    const sharp = Math.min(shown, SHARP[size], Math.sqrt(MOST_PIXELS[isFine ? 'fine' : 'coarse'] / (clientWidth * clientHeight))) * pace.look.share
     renderer.setDrawingBufferSize(clientWidth, clientHeight, shown)
     renderer.getDrawingBufferSize(screen.look.uSize.value)
-    screen.resize(clientWidth * sharp, clientHeight * sharp)
+    screen.resize(clientWidth * sharp, clientHeight * sharp, isFine)
     screen.hasExtras = pace.look.hasExtras
     this.camera.aspect = this.close.aspect = clientWidth / clientHeight
     this.close.fov = this.widened(this.handsFov)
@@ -448,20 +460,28 @@ export class Stage {
     if (!pose || tick < first) return figure.hide()
     const isAlive = pose.alive || tick <= end
     const last = isAlive ? pose : (poseAt(this.recording, this.round, player, end) ?? pose)
-    const outside = this.wardrobe instanceof Wardrobe ? this.cast.show(this.wardrobe, this.round, player, last, tick, isAlive ? null : end, this.sideOf(player), this.world.rays) : null
+    const isSeen = !this.isOpen || player === focus || player === this.killer || this.isInSight(last)
+    const isOwn = player === focus && (mode === 'eyes' || (mode === 'fly' && this.camera.position.distanceTo(eyesOf(pose)) < INSIDE))
+    const isLarge = isSeen && !isOwn && TALL / (this.unit * this.camera.position.distanceTo(eyesOf(last))) > LARGE / devicePixelRatio
+    const outside = this.wardrobe instanceof Wardrobe ? this.cast.show(this.wardrobe, this.round, player, last, tick, isAlive ? null : end, this.sideOf(player), this.world.rays, isSeen, isLarge) : null
+    if (!isSeen) return figure.hide()
     this.outsides[player] = outside
     const fall = isAlive || outside ? null : this.fallOf(player, end)
     if (!isAlive && !fall && !outside) return figure.hide()
     const posture = outside?.posture ?? (fall ? fallen(fall, tick) : standing(pose, this.doingOf(player, pose, tick), this.world.rays))
     this.postures[player] = posture
     const { x, y, z } = posture.at.chest
-    this.world.around(x, y, z, figure.near, pace)
-    const isOwn = player === focus && (mode === 'eyes' || (mode === 'fly' && this.camera.position.distanceTo(eyesOf(pose)) < INSIDE))
+    this.world.around(x, y, z, figure.near, figure.root.visible ? pace : 1)
     const isFoe = isAlive && player !== focus && (!!foes?.includes(player) || player === this.killer)
     figure.show(posture, { side: this.sideOf(player), helmet: pose.helmet }, this.holdingOf(player, last, tick), {
       isAlive, isUnseen: isOwn && (isAlive || this.isAt(posture)), hasLabel: isAbove || isFoe || (player !== focus && (seesThrough || mode !== 'eyes')), hasRing: isAbove, isFocused: player === focus, isFoe, isGhost: (seesThrough || isAbove || isFoe) && !isOwn,
       unit: this.unit, away: this.camera.position.distanceTo(posture.at.pelvis), yaw: pose.yaw * RADIANS,
     }, outside)
+  }
+
+  private isInSight({ x, y, z }: Pose) {
+    this.ball.center.set(x, y, z + AROUND.up)
+    return this.sight.intersectsSphere(this.ball)
   }
 
   private isAt({ at }: Posture) {
@@ -471,7 +491,8 @@ export class Stage {
   private label(tick: number, isOpen: boolean, pace: number) {
     const { camera, canvas } = this
     const shown = this.figures.filter((figure) => {
-      const { label } = figure
+      const { label, root } = figure
+      if (!root.visible) return false
       if (label.visible) figure.clear = nearest(figure.clear, isOpen || figure.isFoe || this.sees(label.position, tick) ? 1 : 0, pace)
       return (label.visible = label.visible && figure.clear > 0.02)
     })
@@ -583,13 +604,20 @@ export class Stage {
 
   private stockUp(wardrobe: Wardrobe, player: number, { load }: Pose, tick: number) {
     if (wardrobe.isBusy) return
+    for (const pose of this.story.soon(this.round, player, tick)) {
+      const item = wardrobe.itemOf(heldOf(pose), pose.skin, pose.load)
+      if (!item) continue
+      wardrobe.motion(item)
+      if (!wardrobe.held(item, pose.skin)) return
+    }
+    if (!this.isOpen) return
     const { worn = [], skins = [] } = this.recording
     for (const index of load) {
       const skin = worn.findLast(([at, by, , each]) => by === player && at <= tick && each !== null && skins[each]?.item === index)?.[3]
       const item = wardrobe.itemBy(index)
       if (!item) continue
       wardrobe.motion(item)
-      if (!wardrobe.held(item, skins[skin ?? -1] ?? null)) return
+      if (!wardrobe.spare(item, skins[skin ?? -1] ?? null)) return
     }
   }
 
@@ -869,12 +897,13 @@ export class Stage {
     const { round, tick, mode, focus } = wish
     const now = performance.now()
     const seconds = Math.min(0.1, (now - this.last) / 1_000)
-    if (this.world.isShown) this.pace.note(now - this.last)
+    if (this.world.isShown && this.isOpen && !(this.wardrobe instanceof Wardrobe && this.wardrobe.isBusy)) this.pace.note(now - this.last)
     if (this.isStale) this.fit()
     this.last = now
     const hasJumped = round !== this.round || Math.abs(tick - this.tick) > JUMP || focus !== this.focus
     if (round !== this.round || focus !== this.focus) this.glass.straighten()
     const isNew = mode !== this.mode
+    if (hasJumped || isNew) this.world.renew()
     this.round = round
     this.tick = tick
     this.focus = focus
@@ -887,7 +916,8 @@ export class Stage {
     const isAbove = mode === 'above' || (mode !== 'fly' && !pose)
     const end = focus === null ? NEVER : this.story.spanOf(round, focus)[1]
     this.killer = mode === 'eyes' && tick > end ? (this.story.deathOf(round, focus!, end + 32)?.killer ?? null) : null
-    for (let player = 0; player < this.figures.length; player++) this.figure(player, tick, wish, isAbove, pace(5))
+    const leads = [...new Set([focus, this.killer])].filter((player) => player !== null)
+    for (const player of leads) this.figure(player, tick, wish, isAbove, pace(5))
 
     const isInside = mode === 'eyes' && !!pose && focus !== null && (pose.alive || tick <= end)
     const isRising = isAbove && (isNew || !this.isRaised)
@@ -908,6 +938,8 @@ export class Stage {
     else this.fromDeath(focus!, end, tick)
     glass.frame(this.camera, this.close)
     this.camera.updateMatrixWorld()
+    this.sight.setFromProjectionMatrix(new Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse))
+    for (const player of this.figures.keys()) if (!leads.includes(player)) this.figure(player, tick, wish, isAbove, pace(5))
     this.label(tick, isAbove || wish.seesThrough, pace(14))
     this.world.open(isAbove ? this.cut : null)
     this.scene.background = isAbove ? EMPTY : null
@@ -1015,18 +1047,19 @@ export class Stage {
     const isAbove = this.mode === 'above'
     screen.begin(!isAbove || this.effects.isThere(this.tick, 'smoke', 'fire'))
     renderer.autoClear = true
-    renderer.render(this.scene, camera)
+    screen.add(this.scene, camera)
     screen.darken(camera, isAbove ? 0 : SHADING)
     this.effects.smoke?.draw(camera, screen.world)
     renderer.autoClear = false
-    if (this.front.children.length) renderer.render(this.front, camera)
-    if (isInside && (this.isLooking || !(pose!.zoom && factsOf(pose!.weapon).zooms))) {
+    const hasHands = isInside && (this.isLooking || !(pose!.zoom && factsOf(pose!.weapon).zooms))
+    if (this.front.children.length) screen.add(this.front, camera)
+    if (hasHands) {
       close.position.copy(camera.position)
       close.quaternion.copy(camera.quaternion)
       close.updateMatrixWorld()
       this.flash.end(close)
       renderer.clearDepth()
-      renderer.render(this.inner, close)
+      screen.add(this.inner, close)
     }
     screen.end()
   }

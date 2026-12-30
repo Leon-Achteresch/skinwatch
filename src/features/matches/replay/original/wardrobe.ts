@@ -268,13 +268,13 @@ export class Wardrobe {
     return this.motions.get(`body/${item}`) === 'missing'
   }
 
-  body(agent: number): Dressed | null {
-    const { far } = this.shelves
+  body(agent: number, isLarge = false): Dressed | null {
+    const { near, far } = this.shelves
     const [fine, rough] = [`body/${agent}`, `rough/${agent}`]
     const sharp = () => far.take(fine, () => this.dressBody(agent, this.sizes.body))
     if (!this.isSmall && !far.has(fine) && !far.misses(rough)) {
       const early = far.take(rough, () => this.dressBody(agent, ROUGH))
-      return (early && !this.isHurried ? sharp() : null) ?? early
+      return (early && isLarge && !this.isHurried && !near.isBusy && !far.isBusy ? sharp() : null) ?? early
     }
     far.drop(rough)
     return sharp()
@@ -286,6 +286,11 @@ export class Wardrobe {
 
   held(item: string, skin: Skin | null): Dressed | null {
     return this.sharpening(keyOf(item, skin), (near) => this.dressWeapon(item, skin, near))
+  }
+
+  spare(item: string, skin: Skin | null): boolean {
+    const key = keyOf(item, skin)
+    return this.shelves.near.has(key) || !!this.shelves.quick.take(key, () => this.dressWeapon(item, skin, 'quick'))
   }
 
   hands(agent: number, gloves: Skin | null): Dressed | null {
