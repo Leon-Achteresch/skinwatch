@@ -8,7 +8,7 @@ import { filterGlb } from './lib/glb.mjs'
 import { parseKv1, parseLocalization } from './lib/kv1.mjs'
 import { boneHash, parseKv3 } from './lib/kv3.mjs'
 import { EXTRACTED, GAME_ROOT, VIEWER_DATA, WORK, insideRoot, parseArgs } from './lib/paths.mjs'
-import { BASE_AGENTS, GEAR, viewClips } from './lib/replay.mjs'
+import { BASE_AGENTS, bodyClips, GEAR, moveClips, viewClips } from './lib/replay.mjs'
 import { stickerSpots } from './lib/stickers.mjs'
 
 const FAMILIES = ['weapons', 'knives', 'gloves', 'agents', 'animations', 'replay']
@@ -531,13 +531,18 @@ if (families.has('replay')) {
   }))
   writeJson('replay/gear.json', { items: things, ...describeAgents(baseAgents) })
   const settingsFile = (clip) => path.join(WORK, 'settings', clip + '.json')
-  const played = [...gear, ...Object.keys(list.knives).map(itemDef), ...Object.keys(WEAPONS).map(itemDef)].map((def) => [def.name, viewClips(FILES, def.name, def.model_player)])
-  const files = [...new Set(played.flatMap(([, clips]) => clips.map(([, file]) => file)))]
+  const worn = [...gear, ...Object.keys(list.knives).map(itemDef), ...Object.keys(WEAPONS).map(itemDef)]
+  const packs = [
+    ...worn.map((def) => [`hands/${def.name}`, viewClips(FILES, def.name, def.model_player)]),
+    ...worn.map((def) => [`body/${def.name}`, bodyClips(FILES, def.name, def.model_player)]),
+    ...moveClips(FILES).map(([name, clips]) => [`body/${name}`, clips]),
+  ].filter(([, clips]) => clips.length)
+  const files = [...new Set(packs.flatMap(([, clips]) => clips.map(([, file]) => file)))]
   extract(files.map((file) => ({ kind: 'clip', path: file, out: workFile(file) })), path.join(WORK, 'jobs-replay'))
   extract(files.map((file) => ({ kind: 'kv', path: file, out: settingsFile(file) })), path.join(WORK, 'jobs-replay-settings'))
-  for (const [name, clips] of played) {
+  for (const [name, clips] of packs) {
     const packed = packClips(clips.map(([short, file]) => [short, readClip(workFile(file), settingsFile(file))]))
-    if (writeIfChanged(insideRoot(EXTRACTED, path.join(VIEWER_DATA, 'replay/hands', `${name}.bin`)), packed)) rewritten++
+    if (writeIfChanged(insideRoot(EXTRACTED, path.join(VIEWER_DATA, 'replay', `${name}.bin`)), packed)) rewritten++
   }
 }
 

@@ -3,7 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { packClips } from './clippack.mjs'
 import { halve } from './halve.mjs'
+import { bodyClips, moveClips, sharedEnds } from './replay.mjs'
 import { stickerSpots } from './stickers.mjs'
 import { readVpk } from './vpk.mjs'
 
@@ -59,4 +61,30 @@ test('liest die Stickerplätze je Modell und in ihrer Reihenfolge', () => {
 }`
   assert.deepEqual(stickerSpots(text), { body_hd: [{ at: [0, 0.1], size: 0.125, turn: 0 }, { at: [0.25, -0.125], size: 0.25, turn: 0.5 }] })
   assert.deepEqual(stickerSpots(undefined), {})
+})
+
+test('packt Bewegungen mit Skelett, festen und bewegten Knochen', () => {
+  const part = { skeleton: 'body', bones: ['root', 'hand'], parents: [-1, 0], pos: [[0, 0, 0], [2, 0, 0]], rot: [[0, 0, 0, 1], [0, 0, 0, 1]], tracks: [[[0, 0, 0], [0, 0, 0, 1]], [[2, 0, 0, 4, 0, 0], [0, 0, 0, 1, 0, 0, 1, 0]]] }
+  const packed = packClips([['wave', { duration: 1, frames: 2, additive: true, events: [], sync: [], speed: 0, parts: [part] }]])
+  assert.equal(packed.subarray(0, 4).toString('latin1'), 'SKM1')
+  const size = packed.readUInt32LE(4)
+  const { rigs, clips } = JSON.parse(packed.subarray(8, 8 + size).toString())
+  assert.deepEqual(rigs, [{ name: 'body', bones: ['root', 'hand'], parents: [-1, 0], rest: [[0, 0, 0, 0, 0, 0, 1], [2, 0, 0, 0, 0, 0, 1]] }])
+  assert.deepEqual({ ...clips[0], parts: clips[0].parts.map(({ rig, at, moves }) => ({ rig, at, moves })) }, { name: 'wave', duration: 1, frames: 2, additive: true, parts: [{ rig: 0, at: 0, moves: '03' }] })
+  const values = new Int16Array(packed.buffer, packed.byteOffset + 8 + size, 21)
+  assert.deepEqual([...values.subarray(7, 13)].map((value) => Math.round(value * clips[0].parts[0].scale)), [2, 0, 0, 4, 0, 0])
+  assert.deepEqual([...values.subarray(13)], [0, 0, 0, 32767, 0, 0, 32767, 0])
+})
+
+test('wählt die Bewegungen des Körpers und kürzt ihre Namen', () => {
+  const files = new Map([
+    'rifle/rifle_ak/idle_ak', 'rifle/rifle_ak/idle_ak.vnmclip+non_additive', 'rifle/rifle_ak/reload_crouch_ak', 'rifle/rifle_ak/reload_ak_silent', 'rifle/rifle_ak/shoot_ak',
+    'rifle/_default_rifle/run_ne_rifle', 'rifle/_default_rifle/run_ne_bck_rifle', 'rifle/_default_rifle/planted_e2w_rifle', 'knife/_default_knife/frontstab_crouching_knife',
+    'shared/death_chest_a', 'shared/death_lowviolence', 'shared/defuse/defuse_enter_rifle', 'shared/flinch_head_knife', 'equipment/c4/planting', 'equipment/c4/idle_c4', 'equipment/c4/draw_c4',
+  ].map((name) => [`animation/anims/world/${name}.vnmclip_c`, {}]))
+  const short = (clips) => clips.map(([name]) => name)
+  assert.deepEqual(sharedEnds(['draw_usp', 'idle_usp', 'draw_crouch_pistol', 'reload_crouch', 'idle_crouch']), ['default_ct', 'default_t', 'rifle', 'pistol', 'knife', 'grenade', 'usp'])
+  assert.deepEqual(short(bodyClips(files, 'weapon_ak47', 'weapons/models/ak47/weapon_rif_ak47.vmdl')), ['idle', 'reload_crouch', 'shoot'])
+  assert.deepEqual(short(bodyClips(files, 'weapon_c4', 'weapons/models/c4/weapon_c4.vmdl')), ['planting', 'idle', 'draw'])
+  assert.deepEqual(moveClips(files).map(([name, clips]) => [name, short(clips)]), [['rifle', ['run_ne']], ['pistol', []], ['knife', ['frontstab_crouching']], ['shared', ['death_chest_a', 'defuse_enter_rifle']]])
 })

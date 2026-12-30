@@ -15,7 +15,7 @@ const FIRST = [
   /^resource\/csgo_english\.txt$/,
   /\.vcompmat_c$|stat_?trak/i,
   /^(weapons|gloves|agents|characters|workshop|items\/assets\/paintkits|materials\/models\/weapons)\/.*(\.(vmat|vmdl|vmesh|vmorf|vphys|vseq|vanim|vagrp|vdata)|_vmorf\.vtex)_c$/,
-  /^animation\/(anims\/viewmodel|anims\/ui_anims\/main_menu|graphs\/viewmodel|skeletons)\//,
+  /^animation\/(anims\/viewmodel|anims\/world|anims\/ui_anims\/main_menu|graphs\/viewmodel|graphs\/worldmodel|skeletons)\//,
 ]
 
 function download(files, ranges) {

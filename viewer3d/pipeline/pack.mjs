@@ -56,6 +56,19 @@ if (existsSync(path.join(VIEWER_DATA, 'agents.json'))) for (const { glb, body, d
   for (const [group, calls] of Object.entries(drawCalls)) calls.forEach((call) => useCall(call, group.startsWith('firstperson') ? undefined : BODY))
 }
 
+if (existsSync(path.join(VIEWER_DATA, 'replay/gear.json'))) {
+  const { items, models } = readJson('replay/gear.json')
+  for (const { glb, meshes } of Object.values(items)) {
+    use(glb)
+    Object.values(meshes).flat().forEach((call) => useCall(call))
+  }
+  for (const { glb, body, drawCalls } of Object.values(models)) {
+    use(glb)
+    use(body)
+    for (const [group, calls] of Object.entries(drawCalls)) calls.forEach((call) => useCall(call, group.startsWith('firstperson') ? undefined : BODY))
+  }
+}
+
 const wanted = new Set()
 function target(file) {
   if (/[#?%\\]/.test(file)) throw new Error('not usable in an address: ' + file)
