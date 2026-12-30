@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, CircleX, Eye, Focus, Lightbulb, Map as MapIcon, Maximize, Minimize, Orbit, Pause, Plane, Play, ScanEye, SkipForward, Sparkles, ThumbsUp, Volume2, VolumeX, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, CircleX, Eye, Focus, Hand, Lightbulb, Map as MapIcon, Maximize, Minimize, Minus, Orbit, Pause, Plane, Play, Plus, ScanEye, SkipForward, Sparkles, StepBack, StepForward, ThumbsUp, Volume2, VolumeX, X, ZoomIn } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import type { MatchDetails } from '@/bindings/MatchDetails'
@@ -34,6 +34,8 @@ const ASK_TICKS = 1.5 * TICKS
 const KILL_SHOWN_TICKS = 6 * TICKS
 const CLIP_SHOWN_TICKS = 3.5 * TICKS
 const JUMP_TICKS = 3 * TICKS
+const FRAME_TICKS = 2
+const ZOOM_STEP = Math.SQRT2
 const DEFUSE_TICKS = { kit: 5 * TICKS, bare: 10 * TICKS } as const
 const REST_MS = 3_200
 const CALM_MS = 1_200
@@ -61,6 +63,7 @@ export interface Start {
 interface Shown {
   tick: number
   poses: (Pose | null)[]
+  zoom: number
 }
 
 export function ReplayView({ details, start, onClose }: { details: MatchDetails; start: Start; onClose: () => void }) {
@@ -129,7 +132,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const [phase, setPhase] = useState<Phase>('title')
   const clip = list?.clips[list.at] ?? null
   const clockRef = useRef(clip ? clip.start : start.tick === undefined ? shown.live : start.tick - LEAD_TICKS)
-  const [hud, setHud] = useState<Shown>({ tick: clockRef.current, poses: [] })
+  const [hud, setHud] = useState<Shown>({ tick: clockRef.current, poses: [], zoom: 1 })
   const [playing, setPlaying] = useState(!list)
   const [speed, setSpeed] = useState<Speed>('1')
   const [focus, setFocus] = useState(start.player ?? card.me ?? squadOf(report, 0)[0] ?? 0)
@@ -143,6 +146,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const [asked, setAsked] = useState<Scene | null>(null)
   const [rack, setRack] = useState<{ player: number; first: Skin | null; wasPlaying: boolean } | null>(null)
   const [failed, setFailed] = useState(false)
+  const [beat, setBeat] = useState(0)
   const [progress, setProgress] = useState<Progress>({ part: 0, isDone: false, hasFailed: false })
   const places = useMapPlaces()
   const walls = useWalls(report.map)
@@ -226,7 +230,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
       }
       const tick = clockRef.current
       const { current: scene } = stage
-      const poses = scene ? scene.show({ round: round - 1, tick, mode, focus, seesThrough }) : report.players.map((_, player) => story.poseOf(round - 1, player, tick))
+      const poses = scene ? scene.show({ round: round - 1, tick, mode, focus, seesThrough, isHeld: !playing }) : report.players.map((_, player) => story.poseOf(round - 1, player, tick))
       if (scene) sound.current?.play(cues.next(round - 1, tick, poses, scene.ears.at, scene.rays), scene.ears, mode === 'eyes' ? focus : null, scene.rays, Number(speed))
       if (radar.current) {
         const sideAt = (player: number) => sideOf(report, round, player)
@@ -235,7 +239,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
       }
       if (now - told < HUD_EVERY_MS) return
       told = now
-      setHud({ tick, poses })
+      setHud({ tick, poses, zoom: scene?.zoomed ?? 1 })
       if ((playing || isCard) && now - touched.current.at > REST_MS) setAwake(false)
     }
     request = requestAnimationFrame(step)
@@ -258,6 +262,22 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     if (list) setPhase('free')
     wake()
   }
+  const stepFrame = (way: 1 | -1) => {
+    if (isCard || (list && phase === 'done')) return
+    setPlaying(false)
+    seek(Math.round(clockRef.current) + way * FRAME_TICKS)
+  }
+  const zoom = (factor: number) => {
+    stage.current?.zoom(factor)
+    stir()
+  }
+  const unzoom = () => {
+    stage.current?.unzoom()
+    stir()
+  }
+  useEffect(() => {
+    if (!playing) sound.current?.hush()
+  }, [playing])
   const openRound = (number: number, tick?: number) => {
     const next = report.rounds[number - 1]
     if (!next) return
@@ -365,7 +385,10 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     if (list && (phase === 'title' || phase === 'outro')) turnClip()
     else if (list && phase === 'done') openList({ ...list, at: 0 })
     else if (clockRef.current >= to) openRound(round)
-    else setPlaying(!playing)
+    else {
+      setPlaying(!playing)
+      setBeat(beat + 1)
+    }
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey || asked) return
@@ -373,8 +396,12 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     if (event.key === 'Tab') wake()
     const isControl = event.target instanceof Element && event.target.closest('button, input')
     const actions: Record<string, () => void> = {
-      ArrowLeft: () => seek(clockRef.current - JUMP_TICKS),
-      ArrowRight: () => seek(clockRef.current + JUMP_TICKS),
+      ArrowLeft: () => (event.shiftKey ? stepFrame(-1) : seek(clockRef.current - JUMP_TICKS)),
+      ArrowRight: () => (event.shiftKey ? stepFrame(1) : seek(clockRef.current + JUMP_TICKS)),
+      '+': () => zoom(ZOOM_STEP),
+      '=': () => zoom(ZOOM_STEP),
+      '-': () => zoom(1 / ZOOM_STEP),
+      z: unzoom,
       n: () => openRound(round + 1),
       p: () => openRound(round - 1),
       v: () => look(MODES[(MODES.indexOf(mode) + 1) % MODES.length]!),
@@ -388,6 +415,8 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
       Escape: list ? () => setList(null) : onClose,
     }
     if (document.fullscreenEnabled) actions.f = fill
+    if (mode === 'fly') delete actions.e
+    if (mode === 'eyes' && !playing && !isCard) for (const key of 'wasd') actions[key] = () => setMode('fly')
     if (!isControl) actions[' '] = play
     if (/^\d$/.test(event.key)) {
       const place = (Number(event.key) + 9) % 10
@@ -431,6 +460,8 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const pose = poses[focus] ?? null
   const isPlayerSeen = mode === 'eyes' || mode === 'follow'
   const isOpen = awake || (!playing && !isCard) || !!asked || !isReady
+  const isFree = isReady && !isCard && !asked && !rack && !(list && phase === 'done')
+  const isZoomed = Math.abs(hud.zoom - 1) > 0.04
   useEffect(() => {
     if (!isOpen && bar.current?.contains(document.activeElement)) frame.current?.focus()
   }, [isOpen])
@@ -460,6 +491,9 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
         </div>
         <div className="relative mt-2 flex items-start justify-between gap-3">
           <Radar canvas={radar} isKnown={!!place && mode !== 'above'} />
+          <div className="absolute inset-x-0 top-0 flex justify-center">
+            <AnimatePresence>{isFree && !playing && <Held mode={mode} />}</AnimatePresence>
+          </div>
           <div className="flex min-w-0 flex-col items-end gap-2">
             <div className="pointer-events-auto flex gap-1 lg:absolute lg:-top-18 lg:right-0">
               <Round label={quiet ? 'Ton an (M)' : 'Ton aus (M)'} onClick={turnSound}>
@@ -521,9 +555,15 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
               <IconButton label="Vorige Runde" disabled={round === 1} onClick={() => openRound(round - 1)}>
                 <ChevronLeft />
               </IconButton>
+              <IconButton label="Ein Bild zurück" title="Ein Bild zurück (Umschalt und Pfeil links)" onClick={() => stepFrame(-1)}>
+                <StepBack />
+              </IconButton>
               <Button variant="accent" aria-label={playing ? 'Anhalten' : 'Abspielen'} className="w-11 px-0!" onClick={play}>
                 {playing ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
               </Button>
+              <IconButton label="Ein Bild vor" title="Ein Bild vor (Umschalt und Pfeil rechts)" onClick={() => stepFrame(1)}>
+                <StepForward />
+              </IconButton>
               <IconButton label="Nächste Runde" disabled={round === report.rounds.length} onClick={() => openRound(round + 1)}>
                 <ChevronRight />
               </IconButton>
@@ -583,6 +623,49 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
         </Reveal>
       </div>
 
+      {beat > 0 && (
+        <motion.div
+          key={beat}
+          aria-hidden
+          initial={{ opacity: 0.95, scale: 0.7 }}
+          animate={{ opacity: 0, scale: 1.2 }}
+          transition={{ duration: 0.6, ease: 'easeOut' }}
+          className="bg-canvas/70 text-ink pointer-events-none absolute top-1/2 left-1/2 -mt-10 -ml-10 flex size-20 items-center justify-center rounded-full [&_svg]:size-9 [&_svg]:fill-current"
+        >
+          {playing ? <Play /> : <Pause />}
+        </motion.div>
+      )}
+
+      <AnimatePresence>
+        {isFree && (isOpen || isZoomed) && (
+          <motion.div
+            role="group"
+            aria-label="Zoom"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="bg-canvas/78 absolute top-1/2 right-3 flex -translate-y-1/2 flex-col items-center rounded-full border border-white/8"
+          >
+            <IconButton label="Näher (+)" className="text-soft" onClick={() => zoom(ZOOM_STEP)}>
+              <Plus />
+            </IconButton>
+            <button
+              type="button"
+              aria-label={`Zoom ${level(hud.zoom)}, zurück auf 1×`}
+              title="Zurück auf 1× (Z)"
+              disabled={!isZoomed && mode !== 'eyes'}
+              onClick={unzoom}
+              className={cx('money touch:h-11 h-7 w-full px-1 text-[11px]', isZoomed ? 'text-accent' : 'text-soft')}
+            >
+              {level(hud.zoom)}
+            </button>
+            <IconButton label="Weiter weg (-)" className="text-soft" onClick={() => zoom(1 / ZOOM_STEP)}>
+              <Minus />
+            </IconButton>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <SkinsDialog open={!!rack} owner={report.players[rack?.player ?? focus]!.name} skins={wornBy(recording, rack?.player ?? focus).filter((skin) => shelf.has(skin))} first={rack?.first ?? null} shelf={shelf} onClose={closeRack} />
 
       <AnimatePresence>
@@ -619,6 +702,33 @@ const Round = ({ label, className, children, onClick }: { label: string; classNa
   <IconButton label={label} onClick={onClick} className={cx('bg-canvas/78 text-soft size-9 border border-white/8', className)}>
     {children}
   </IconButton>
+)
+
+const level = (zoom: number) => `${zoom.toFixed(1).replace('.', ',')}×`
+
+const Held = ({ mode }: { mode: CameraMode }) => (
+  <motion.p
+    role="status"
+    initial={{ opacity: 0, y: -8 }}
+    animate={{ opacity: 1, y: 0 }}
+    exit={{ opacity: 0, y: -8 }}
+    className="bg-canvas/78 text-soft flex h-8 items-center gap-3 rounded-full border border-white/8 px-3 text-xs [&_svg]:size-3.5"
+  >
+    <span className="text-warn flex items-center gap-1.5 font-semibold">
+      <Pause className="fill-current" aria-hidden /> Pause
+    </span>
+    <span className="flex items-center gap-1.5">
+      <Hand aria-hidden /> <span className="max-sm:sr-only">{mode === 'eyes' ? 'Umsehen' : 'Drehen'}</span>
+    </span>
+    <span className="flex items-center gap-1.5">
+      <ZoomIn aria-hidden /> <span className="max-sm:sr-only">Zoomen</span>
+    </span>
+    {(mode === 'eyes' || mode === 'fly') && (
+      <span className="touch:hidden flex items-center gap-1.5">
+        <Plane aria-hidden /> <kbd className="money text-ink">WASD</kbd> Fliegen
+      </span>
+    )}
+  </motion.p>
 )
 
 const Radar = ({ canvas, isKnown }: { canvas: React.RefObject<HTMLCanvasElement | null>; isKnown: boolean }) => (

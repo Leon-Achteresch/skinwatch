@@ -1,4 +1,4 @@
-import { AdditiveBlending, DepthTexture, HalfFloatType, LinearFilter, Mesh, NearestFilter, NoBlending, NoToneMapping, OrthographicCamera, type PerspectiveCamera, PlaneGeometry, RGFormat, Scene, ShaderMaterial, type Texture, UnsignedByteType, UnsignedIntType, Vector2, Vector4, type WebGLRenderer, WebGLRenderTarget } from 'three'
+import { AdditiveBlending, DepthTexture, HalfFloatType, LinearFilter, Mesh, NearestFilter, NoBlending, NoToneMapping, OrthographicCamera, type PerspectiveCamera, PlaneGeometry, RGFormat, Scene, ShaderMaterial, type Texture, UnsignedByteType, UnsignedIntType, Vector2, Vector3, Vector4, type WebGLRenderer, WebGLRenderTarget } from 'three'
 import type { Mark } from '../crosshair'
 import type { Behind } from './puffs'
 
@@ -11,13 +11,14 @@ const LEAST_LENS = 0.0001
 const SHADE = /* glsl */ `
   uniform sampler2D uDepth;
   uniform vec4 uLens;
+  uniform vec2 uMiddle;
   in vec2 vAt;
   float away(vec2 uv) {
     return uLens.z * uLens.w / (uLens.w - texture(uDepth, uv).x * (uLens.w - uLens.z));
   }
   vec3 spot(vec2 uv) {
     float far = away(uv);
-    return vec3((uv * 2.0 - 1.0) * uLens.xy * far, -far);
+    return vec3((uMiddle + (uv * 2.0 - 1.0) * uLens.xy) * far, -far);
   }
   void main() {
     vec2 uv = vAt * 0.5 + 0.5;
@@ -113,10 +114,12 @@ const FINISH = /* glsl */ `
   uniform vec4 uHurt;
   uniform float uGrey;
   uniform float uDead;
+  uniform vec3 uView;
+  uniform vec2 uAim;
   in vec2 vAt;
   float bar(vec2 at, vec2 middle, vec2 half_) {
     vec2 away = abs(at - middle) - half_;
-    return 1.0 - smoothstep(-0.5, 0.5, max(away.x, away.y));
+    return 1.0 - smoothstep(-0.5 / uView.z, 0.5 / uView.z, max(away.x, away.y));
   }
   float box(vec2 at, vec2 low, vec2 high, float grow) {
     vec2 inside = step(low - grow, at) * step(at, high + grow);
@@ -132,7 +135,7 @@ const FINISH = /* glsl */ `
       mark = max(mark, box(abs(at), vec2(gap, 0.0), vec2(reach, thick), grow));
       mark = max(mark, box(abs(at), vec2(0.0, gap), vec2(thick, reach), grow) * (1.0 - uMarkExtra.y * step(0.0, at.y)));
     } else if (shape < 1.5) {
-      mark = max(mark, 1.0 - smoothstep(-0.5, 0.5, abs(length(at) - gap - uMark.y * 0.5) - thick - grow));
+      mark = max(mark, 1.0 - smoothstep(-0.5 / uView.z, 0.5 / uView.z, abs(length(at) - gap - uMark.y * 0.5) - thick - grow));
     } else if (shape > 2.5) {
       vec2 off = abs(at);
       float far = max(off.x, off.y);
@@ -165,13 +168,14 @@ const FINISH = /* glsl */ `
     color = gl_FragColor.rgb;
     color += (fract(52.9829189 * fract(dot(gl_FragCoord.xy + uGrain * 61.0, vec2(0.06711056, 0.00583715)))) - 0.5) * 0.018;
 
-    vec2 at = vAt * uSize * 0.5;
+    vec2 moved = floor((uView.xy - uAim) * uSize * 0.5 * uView.z + 0.5) / uView.z;
+    vec2 at = (gl_FragCoord.xy - uSize * 0.5) / uView.z + moved;
     float unit = uSize.y / 900.0;
     color = mix(color, vec3(0.62, 0.64, 0.66), uGrey);
     if (uScope > 0.5) {
       float round = length(at) / (uSize.y * 0.5);
       float hole = uScope > 1.5 ? 0.62 : 0.93;
-      float ring = smoothstep(hole - 0.004, hole + 0.004, round);
+      float ring = smoothstep(hole - 0.004 / uView.z, hole + 0.004 / uView.z, round);
       float shade = smoothstep(hole - 0.22, hole, round) * 0.55;
       float line = 0.0;
       if (uScope < 1.5) {
@@ -187,7 +191,7 @@ const FINISH = /* glsl */ `
       }
     }
     if (uSight > 0.0) {
-      vec2 spot = gl_FragCoord.xy - floor(uSize * 0.5) - uMarkExtra.z;
+      vec2 spot = at + uSize * 0.5 - floor(uSize * 0.5) - uMarkExtra.z;
       if (uMarkExtra.w > 0.0) color = mix(color, uMarkRim.rgb, marked(spot, uMarkExtra.w) * uMarkRim.a * uSight);
       color = mix(color, uMarkTint.rgb, marked(spot, 0.0) * uMarkTint.a * uSight);
     }
@@ -222,6 +226,8 @@ export class Screen {
     uHurt: { value: new Vector4(0, 0, 0, 0) },
     uGrey: { value: 0 },
     uDead: { value: 0 },
+    uView: { value: new Vector3(0, 0, 1) },
+    uAim: { value: new Vector2() },
   }
   readonly world: WebGLRenderTarget
   readonly behind: Behind = { uDepth: { value: null }, uLens: { value: new Vector4() }, uIsSoft: { value: 0 } }
@@ -246,7 +252,7 @@ export class Screen {
       this.world.depthTexture = new DepthTexture(1, 1, UnsignedIntType)
       this.shades = [NearestFilter, LinearFilter].map((filter) => new WebGLRenderTarget(1, 1, { type, format: RGFormat, depthBuffer: false, minFilter: filter, magFilter: filter }))
       this.behind.uDepth.value = this.world.depthTexture
-      this.shade = plain(SHADE, { uDepth: this.behind.uDepth, uLens: this.behind.uLens })
+      this.shade = plain(SHADE, { uDepth: this.behind.uDepth, uLens: this.behind.uLens, uMiddle: { value: new Vector2() } })
       this.soften = plain(SOFTEN, { uFrom: { value: this.shades[0]!.texture } })
     } else this.shade = this.soften = null
     this.finish = plain(FINISH, this.look)
@@ -285,13 +291,17 @@ export class Screen {
     this.renderer.setRenderTarget(this.world)
   }
 
-  darken({ fov, aspect, near, far }: PerspectiveCamera) {
+  darken({ fov, aspect, near, far, view }: PerspectiveCamera) {
     const { uIsSoft, uLens } = this.behind
     this.look.uShading.value = uIsSoft.value = 0
     if (!this.shade || !this.soften || !this.world.resolveDepthBuffer) return
     const [first, second] = this.shades as [WebGLRenderTarget, WebGLRenderTarget]
     const tall = Math.max(LEAST_LENS, Math.tan((fov * Math.PI) / 360))
-    uLens.value.set(tall * aspect, tall, near, far)
+    const zoom = view?.enabled ? view.fullHeight / view.height : 1
+    uLens.value.set((tall * aspect) / zoom, tall / zoom, near, far)
+    const middle = this.shade.uniforms.uMiddle!.value as Vector2
+    if (view?.enabled) middle.set((((view.offsetX + view.width / 2) / view.fullWidth) * 2 - 1) * tall * aspect, (1 - ((view.offsetY + view.height / 2) / view.fullHeight) * 2) * tall)
+    else middle.set(0, 0)
     uIsSoft.value = 1
     this.pass(this.shade, first)
     this.pass(this.soften, second, first)
