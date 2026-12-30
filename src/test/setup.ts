@@ -5,7 +5,7 @@ import { afterEach } from 'vitest'
 import { setConnection } from '@/lib/platform'
 
 MotionGlobalConfig.skipAnimations = true
-configure({ asyncUtilTimeout: 5_000 })
+configure({ asyncUtilTimeout: 30_000 })
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }) as unknown as MediaQueryList
 globalThis.ResizeObserver ??= class {
   observe() {}

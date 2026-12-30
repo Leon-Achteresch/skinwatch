@@ -17,8 +17,10 @@ const NO_VERSION = 'data-version=""'
 const HALVE = fileURLToPath(new URL('./lib/halve.mjs', import.meta.url))
 const PAINT = ['-q', '90', '-m', '2', '-alpha_q', '100', '-exact']
 const DATA = ['-lossless', '-near_lossless', '60', '-q', '50', '-m', '2', '-exact']
+const SOFT = ['-q', '84', '-m', '4', '-alpha_q', '100', '-exact', '-sharp_yuv']
+const SMALLER = [1024, 512]
 const SHARP = /color|pattern|mask|overlay/i
-const FULL = 4096, MAP = 2048, BODY = 1024
+const FULL = 4096, MAP = 2048, BODY = 1024, HANDY = 1024, SHELL = 256
 const FIRST_PAINTED_STYLE = 6
 
 const readJson = (file) => JSON.parse(readFileSync(path.join(VIEWER_DATA, file), 'utf8'))
@@ -56,6 +58,28 @@ if (existsSync(path.join(VIEWER_DATA, 'agents.json'))) for (const { glb, body, d
   for (const [group, calls] of Object.entries(drawCalls)) calls.forEach((call) => useCall(call, group.startsWith('firstperson') ? undefined : BODY))
 }
 
+if (existsSync(path.join(VIEWER_DATA, 'replay/gear.json'))) {
+  const { items, models } = readJson('replay/gear.json')
+  for (const [id, { glb, meshes }] of Object.entries(items)) {
+    use(glb)
+    Object.values(meshes).flat().forEach((call) => useCall(call, id.startsWith('weapon_knife') ? undefined : HANDY))
+  }
+  for (const { glb, body, drawCalls } of Object.values(models)) {
+    use(glb)
+    use(body)
+    for (const [group, calls] of Object.entries(drawCalls)) calls.forEach((call) => useCall(call, group.startsWith('firstperson') ? undefined : BODY))
+  }
+}
+
+if (existsSync(path.join(VIEWER_DATA, 'replay/fire.json'))) {
+  const { sheets, casings, ground, blast } = readJson('replay/fire.json')
+  for (const { file } of [sheets, ground.sheets, blast.sheets].flatMap(Object.values)) use(file, 'color', true, MAP)
+  for (const { glb, meshes } of Object.values(casings)) {
+    use(glb)
+    Object.values(meshes).flat().forEach((call) => useCall(call, SHELL))
+  }
+}
+
 const wanted = new Set()
 function target(file) {
   if (/[#?%\\]/.test(file)) throw new Error('not usable in an address: ' + file)
@@ -79,17 +103,28 @@ function longestSide(png) {
 }
 async function toWebp([file, { paint, limit }]) {
   const png = path.join(GAME_ROOT, file)
-  const out = target(`extracted/game/${file.replace(/\.png$/, '.webp')}`)
+  const name = file.replace(/\.png$/, '.webp')
+  const out = target(`extracted/game/${name}`)
+  const smaller = SMALLER.map((size) => [size, target(`extracted/${size}/${name}`)])
   const options = paint ? PAINT : DATA
-  const settings = `${options.join(' ')} ${limit}`
-  if (memory[file] === settings && isFresh(out, png)) return
+  const settings = `${options.join(' ')} ${limit} ${SOFT.join(' ')} ${SMALLER}`
+  if (memory[file] === settings && [out, ...smaller.map(([, small]) => small)].every((each) => isFresh(each, png))) return
   let source = png
-  if (longestSide(png) > limit) {
-    source = path.join(scratch, file.replaceAll('/', '.'))
-    await run(process.execPath, [HALVE, png, source, String(limit)])
+  const shrunk = []
+  const fit = async (most) => {
+    if (longestSide(source) <= most) return
+    const small = path.join(scratch, `${most}.${file.replaceAll('/', '.')}`)
+    await run(process.execPath, [HALVE, source, small, String(most)])
+    shrunk.push((source = small))
   }
+  await fit(limit)
   await run(CWEBP, ['-quiet', ...options, source, '-o', out])
-  if (source !== png) rmSync(source)
+  for (const [size, small] of smaller) {
+    await fit(size)
+    await run(CWEBP, ['-quiet', ...SOFT, source, '-o', small])
+    if (statSync(small).size > statSync(out).size) copyFileSync(out, small)
+  }
+  for (const each of shrunk) rmSync(each)
   memory[file] = settings
 }
 

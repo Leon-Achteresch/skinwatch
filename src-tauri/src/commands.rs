@@ -317,6 +317,7 @@ mod tests {
             "get_depot",
             "set_purchase",
             "settle_purchase",
+            "worn_skins",
         ];
         for command in writing {
             assert!(!permitted(windows::POPOVER, command), "{command}");

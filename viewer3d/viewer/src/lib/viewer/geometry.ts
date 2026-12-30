@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { DrawCall, WeaponItem } from '@/lib/data/catalog'
+import type { DrawCall, WeaponItem } from '../data/catalog'
 
 export function hiddenPart(item: WeaponItem, mesh: string, call: DrawCall): boolean {
   if (/bullet|sticker_gaps/i.test(call.material)) return true
@@ -13,7 +13,7 @@ export function removeDetachedIslands(g: THREE.BufferGeometry): void {
   if (!idx || g.userData.islandsRemoved) return
   g.userData.islandsRemoved = true
   const ids = new Map<string, number>(), vid = new Int32Array(pos.count), parent: number[] = []
-  const find = (x: number): number => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x] } return x }
+  const find = (x: number): number => { while (parent[x] !== x) { parent[x] = parent[parent[x]!]!; x = parent[x]! } return x }
   for (let i = 0; i < pos.count; i++) {
     const k = `${pos.getX(i).toFixed(5)},${pos.getY(i).toFixed(5)},${pos.getZ(i).toFixed(5)}`
     let id = ids.get(k)
@@ -22,14 +22,14 @@ export function removeDetachedIslands(g: THREE.BufferGeometry): void {
   }
   const tris = idx.count / 3
   for (let t = 0; t < tris; t++) {
-    const a = find(vid[idx.getX(t * 3)])
-    parent[find(vid[idx.getX(t * 3 + 1)])] = a
-    parent[find(vid[idx.getX(t * 3 + 2)])] = find(a)
+    const a = find(vid[idx.getX(t * 3)]!)
+    parent[find(vid[idx.getX(t * 3 + 1)]!)] = a
+    parent[find(vid[idx.getX(t * 3 + 2)]!)] = find(a)
   }
   const boxes = new Map<number, { n: number; box: THREE.Box3 }>(), v = new THREE.Vector3()
   const root = new Int32Array(tris)
   for (let t = 0; t < tris; t++) {
-    const r = find(vid[idx.getX(t * 3)])
+    const r = find(vid[idx.getX(t * 3)]!)
     root[t] = r
     let e = boxes.get(r)
     if (!e) boxes.set(r, (e = { n: 0, box: new THREE.Box3() }))
@@ -42,7 +42,7 @@ export function removeDetachedIslands(g: THREE.BufferGeometry): void {
   const bounds = main.box.clone().expandByScalar(main.box.getSize(v).length() * 0.02)
   const keep: number[] = []
   for (let t = 0; t < tris; t++) {
-    if (!bounds.intersectsBox(boxes.get(root[t])!.box)) continue
+    if (!bounds.intersectsBox(boxes.get(root[t]!)!.box)) continue
     keep.push(idx.getX(t * 3), idx.getX(t * 3 + 1), idx.getX(t * 3 + 2))
   }
   if (keep.length < idx.count) g.setIndex(keep)
@@ -63,16 +63,16 @@ export function fitAffine(count: number, near: THREE.Vector3, raw: (i: number, v
     moved(i, out)
     const a = [from.x, from.y, from.z, 1], b = [out.x, out.y, out.z]
     for (let r = 0; r < 4; r++) {
-      for (let c = 0; c < 4; c++) ata[r * 4 + c] += a[r] * a[c]
-      for (let k = 0; k < 3; k++) atb[k][r] += a[r] * b[k]
+      for (let c = 0; c < 4; c++) ata[r * 4 + c] += a[r]! * a[c]!
+      for (let k = 0; k < 3; k++) atb[k]![r] += a[r]! * b[k]!
     }
   }
   const inv = new THREE.Matrix4().set(...(ata as [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number])).invert()
   const rows = atb.map((v) => new THREE.Vector4(...(v as [number, number, number, number])).applyMatrix4(inv))
   return new THREE.Matrix4().set(
-    rows[0].x, rows[0].y, rows[0].z, rows[0].w,
-    rows[1].x, rows[1].y, rows[1].z, rows[1].w,
-    rows[2].x, rows[2].y, rows[2].z, rows[2].w,
+    rows[0]!.x, rows[0]!.y, rows[0]!.z, rows[0]!.w,
+    rows[1]!.x, rows[1]!.y, rows[1]!.z, rows[1]!.w,
+    rows[2]!.x, rows[2]!.y, rows[2]!.z, rows[2]!.w,
     0, 0, 0, 1,
   )
 }
@@ -86,7 +86,7 @@ export function nameDrawCalls(root: THREE.Object3D, drawCalls: Record<string, Dr
     const mesh = own ?? (group ? meshOf(group.name) : undefined)
     if (!mesh) return
     const index = group ? group.children.filter((c) => c instanceof THREE.Mesh).indexOf(o) : 0
-    const call = drawCalls[mesh][index]
+    const call = drawCalls[mesh]![index]!
     o.userData.drawCall = { mesh, call }
     if (call) o.material = new THREE.MeshStandardMaterial({ name: call.material.split('/').pop()!.replace(/\.vmat$/, '') })
   })

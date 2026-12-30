@@ -1,4 +1,4 @@
-import { BellRing, Bot, CircleUserRound, Download, Fingerprint, Gem, Hammer, House, LayoutDashboard, ListChecks, LockKeyholeOpen, type LucideIcon, MousePointerClick, PackageOpen, Palette, PanelLeft, Repeat2, ShieldCheck, SlidersHorizontal, Sparkles, Sticker, Store, SunMoon, Swords, Target, ThumbsUp, Trophy, UserCheck } from 'lucide-react'
+import { BellRing, Bot, CircleUserRound, Clapperboard, Crosshair, Download, Fingerprint, Flame, Gem, Hammer, House, LayoutDashboard, ListChecks, LockKeyholeOpen, type LucideIcon, MousePointerClick, PackageOpen, Palette, PanelLeft, Repeat2, ShieldCheck, SlidersHorizontal, Sparkles, Sticker, Store, SunMoon, Swords, Target, ThumbsUp, Trophy, UserCheck, ZoomIn } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useSyncExternalStore } from 'react'
 import { Dots } from '@/components/ui/Effects'
@@ -7,6 +7,16 @@ import { Dialog, DialogHeader } from '@/components/ui/Overlay'
 import { cx } from '@/lib/cx'
 
 const RELEASES: { version: string; news: { icon: LucideIcon; title: string; text: string }[] }[] = [
+  {
+    version: '0.10.0',
+    news: [
+      { icon: Crosshair, title: 'In 3D wie in CS2', text: 'Echte Waffen mit euren Skins, echte Figuren, Messer und Handschuhe, dazu dein Fadenkreuz und dein Rückstoß aus der Demo.' },
+      { icon: Clapperboard, title: 'Deine Highlights als Film', text: 'Ein Klick, und deine besten Szenen laufen hintereinander, der letzte Kill in Zeitlupe.' },
+      { icon: ThumbsUp, title: 'Gut und schlecht sofort sehen', text: 'Bei jeder Szene steht, was gut oder schlecht war und wie viele Prozent Siegchance es ausmachte. Dein Gegner trägt einen roten Ring.' },
+      { icon: ZoomIn, title: 'Anhalten, zoomen, umsehen', text: 'Halt das Match an, geh Bild für Bild weiter, zoom heran oder flieg von dieser Stelle los.' },
+      { icon: Flame, title: 'Rauch, Feuer und Explosionen', text: 'Kugeln reißen Löcher in den dichten Rauch. Mündungsfeuer, Flammen und Explosionen sind die echten.' },
+    ],
+  },
   {
     version: '0.8.1',
     news: [{ icon: Download, title: 'Matches kommen von selbst', text: 'Hol sie in der Mac-App einmal von Steam. Danach lädt Skinwatch neue Matches von selbst, fünf gleichzeitig. Fertige kannst du sofort öffnen.' }],

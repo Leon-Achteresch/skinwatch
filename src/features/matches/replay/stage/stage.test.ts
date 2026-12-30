@@ -5,12 +5,16 @@ import type { MatchReport } from '@/bindings/MatchReport'
 import type { MatchRound } from '@/bindings/MatchRound'
 import { type Flight, poseAt, type Recording } from '../decode'
 import { ALIVE, recordingOf, type Sketch } from '../testing'
+import { newDyes } from '../world/shading'
+import { ARM, bodyOf, BONES, dye, FORE } from './body'
 import { bouncesOf, Cues } from './cues'
-import { beepAt, beepSince } from './effects'
+import { beepAt, beepSince, isTraced } from './effects'
 import { fallen, simulate } from './fall'
-import { factsOf, GUN_NAMES } from './guns'
+import { factsOf, GUN_NAMES, heldOf, isKnown, isPaintable, modelOf } from './guns'
 import { Pace } from './pace'
 import { standing } from './posture'
+import { loft } from './sculpt'
+import { familyOf } from './steel'
 import { overview } from './stage'
 import { lastBefore, Story } from './story'
 import { variantsOf, waveOf } from './synth'
@@ -142,12 +146,33 @@ describe('a player', () => {
     const edge = simulate(upright, 700, new Vector3(), new Vector3(1, 0, 0), true, fall.gun.from.z - 0.4, null)
     expect(fallen(edge, 900).gun.elements.every(Number.isFinite)).toBe(true)
   })
+
+  it('keeps the head on the neck and the gun within reach however steep the look is', () => {
+    const recording = recordingOf({ frameAt: () => ({ z: 100 }) })
+    const pose = poseAt(recording, 0, 0, 700)!
+    for (const weapon of ['AK-47', 'Desert Eagle', 'Messer', 'Rauchgranate']) for (const pitch of [-89, -45, 0, 45, 89]) for (const throwing of [null, 0.5, 1]) {
+      const { at } = standing({ ...pose, pitch, weapon }, { facts: factsOf(weapon), sinceShot: 0, reload: null, throwing, stab: null }, null)
+      expect(at.head.distanceTo(at.neck)).toBeCloseTo(Math.hypot(2, 5.8))
+      expect(at.head.z).toBeGreaterThan(at.neck.z)
+      expect(at.wristR.distanceTo(at.shoulderR)).toBeLessThan(ARM + FORE)
+    }
+  })
+
+  it('wears the colours of the real gloves and else those of the side', () => {
+    const dyes = newDyes()
+    const seen = () => dyes.uDyes.value.map((color) => `#${color.getHexString()}`)
+    dye(dyes, 'ct', { name: 'Sport Gloves', colors: ['#b9615d', '#be927a'], wear: 0, seed: 1 })
+    expect(seen()).toEqual(['#b9615d', '#be927a', '#b9615d', '#b9615d'])
+    dye(dyes, 't', null)
+    const [glove, , patch] = seen()
+    expect([glove, patch]).toEqual(['#372f27', '#372f27'])
+  })
 })
 
 describe('the picture', () => {
   it('gets coarser only while that makes it faster', () => {
     const seen: number[] = []
-    const pace = new Pace(() => seen.push(+pace.share.toFixed(2)))
+    const pace = new Pace(() => seen.push(+(pace.look.share + (pace.look.hasExtras ? 1 : 0)).toFixed(2)))
     const run = (ms: number, frames = 50) => Array.from({ length: frames }, () => pace.note(ms))
     run(12)
     run(16, 45)
@@ -157,7 +182,7 @@ describe('the picture', () => {
     run(40)
     run(30)
     run(29.5)
-    expect(seen).toEqual([0.8, 0.64, 0.8])
+    expect(seen).toEqual([1, 0.8, 1])
     run(60, 200)
     expect(seen).toHaveLength(3)
   })
@@ -177,4 +202,79 @@ it.each([1.9, 1, 0.46])('the view from above shows everyone at a width of %s', (
     expect(y).toBeLessThanOrEqual(0.661)
     expect(y).toBeGreaterThanOrEqual(-0.721)
   }
+})
+
+describe('figures', () => {
+  it('lofts a tube whose sides face outward in both directions', () => {
+    for (const ends of [[0, 4], [4, 0]]) {
+      const spots = loft(ends.map((x) => ({ at: [x, 0, 0], half: [1, 1], paint: [0xffffff, 1, 0] })), { sides: 8 }).getAttribute('position')
+      expect(spots.count).toBe(32 * 3)
+      for (let at = 0; at < 16 * 3; at += 3) {
+        const [a, b, c] = [0, 1, 2].map((corner) => new Vector3().fromBufferAttribute(spots, at + corner)) as [Vector3, Vector3, Vector3]
+        const out = b.clone().sub(a).cross(c.clone().sub(a))
+        expect(out.dot(a.clone().add(b).add(c).setX(0))).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  it('keeps every outfit light and bound to real bones', () => {
+    for (const side of ['t', 'ct'] as const) for (const helmet of [false, true]) {
+      const body = bodyOf({ side, helmet, isMe: false })
+      const [bones, weights] = [body.getAttribute('skinIndex'), body.getAttribute('skinWeight')]
+      expect(body.getAttribute('position').count / 3).toBeLessThan(6600)
+      for (let vertex = 0; vertex < bones.count; vertex += 7) {
+        expect(Math.max(bones.getX(vertex), bones.getY(vertex))).toBeLessThan(BONES.length)
+        expect(weights.getX(vertex) + weights.getY(vertex)).toBeCloseTo(1)
+      }
+    }
+  })
+})
+
+describe('weapons', () => {
+  const KNIVES = ['Bayonet', 'M9 Bayonet', 'Karambit', 'Butterfly Knife', 'Flip Knife', 'Gut Knife', 'Huntsman Knife', 'Falchion Knife', 'Bowie Knife', 'Shadow Daggers', 'Navaja Knife', 'Stiletto Knife', 'Talon Knife', 'Ursus Knife', 'Nomad Knife', 'Skeleton Knife', 'Survival Knife', 'Paracord Knife', 'Classic Knife', 'Kukri Knife']
+  const partsOf = (name: string) => Object.values(modelOf(name)).filter((part) => part !== null)
+
+  it('know every kind of knife and hold it like one', () => {
+    for (const name of [...KNIVES, 'Messer']) expect([name, isKnown(name), factsOf(name).hold]).toEqual([name, true, 'knife'])
+  })
+
+  it('show the real knife of a player but never change a gun', () => {
+    const skin = { weapon: 'Karambit', item: 507, paint: 38, seed: 1, wear: 0.1 }
+    expect(heldOf({ weapon: 'Messer', skin })).toBe('Karambit')
+    expect(heldOf({ weapon: 'Messer', skin: { ...skin, weapon: 'Neues Messer' } })).toBe('Messer')
+    expect(heldOf({ weapon: 'Messer', skin: null })).toBe('Messer')
+    expect(heldOf({ weapon: 'AK-47', skin })).toBe('AK-47')
+  })
+
+  it('stay small enough to draw and are built the same way in every part', () => {
+    for (const name of GUN_NAMES) {
+      const parts = partsOf(name)
+      const triangles = parts.reduce((sum, part) => sum + part.getAttribute('position').count / 3, 0)
+      expect([name, triangles > 0 && triangles <= 12_000]).toEqual([name, true])
+      for (const part of parts) expect([name, Object.keys(part.attributes).sort()]).toEqual([name, ['color', 'finish', 'normal', 'paint', 'position']])
+    }
+  })
+
+  it('have places for the paint of a skin', () => {
+    for (const name of GUN_NAMES.filter(isPaintable)) {
+      const painted = partsOf(name).some((part) => (part.getAttribute('paint').array as Float32Array).some((zone) => zone > 0))
+      expect([name, painted]).toEqual([name, true])
+    }
+  })
+
+  it('choose the pattern of a skin from its name and else from its number', () => {
+    expect(familyOf('AK-47 | Redline (Field-Tested)', 3, false)).toBe('stripes')
+    expect(familyOf('Karambit | Doppler (Factory New)', 3, true)).toBe('swirl')
+    expect(familyOf('Bayonet', 3, true)).toBe('fade')
+    expect(familyOf('M4A4 | X', 8, false)).toBe(familyOf('M4A4 | X', 2, false))
+  })
+})
+
+describe('isTraced', () => {
+  it('shows every third bullet of rifles, every bullet of the slow guns and none with a silencer', () => {
+    const seen = (weapon: string) => [0, 1, 2, 3].filter((order) => isTraced(factsOf(weapon), order)).join('')
+    expect(['AK-47', 'FAMAS', 'MP9', 'UMP-45'].map(seen)).toEqual(['03', '03', '03', '03'])
+    expect(['AWP', 'Glock-18', 'Nova', 'Negev', 'SCAR-20'].map(seen)).toEqual(['0123', '0123', '0123', '0123', '0123'])
+    expect(['MP5-SD', 'USP-S'].map(seen)).toEqual(['', ''])
+  })
 })

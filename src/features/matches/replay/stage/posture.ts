@@ -12,6 +12,8 @@ const STAND = 37.4
 const SQUAT = 20.5
 const STEP_UP = 18
 const REACH = 17
+const NOD = 0.68
+const LONGEST = ARM + FORE - 0.6
 
 export const JOINTS = ['head', 'neck', 'chest', 'pelvis', 'shoulderR', 'elbowR', 'wristR', 'shoulderL', 'elbowL', 'wristL', 'hipR', 'kneeR', 'ankleR', 'hipL', 'kneeL', 'ankleL'] as const
 export type JointName = (typeof JOINTS)[number]
@@ -25,6 +27,7 @@ export interface Posture {
   feet: [Vector3, Vector3]
   hands: [Matrix4, Matrix4]
   gun: Matrix4
+  muzzle?: Vector3
 }
 
 export interface Doing {
@@ -93,8 +96,9 @@ export function standing(pose: Pose, { facts, sinceShot, reload, throwing, stab 
   const pelvisAhead = spin(flat, turned * 0.62 * pace)
   const pelvisLeft = UP.clone().cross(pelvisAhead)
   const eyes = eyesOf(pose)
-  const head = along(eyes, [flat, -1.6])
-  const neck = along(head, [flat, -2], [UP, -5.8])
+  const neck = along(eyes, [flat, -3.6], [UP, -5.8])
+  const facing = aimOf(pose.yaw, pose.pitch * NOD)
+  const head = along(neck, [facing.ahead, 2], [facing.up, 5.8])
   const ground = new Vector3(pose.x, pose.y, pose.z)
   const cycle = pose.steps * Math.PI * 2
   const height = mix(STAND, SQUAT, duck) - pace * 1.4 + Math.abs(Math.sin(cycle)) * 1.4 * pace * (1 - duck * 0.5)
@@ -143,10 +147,14 @@ export function standing(pose: Pose, { facts, sinceShot, reload, throwing, stab 
   gunLeft.crossVectors(gunUp, gunAhead)
   const swing = stab === null ? 0 : Math.sin(Math.min(1, stab) * Math.PI)
   const hurl = throwing === null ? 0 : throwing
-  const hand = along(eyes, [ahead, grip[0] - kick * 1.1 + swing * 9 + hurl * 12], [left, grip[1] + swing * 6 + hurl * 5], [up, grip[2] - drop * 2 + hurl * 3])
+  const hand = along(eyes, [facing.ahead, grip[0] - kick * 1.1 + swing * 9 + hurl * 12], [left, grip[1] + swing * 6 + hurl * 5], [facing.up, grip[2] - drop * 2 + hurl * 3])
+  const isBall = facts.hold === 'throw'
+  const [behind, beside, below] = isBall ? [2.6, 0, 1.4] : [3, 1.05, 0.2]
+  const wristOf = () => along(hand, [gunAhead, -behind], [gunLeft, -beside], [gunUp, -below])
+  const stretched = wristOf().sub(shoulderR)
+  hand.addScaledVector(stretched, Math.min(1, LONGEST / stretched.length()) - 1)
   const gun = new Matrix4().makeBasis(gunAhead, gunLeft, gunUp).setPosition(hand)
-  const wristR = along(hand, [gunAhead, -3], [gunLeft, -1.05], [gunUp, -0.2])
-  const handR = facts.hold === 'throw' ? handBasis(gunUp.clone().multiplyScalar(0.3).add(gunAhead).normalize(), gunLeft, along(hand, [gunAhead, -2.6], [gunUp, -1.4])) : handBasis(gunAhead, gunUp, wristR)
+  const handR = isBall ? handBasis(gunUp.clone().multiplyScalar(0.3).add(gunAhead).normalize(), gunLeft, wristOf()) : handBasis(gunAhead, gunUp, wristOf())
 
   let handL: Matrix4
   if (facts.hold === 'long' || facts.hold === 'short') {
@@ -176,7 +184,7 @@ export function standing(pose: Pose, { facts, sinceShot, reload, throwing, stab 
   const kneeL = bend(hipL, feet[1].foot, THIGH, SHIN, along(pelvisAhead, [pelvisLeft, 0.28 + duck * 0.3], [UP, duck * 0.4]))
   return {
     at: { head, neck, chest, pelvis, shoulderR, elbowR, wristR: realR, shoulderL, elbowL, wristL, hipR, kneeR, ankleR: feet[0].foot, hipL, kneeL, ankleL: feet[1].foot },
-    chestAhead, pelvisAhead, headAhead: ahead, headUp: up, feet: [feet[0].toe, feet[1].toe], hands: [handR, handL], gun,
+    chestAhead, pelvisAhead, headAhead: facing.ahead, headUp: facing.up, feet: [feet[0].toe, feet[1].toe], hands: [handR, handL], gun,
   }
 }
 

@@ -502,6 +502,11 @@ export function createMockBackend(): Backend {
         }
       })
     },
+    worn_skins: ({ skins }) =>
+      skins.map(({ weapon }) => {
+        const item = known.find(({ name }) => name.replace('★ ', '').startsWith(`${weapon} |`))
+        return item ? { item, colors: ['#8f2f2a', '#26282b', '#c9c4bb'] } : null
+      }),
     get_skin: ({ name }) => {
       const variants = variantsOf(name)
       const current = variants.find(({ item }) => item.name === name)

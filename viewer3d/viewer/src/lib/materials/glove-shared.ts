@@ -1,8 +1,8 @@
 import * as THREE from 'three'
-import { readData } from '@/lib/data/catalog'
-import { GLOVE_SIZE } from '@/lib/limits'
-import { comboId, loadCombo, type ComboInfo, type CompositeTable } from '@/lib/materials/composite'
-import { disposeMaterial } from '@/lib/viewer/dispose'
+import { readData } from '../data/catalog'
+import { GLOVE_SIZE } from '../limits'
+import { comboId, loadCombo, type ComboInfo, type CompositeTable } from './composite'
+import { disposeMaterial } from '../viewer/dispose'
 
 export interface GloveProgram { table: CompositeTable; combo: ComboInfo; frag: string }
 
@@ -24,12 +24,12 @@ function gloveFragment(frag: string): string {
   const call = new RegExp(`\\b(?:texture|textureGrad|textureLod)\\((${Object.keys(NORMAL_WRAPPERS).join('|')})\\b`, 'g')
   let out = '', from = 0
   for (let match = call.exec(frag); match; match = call.exec(frag)) {
-    let depth = 0, end = match.index + match[0].length - match[1].length - 1
+    let depth = 0, end = match.index + match[0].length - match[1]!.length - 1
     for (; end < frag.length; end++) {
       if (frag[end] === '(') depth++
       else if (frag[end] === ')' && --depth === 0) break
     }
-    out += frag.slice(from, match.index) + `${NORMAL_WRAPPERS[match[1]]}(${frag.slice(match.index, end + 1)})`
+    out += frag.slice(from, match.index) + `${NORMAL_WRAPPERS[match[1]!]}(${frag.slice(match.index, end + 1)})`
     from = end + 1
     call.lastIndex = from
   }
@@ -68,7 +68,7 @@ const OUTPUTS: Record<string, [string, string]> = {
 }
 
 export function gloveVertexShader(inputs: Record<string, string>): string {
-  const used = Object.entries(inputs).map(([location, name]) => ({ name, type: OUTPUTS[location][0], value: OUTPUTS[location][1] }))
+  const used = Object.entries(inputs).map(([location, name]) => ({ name, type: OUTPUTS[location]![0], value: OUTPUTS[location]![1] }))
   return `precision highp float;
 precision highp int;
 in vec3 position;
@@ -113,32 +113,37 @@ void main() {
 }`
 
 export class GloveTargets {
-  private static scratch: THREE.WebGLRenderTarget[] | null = null
+  private static readonly scratch = new Map<number, THREE.WebGLRenderTarget[]>()
   readonly material: THREE.MeshPhysicalMaterial
   private readonly target: THREE.WebGLRenderTarget
-  private readonly resolve: THREE.RawShaderMaterial
+  readonly resolve: THREE.RawShaderMaterial
 
-  private static get modes(): THREE.WebGLRenderTarget[] {
-    return (GloveTargets.scratch ??= Array.from({ length: 4 }, () => new THREE.WebGLRenderTarget(GLOVE_SIZE, GLOVE_SIZE, {
+  private static modes(size: number): THREE.WebGLRenderTarget[] {
+    const known = GloveTargets.scratch.get(size)
+    if (known) return known
+    const made = Array.from({ length: 4 }, () => new THREE.WebGLRenderTarget(size, size, {
       type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
-    })))
+    }))
+    GloveTargets.scratch.set(size, made)
+    return made
   }
 
   static releaseScratch(): void {
-    GloveTargets.scratch?.forEach((target) => target.dispose())
+    for (const targets of GloveTargets.scratch.values()) for (const target of targets) target.dispose()
   }
 
-  constructor(sheenScale: number) {
-    const [uAlbedo, uNormal, uMetal, uAo] = GloveTargets.modes.map(({ texture }) => ({ value: texture }))
+  constructor(sheenScale: number, private readonly size = GLOVE_SIZE) {
+    const names = ['uAlbedo', 'uNormal', 'uMetal', 'uAo']
+    const uniforms = Object.fromEntries(GloveTargets.modes(size).map(({ texture }, mode) => [names[mode], { value: texture }]))
     this.resolve = new THREE.RawShaderMaterial({
-      glslVersion: THREE.GLSL3, vertexShader: QUAD, fragmentShader: RESOLVE, depthTest: false, depthWrite: false, uniforms: { uAlbedo, uNormal, uMetal, uAo },
+      glslVersion: THREE.GLSL3, vertexShader: QUAD, fragmentShader: RESOLVE, depthTest: false, depthWrite: false, uniforms,
     })
-    this.target = new THREE.WebGLRenderTarget(GLOVE_SIZE, GLOVE_SIZE, {
+    this.target = new THREE.WebGLRenderTarget(size, size, {
       count: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
     })
     for (const texture of this.target.textures) Object.assign(texture, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.NoColorSpace })
     const [map, normalMap, orm, cloth] = this.target.textures
-    map.colorSpace = THREE.SRGBColorSpace
+    map!.colorSpace = THREE.SRGBColorSpace
     this.material = new THREE.MeshPhysicalMaterial({
       map, normalMap, aoMap: orm, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1,
       sheen: 1, sheenColor: new THREE.Color().setScalar(Math.min(1, sheenScale * 0.5)), sheenColorMap: cloth, sheenRoughness: 0.6, specularIntensityMap: cloth,
@@ -148,8 +153,8 @@ export class GloveTargets {
   render(renderer: THREE.WebGLRenderer, quad: THREE.Mesh, program: THREE.RawShaderMaterial, camera: THREE.Camera): void {
     const previous = renderer.getRenderTarget()
     quad.material = program
-    GloveTargets.modes.forEach((target, mode) => {
-      program.uniforms.g_nOutputMode.value = mode
+    GloveTargets.modes(this.size).forEach((target, mode) => {
+      program.uniforms.g_nOutputMode!.value = mode
       renderer.setRenderTarget(target)
       renderer.render(quad, camera)
     })

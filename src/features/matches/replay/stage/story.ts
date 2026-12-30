@@ -6,12 +6,22 @@ import { type Flight, type Pose, poseAt, type Recording } from '../decode'
 import { type Facts, factsOf } from './guns'
 import { aimOf, eyesOf } from './posture'
 import { chance } from './puffs'
+import { strayAt } from './recoil'
 
 const FAR = 6_000
 const CALM = 2.4
 const PELLETS = 8
 const CLEARING = 0.4
 const DEFUSES = 17
+const SCORCH = { damage: 9, reach: 260, ticks: 460 }
+const BLAST = 6
+
+export interface Hit {
+  at: Vector3
+  normal: Vector3
+  isWall: boolean
+  dim?: number
+}
 
 export interface Shot {
   tick: number
@@ -21,7 +31,7 @@ export interface Shot {
   order: number
   eyes: Vector3
   ahead: Vector3
-  hits: { at: Vector3; normal: Vector3; isWall: boolean }[]
+  hits: Hit[]
   victim: number | null
   struck: Vector3 | null
 }
@@ -50,6 +60,7 @@ export class Story {
   readonly reloads: number[][]
   readonly plants: number[][]
   readonly throws: Flight[][]
+  readonly wounds: NonNullable<Recording['hurts']>[]
   private readonly known = new Map<number, Shot[]>()
   private knownRays: Rays | null = null
   private readonly lives = new Map<number, readonly [number, number]>()
@@ -62,6 +73,7 @@ export class Story {
     this.reloads = byPlayer(count, recording.reloads ?? [])
     this.plants = byPlayer(count, recording.plants ?? [])
     this.throws = Array.from({ length: count }, () => [])
+    this.wounds = Array.from({ length: count }, (_, player) => (recording.hurts ?? []).filter(([, , victim]) => victim === player))
     for (const flight of recording.grenades) if (flight.by !== null && flight.path.length) this.throws[flight.by]?.push(flight)
   }
 
@@ -87,6 +99,19 @@ export class Story {
       if (victim === player && tick >= at && tick < at + ticks) most = Math.max(most, Math.min(1, (at + ticks - tick) / (ticks * CLEARING)))
     }
     return most
+  }
+
+  sourceOf(round: number, [at, by, victim, damage]: NonNullable<Recording['hurts']>[number]): readonly [number, number] | null {
+    const pose = this.poseOf(round, victim, at)
+    const blast = this.recording.grenades.find(({ kind, by: thrower, burst, path }) => {
+      if (thrower !== by || burst === null || at < burst || !path.length) return false
+      if (kind === 'he') return at - burst < BLAST
+      const [, x, y] = path.at(-1)!
+      return kind === 'fire' && pose !== null && damage <= SCORCH.damage && at - burst < SCORCH.ticks && Math.hypot(x - pose.x, y - pose.y) < SCORCH.reach
+    })
+    if (blast) return [blast.path.at(-1)![1], blast.path.at(-1)![2]]
+    const foe = by === null || by === victim ? null : this.poseOf(round, by, at)
+    return foe && [foe.x, foe.y]
   }
 
   spanOf(round: number, player: number): readonly [number, number] {
@@ -191,9 +216,8 @@ export class Story {
     const eyes = eyesOf(pose)
     const hurt = this.recording.hurts?.find(([at, by]) => by === player && at >= tick && at <= tick + 1)
     const victim = hurt ? poseAt(this.recording, round, hurt[2], tick) : null
-    const climb = Math.min(order, 10) * 0.55 * Math.min(1.3, facts.kick)
-    const side = Math.sin(order * 0.55) * Math.min(1, Math.max(0, order - 5) / 6) * 2.4
-    const { ahead, left, up } = aimOf(pose.yaw + side, pose.pitch - climb)
+    const [down, side] = strayAt(this.recording, player, tick) ?? [-Math.min(order, 10) * 0.55 * Math.min(1.3, facts.kick), Math.sin(order * 0.55) * Math.min(1, Math.max(0, order - 5) / 6) * 2.4]
+    const { ahead, left, up } = aimOf(pose.yaw + side, pose.pitch + down)
     const struck = victim ? eyesOf(victim).add(new Vector3(0, 0, hurt![4] ? 0 : -15 + chance(tick) * 6)) : null
     if (struck) ahead.copy(struck).sub(eyes).normalize()
     const isShot = facts.spare === 32

@@ -1,4 +1,4 @@
-import type { RollPlan } from '@/lib/data/catalog'
+import type { RollPlan } from './catalog'
 
 export type RandomFloat = (lo: number, hi: number) => number
 
@@ -18,14 +18,14 @@ export function valveRandom(seed: number): RandomFloat {
         if (idum < 0) idum += IM
         if (j < NTAB) iv[j] = idum
       }
-      iy = iv[0]
+      iy = iv[0]!
     }
     k = Math.trunc(idum / IQ)
     idum = IA * (idum - k * IQ) - IR * k
     if (idum < 0) idum += IM
     let j = Math.trunc(iy / NDIV)
     if (j >= NTAB || j < 0) j = (j % NTAB) & 0x7fffffff
-    iy = iv[j]
+    iy = iv[j]!
     iv[j] = idum
     return iy
   }
@@ -39,9 +39,9 @@ export function kitRollValues(seed: number, { rolls, fixed }: RollPlan): Record<
     const length = roll.min?.length ?? (/^g_v/.test(roll.var) ? 2 : 1)
     const values = Array.from({ length }, (_, i) => {
       const rolled = random(roll.min?.[i] ?? 0, roll.max?.[i] ?? 1)
-      return roll.fixed || !roll.min ? fixed[roll.var][i] ?? 0 : rolled
+      return roll.fixed || !roll.min ? fixed[roll.var]![i] ?? 0 : rolled
     })
-    return [roll.var, length === 1 ? values[0] : values]
+    return [roll.var, length === 1 ? values[0]! : values]
   }))
 }
 
@@ -52,14 +52,14 @@ const CLASSIC_GLOVE_ROLLS: [string, number[], number[]][] = [
   ['g_fGrungeTexCoordRotation', [0], [360]],
 ]
 
-export function classicGloveRolls(seed: number, plan: RollPlan): number[][] {
+export function classicGloveRolls(seed: number, plan: RollPlan): [number[], number[], number[], number[]] {
   const random = valveRandom(seed)
   return CLASSIC_GLOVE_ROLLS.map(([name, min, max]) => {
     const roll = plan.rolls.find((each) => each.var === name)
     const keep = roll && (roll.fixed || !roll.min)
     return min.map((_, i) => {
-      const rolled = random(roll?.min?.[i] ?? min[i], roll?.max?.[i] ?? max[i])
-      return keep ? plan.fixed[name][i] ?? 0 : rolled
+      const rolled = random(roll?.min?.[i] ?? min[i]!, roll?.max?.[i] ?? max[i]!)
+      return keep ? plan.fixed[name]![i] ?? 0 : rolled
     })
-  })
+  }) as [number[], number[], number[], number[]]
 }

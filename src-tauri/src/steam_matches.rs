@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -8,6 +8,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use chrono::NaiveDateTime;
 use futures::{StreamExt, stream};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use skinwatch_client::{Client, ClientError};
 use skinwatch_core::http::{Http, HttpError};
@@ -20,6 +21,9 @@ use crate::session::Shell;
 use crate::steam_window::{self, SteamMatch};
 
 const DONE: &str = "steam-matches.json";
+const READ: &str = "steam-matches-read.json";
+const READER: u32 = 2;
+const RENEWED: usize = 10;
 pub const LOOKED: &str = "steam-matches-looked";
 const LOOK_AGAIN: Duration = Duration::from_secs(6 * 60 * 60);
 const MOST: usize = 60;
@@ -28,6 +32,26 @@ const READ_AT_ONCE: usize = 2;
 const PROGRESS: &str = "steam-matches";
 
 static ONLY: Mutex<()> = Mutex::const_new(());
+
+#[derive(Deserialize, Serialize)]
+struct Read {
+    reader: u32,
+    demos: BTreeSet<String>,
+}
+
+impl Read {
+    fn open(dir: &Path) -> Option<Self> {
+        let text = fs::read(dir.join(READ)).ok()?;
+        let read: Self = serde_json::from_slice(&text).ok()?;
+        (read.reader == READER).then_some(read)
+    }
+
+    fn keep(&self, dir: &Path) {
+        if let Err(error) = fs::write(dir.join(READ), json!(self).to_string()) {
+            eprintln!("the demos that were read are not remembered: {error}");
+        }
+    }
+}
 
 struct Loader<'a> {
     shell: &'a Shell,
@@ -38,8 +62,9 @@ struct Loader<'a> {
 }
 
 pub async fn load(app: &AppHandle, may_ask: bool) -> Result<Value, ClientError> {
-    let looked = app.state::<Shell>().data_dir.join(LOOKED);
-    if !may_ask && (!steam_window::knows_login(app) || is_fresh(&looked)) {
+    let dir = app.state::<Shell>().data_dir.clone();
+    let looked = dir.join(LOOKED);
+    if !may_ask && (!steam_window::knows_login(app) || is_fresh(&looked) && !is_outdated(&dir)) {
         return Ok(json!({ "found": 0, "loaded": 0, "failed": 0 }));
     }
     let Ok(_only) = ONLY.try_lock() else {
@@ -63,6 +88,11 @@ async fn load_all(app: &AppHandle, may_ask: bool) -> Result<Value, ClientError> 
     let known = fs::read(&file).ok();
     let known = known.and_then(|text| serde_json::from_slice(&text).ok());
     let mut done: BTreeMap<String, String> = known.unwrap_or_default();
+    let mut read = Read::open(&shell.data_dir).unwrap_or(Read {
+        reader: READER,
+        demos: BTreeSet::new(),
+    });
+    read.keep(&shell.data_dir);
     let mut found = steam_window::match_pages(app, may_ask).await?;
     found.retain(|one| is_demo(&one.url));
     found.sort_by(|one, other| (&other.played, &other.url).cmp(&(&one.played, &one.url)));
@@ -71,7 +101,9 @@ async fn load_all(app: &AppHandle, may_ask: bool) -> Result<Value, ClientError> 
     let cards = client.call("list_matches", Value::Null).await?;
     let ids: Vec<_> = cards.as_array().into_iter().flatten().collect();
     let ids: Vec<_> = ids.iter().filter_map(|card| card["id"].as_str()).collect();
-    found.retain(|one| is_wanted(done.get(&one.url), &ids, may_ask));
+    let old = outdated(&found, &done, &ids, &read);
+    found.retain(|one| old.contains(&one.url) || is_wanted(done.get(&one.url), &ids, may_ask));
+    found.sort_by_key(|one| old.contains(&one.url));
     found.truncate(MOST);
     let total = found.len();
     let loader = Loader {
@@ -81,7 +113,7 @@ async fn load_all(app: &AppHandle, may_ask: bool) -> Result<Value, ClientError> 
         reading: Semaphore::new(READ_AT_ONCE),
         walls: Mutex::default(),
     };
-    let (mut loaded, mut failed, mut gone) = (0, 0, 0);
+    let (mut loaded, mut failed, mut ready) = (0, 0, 0);
     let progress = |ready: usize| {
         if total > 0 {
             let _ = app.emit(PROGRESS, json!({ "ready": ready, "total": total }));
@@ -92,22 +124,31 @@ async fn load_all(app: &AppHandle, may_ask: bool) -> Result<Value, ClientError> 
         .map(|one| async { (loader.load(&one).await, one.url) })
         .buffer_unordered(AT_ONCE);
     while let Some((result, url)) = results.next().await {
+        let is_new = !old.contains(&url);
+        let is_settled = result
+            .as_ref()
+            .map_or_else(|error| error.code != "demo_download", |_| true);
         match result {
             Ok(id) => {
-                loaded += 1;
-                done.insert(url, id);
+                loaded += usize::from(is_new);
+                done.insert(url.clone(), id);
                 if let Err(error) = fs::write(&file, json!(done).to_string()) {
                     eprintln!("the loaded matches are not remembered: {error}");
                 }
             }
-            Err(error) if error.code == "demo_gone" => gone += 1,
+            Err(error) if error.code == "demo_gone" => {}
             Err(error) if !error.code.starts_with("demo_") => return Err(error),
             Err(error) => {
                 eprintln!("a match of Steam is not loaded: {}", error.code);
-                failed += 1;
+                failed += usize::from(is_new);
             }
         }
-        progress(loaded + failed + gone);
+        if is_settled {
+            read.demos.insert(url);
+            read.keep(&shell.data_dir);
+        }
+        ready += 1;
+        progress(ready);
     }
     Ok(json!({ "found": shown, "loaded": loaded, "failed": failed }))
 }
@@ -122,6 +163,23 @@ fn has_looked(result: &Result<Value, ClientError>) -> bool {
 fn is_fresh(looked: &Path) -> bool {
     let changed = fs::metadata(looked).and_then(|file| file.modified()).ok();
     changed.is_some_and(|time| time.elapsed().is_ok_and(|age| age < LOOK_AGAIN))
+}
+
+fn is_outdated(dir: &Path) -> bool {
+    dir.join(DONE).exists() && Read::open(dir).is_none()
+}
+
+fn outdated(
+    found: &[SteamMatch],
+    done: &BTreeMap<String, String>,
+    ids: &[&str],
+    read: &Read,
+) -> BTreeSet<String> {
+    let shown = |one: &&SteamMatch| done.get(&one.url).is_some_and(|id| ids.contains(&&**id));
+    let urls = found.iter().filter(shown).map(|one| one.url.clone());
+    urls.take(RENEWED)
+        .filter(|url| !read.demos.contains(url))
+        .collect()
 }
 
 fn is_wanted(loaded: Option<&String>, ids: &[&str], may_ask: bool) -> bool {
@@ -222,6 +280,40 @@ mod tests {
         ] {
             assert_eq!(is_wanted(loaded, &ids, may_ask), expected);
         }
+    }
+
+    #[test]
+    fn a_better_reader_reads_the_newest_known_matches_once_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        assert!(!is_outdated(dir));
+        fs::write(dir.join(DONE), "{}").unwrap();
+        assert!(is_outdated(dir));
+        fs::write(dir.join(READ), r#"{"reader":1,"demos":["demo 1"]}"#).unwrap();
+        assert!(is_outdated(dir));
+
+        let url = |index: usize| format!("demo {index}");
+        let found: Vec<_> = (0..14)
+            .map(|index| SteamMatch {
+                url: url(index),
+                played: String::new(),
+            })
+            .collect();
+        let done: BTreeMap<_, _> = (1..14).map(|index| (url(index), url(index))).collect();
+        let kept: Vec<_> = (1..14).filter(|index| *index != 3).map(url).collect();
+        let ids: Vec<_> = kept.iter().map(|id| &**id).collect();
+        let mut read = Read {
+            reader: READER,
+            demos: BTreeSet::from([url(2)]),
+        };
+        let wanted = [1, 4, 5, 6, 7, 8, 9, 10, 11].map(url);
+        assert_eq!(outdated(&found, &done, &ids, &read), wanted.into());
+
+        read.demos.extend((1..12).map(url));
+        read.keep(dir);
+        assert!(!is_outdated(dir));
+        let read = Read::open(dir).unwrap();
+        assert!(outdated(&found, &done, &ids, &read).is_empty());
     }
 
     #[test]

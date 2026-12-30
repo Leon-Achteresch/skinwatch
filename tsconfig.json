@@ -14,7 +14,7 @@
     "skipLibCheck": true,
     "noEmit": true,
     "types": ["vite/client", "@testing-library/jest-dom"],
-    "paths": { "@/*": ["./src/*"] }
+    "paths": { "@/*": ["./src/*"], "viewer/*": ["./viewer3d/viewer/src/*"], "three": ["./node_modules/@types/three"], "three/addons/*": ["./node_modules/@types/three/examples/jsm/*"] }
   },
   "include": ["src", "vite.config.ts"]
 }

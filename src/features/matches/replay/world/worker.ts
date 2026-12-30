@@ -1,15 +1,18 @@
 import { layOut, parseWalls, WorldBuilder } from './build'
 import { lighten, QUICK, shine } from './light'
-import { moodOf } from './moods'
+import { mend } from './mend'
+import { type Mood, moodOf } from './moods'
 import { type Lit, unpackWorld } from './pack'
 import { buildRays, type Point3, type RayData } from './rays'
 import { paintSurfaces, type SurfaceData } from './surfaces'
 
-export interface Task {
+interface Plan {
   map: string
   walls: ArrayBuffer
   world: ArrayBuffer | null
 }
+
+export type Task = Plan | { walls: ArrayBuffer } | { paint: true }
 
 export interface Chunk {
   index: Uint32Array<ArrayBuffer>
@@ -49,27 +52,30 @@ function chunked({ position, index }: Lit): Chunk[] {
   })
 }
 
-function show(lit: Lit) {
+function show(lit: Lit, mood: Mood) {
+  mend(lit, mood)
   const { position, normal, skin, light, lay } = lit
   const shape = { position, normal, skin, light, uv: layOut(position, lay), chunks: chunked(lit) }
   tell({ shape }, [position.buffer, normal.buffer, skin.buffer, light.buffer, shape.uv.buffer, ...shape.chunks.map(({ index }) => index.buffer)])
 }
 
-async function build({ map, walls, world }: Task) {
-  const ready = world && unpackWorld(world)
-  if (ready) show(ready)
+function paint() {
   const surfaces = paintSurfaces()
   tell({ surfaces }, [surfaces.color.buffer, surfaces.detail.buffer])
-  if (ready) {
-    const parsed = parseWalls(walls)
-    if (!parsed) throw new Error('unknown map')
-    const rays = buildRays(parsed.places, parsed.corners)
-    tell({ rays }, [rays.nodes.buffer, rays.triangles.buffer])
-    return
-  }
+}
+
+function trace(walls: ArrayBuffer) {
+  const parsed = parseWalls(walls)
+  if (!parsed) throw new Error('unknown map')
+  const rays = buildRays(parsed.places, parsed.corners)
+  tell({ rays }, [rays.nodes.buffer, rays.triangles.buffer])
+}
+
+async function build({ map, walls, world }: Plan) {
   const mood = moodOf(map)
+  const ready = world && unpackWorld(world)
+  if (ready) return show(ready, mood)
   const builder = new WorldBuilder(walls, mood)
-  tell({ rays: builder.rays })
   let round = 0
   const lit = await lighten(builder, QUICK, async (points, normals) => {
     const out = new Uint8Array((points.length / 3) * 4)
@@ -80,9 +86,15 @@ async function build({ map, walls, world }: Task) {
     round++
     return out
   })
-  show(lit)
+  show(lit, mood)
 }
 
-self.onmessage = ({ data }: MessageEvent<Task>) => {
-  build(data).catch(() => tell({ failed: true }))
+self.onmessage = async ({ data }: MessageEvent<Task>) => {
+  try {
+    if ('paint' in data) paint()
+    else if ('map' in data) await build(data)
+    else trace(data.walls)
+  } catch {
+    tell({ failed: true })
+  }
 }

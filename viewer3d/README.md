@@ -23,9 +23,24 @@ Alles landet in `viewer3d/work`. Mit `CS2_DIR=/anderer/ordner` liegt es woanders
 ## Nur die Karten für Matches
 
 1. `cd viewer3d/pipeline && node maps.mjs` lädt etwa 100 MB und schreibt Wände und Übersichtsbilder nach `delivery/maps`. Das dauert wenige Minuten und braucht nur `node` und `cwebp`.
-2. `bun light.ts ../work/delivery/maps` rechnet Farben, Flächen und Licht jeder Karte vor und schreibt `<Karte>.world`. Das dauert 1 bis 6 Minuten pro Karte. Einzelne Karten: `bun light.ts ../work/delivery/maps de_mirage de_nuke`. `WORKERS=3` begrenzt, wie viele Kerne rechnen.
+2. `bun light.ts ../work/delivery/maps` rechnet Farben, Flächen und Licht jeder Karte vor und schreibt `<Karte>.v3.world`. Das dauert 1 bis 6 Minuten pro Karte. Einzelne Karten: `bun light.ts ../work/delivery/maps de_mirage de_nuke`. `WORKERS=3` begrenzt, wie viele Kerne rechnen.
 
-Fehlt eine `.world`-Datei, baut das Gerät die Karte aus den Wänden selbst, mit gröberem Licht. Nach Änderungen an `src/features/matches/replay/world` (Flächen, Licht, Farben, Dateiformat) läuft Schritt 2 neu. Danach in `src/features/matches/maps.ts` die Zahl `LIGHT_VERSION` um eins erhöhen, sonst zeigen Geräte bis zu 30 Tage lang die alten Dateien. Texturen, Himmel, Waffen, Figuren und Töne der Match-Ansicht rechnet die App selbst aus, dafür gibt es keine Dateien.
+Fehlt diese Datei, baut das Gerät die Karte aus den Wänden selbst, mit gröberem Licht. Nach Änderungen an `src/features/matches/replay/world` (Flächen, Licht, Farben, Dateiformat) läuft Schritt 2 neu. Vorher in `src/features/matches/replay/world/name.ts` die Nummer im Dateinamen um eins erhöhen. So laden alle Geräte die neuen Dateien, und ältere Apps behalten ihre. Texturen, Himmel und Töne der Match-Ansicht rechnet die App selbst aus, dafür gibt es keine Dateien.
+
+## Figuren, Waffen und Bewegungen für Matches
+
+`node build.mjs --categories replay` (läuft im ganzen Bau mit) schreibt nach `extracted/viewer/replay`:
+
+| Datei | Inhalt |
+|---|---|
+| `gear.json` | Modelle für Messer, Granaten, Bombe und die zwei Grundfiguren |
+| `hands/<Waffe>.bin` | Bewegungen für die Sicht aus den Augen |
+| `body/rifle.bin`, `pistol.bin`, `knife.bin` | Stehen, Laufen, Gehen, Ducken, Springen und Leiter für die Sicht von außen, je Haltung |
+| `body/<Waffe>.bin` | Ziehen, Halten, Nachladen, Schießen, Werfen und Legen von außen |
+| `body/shared.bin` | Sterben, Zucken, Blenden, Entschärfen, Atmen |
+| `fire.json` | Mündungsfeuer, Rauch, Licht und Hülsen je Waffe, dazu Flammen am Boden und die Explosion, umgerechnet aus den Partikel-Dateien des Spiels |
+
+Zusammen sind das etwa 18 MB. Die App lädt je Runde nur die Dateien der Waffen, die jemand trägt. Das Mündungsfeuer spielt `src/features/matches/replay/original/fire.ts` ab, jeder Schuss sieht beim Zurückspulen wieder gleich aus. `pack.mjs` nimmt die Dateien samt Modellen und Texturen mit, Körper höchstens mit 1024 Punkten Kantenlänge. Jede Textur gibt es zusätzlich klein unter `extracted/1024` und `extracted/512`, zusammen etwa 0,8 GB. Die Match-Ansicht lädt damit andere Spieler sofort und schärft nur die eigene Waffe nach. Fehlen sie, zeigt die Match-Ansicht ihre selbst gebauten Figuren und Waffen.
 
 Der Server gibt die Karten erst heraus, wenn im selben Ordner auch die `index.html` aus dem ganzen Bau liegt.
 

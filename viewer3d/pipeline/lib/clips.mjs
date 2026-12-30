@@ -1,7 +1,7 @@
 import path from 'node:path'
 
 const ROOT = 'animation/anims/viewmodel/'
-const WEAPONS = {
+export const WEAPONS = {
   weapon_ak47: ['rifle/rifle_ak', 'ak'], weapon_aug: ['rifle/rifle_aug', 'aug'], weapon_awp: ['rifle/rifle_awp', 'awp'], weapon_bizon: ['rifle/rifle_bizon', 'bizon'],
   weapon_cz75a: ['pistol/pistol_cz75a', 'cz75a'], weapon_deagle: ['pistol/pistol_deagle', 'deagle'], weapon_elite: ['pistol/pistol_elite', 'elite'], weapon_famas: ['rifle/rifle_famas', 'famas'],
   weapon_fiveseven: ['pistol/pistol_fiveseven', 'fiveseven'], weapon_g3sg1: ['rifle/rifle_g3sg1', 'g3sg1'], weapon_galilar: ['rifle/rifle_galilar', 'galilar'], weapon_glock: ['pistol/pistol_glock18', 'glock'],

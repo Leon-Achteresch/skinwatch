@@ -1,16 +1,17 @@
 import * as THREE from 'three'
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { dataPath, GAME_ROOT } from '@/lib/asset-layout'
-import { DEFAULT_AGENT, loadAgents, type AgentModel } from '@/lib/data/agents'
-import { readData, type DrawCall, type GloveItem, type Paint, type RollPlan, type Side, type WeaponItem } from '@/lib/data/catalog'
-import { WeaponComposite, type LoadTexture } from '@/lib/materials/composite'
-import { GloveFinish, gloveFinishes } from '@/lib/materials/glove'
-import { gameNormalScale } from '@/lib/materials/normal-map'
-import { WeaponFinish } from '@/lib/materials/weapon'
-import { adoptAncestors, anchorTorsoToArms, SkinnedGeometry, type ArmsSkeleton, type RigPart, type WeaponRig } from '@/lib/viewer/firstperson'
-import { hiddenPart, LOOSE_PIECES, nameDrawCalls, removeDetachedIslands, trianglesOnSide } from '@/lib/viewer/geometry'
-import { prolongerBras } from '@/lib/viewer/prolongement'
-import type { TextureSource } from '@/lib/viewer/textures'
+import { dataPath, GAME_ROOT } from '../asset-layout'
+import { DEFAULT_AGENT, loadAgents, type AgentModel } from '../data/agents'
+import { readData, type DrawCall, type GloveItem, type Paint, type RollPlan, type Side, type WeaponItem } from '../data/catalog'
+import { WeaponComposite, type LoadTexture } from '../materials/composite'
+import { GloveFinish, gloveFinishes } from '../materials/glove'
+import { plainFinish } from '../materials/plain'
+import { WeaponFinish } from '../materials/weapon'
+import { SkinnedGeometry, type RigPart, type WeaponRig } from './firstperson'
+import { hiddenPart, LOOSE_PIECES, nameDrawCalls, removeDetachedIslands, trianglesOnSide } from './geometry'
+import { prolongerBras } from './prolongement'
+import { adoptAncestors, anchorTorsoToArms, type ArmsSkeleton } from './skeleton'
+import type { TextureSource } from './textures'
 
 export interface LoadSink {
   finishes: (WeaponFinish | GloveFinish)[]
@@ -89,32 +90,10 @@ export class ModelLoader {
   }
 
   plainMaterial(call: DrawCall): THREE.Material {
-    const character = call.shader === 'csgo_character.vfx'
-    const m = new THREE.MeshPhysicalMaterial({ roughness: 1, metalness: 1, normalScale: gameNormalScale(), name: call.material.split('/').pop() })
-    if (call.tint) m.color.setRGB(call.tint[0], call.tint[1], call.tint[2], THREE.SRGBColorSpace)
-    const t = this.textures
-    const set = (key: 'map' | 'normalMap' | 'roughnessMap' | 'aoMap', path: string | null | undefined, srgb: boolean) => {
-      if (!path) return
-      this.sink.pending.push(t.load(GAME_ROOT + path, srgb).then((tex) => { m[key] = tex; if (key === 'roughnessMap') m.metalnessMap = tex; m.needsUpdate = true }).catch(() => {}))
-    }
-    m.onBeforeCompile = (shader) => {
-      const own = character
-        ? '#ifdef USE_NORMALMAP\nroughnessFactor = clamp(texture2D(normalMap, vNormalMapUv).a, 0.04, 1.0);\n#endif'
-        : '#ifdef USE_ROUGHNESSMAP\nroughnessFactor = texture2D(roughnessMap, vRoughnessMapUv).r;\n#endif'
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${own}`)
-        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-          #ifdef USE_METALNESSMAP
-            metalnessFactor = texture2D(metalnessMap, vMetalnessMapUv).${character ? 'r' : 'g'};
-          #endif`)
-    }
-    m.customProgramCacheKey = () => (character ? 'character' : 'plain')
-    set('map', call.color, true)
-    set('normalMap', call.normal, false)
-    set('roughnessMap', call.rough, false)
-    set('aoMap', call.ao, false)
-    this.sink.disposables.push(() => m.dispose())
-    return m
+    const { material, ready } = plainFinish(call, (path, srgb) => this.textures.load(path, srgb))
+    this.sink.pending.push(ready)
+    this.sink.disposables.push(() => material.dispose())
+    return material
   }
 
   private readonly texture: LoadTexture = (path, srgb, wrap) => (path.endsWith('.exr') ? this.textures.exr(path) : this.textures.load(path, srgb, wrap))

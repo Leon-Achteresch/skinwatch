@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use skinwatch_core::types::{Edition, Skin, SkinHit};
+use skinwatch_core::types::{Edition, Skin, SkinHit, WornSkin};
 
 use super::*;
 use crate::db::{self, Db};
@@ -254,4 +254,28 @@ async fn an_inventory_of_the_previous_version_still_loads() {
     let items = app.engine.get_inventory().await.unwrap().items;
     assert_eq!(items[0].float_value, Some(0.2));
     assert_eq!((items[0].paint_seed, &items[0].inspect_url), (None, &None));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_skin_worn_in_a_match_gets_its_name_and_colors() {
+    let dir = tempfile::tempdir().unwrap();
+    write_catalog(
+        dir.path(),
+        &[REDLINE],
+        json!({ "AK-47 | Redline": paint(282) }),
+    );
+    let app = open(dir.path(), &[]);
+    let worn = |weapon: &str, paint| WornSkin {
+        weapon: weapon.into(),
+        paint,
+        wear: 0.2,
+    };
+    let shown =
+        app.engine
+            .worn_skins(&[worn("AK-47", 282), worn("AK-47", 9), worn("Unbekannt", 1)]);
+    let first = shown[0].as_ref().unwrap();
+    assert_eq!(first.item.name, REDLINE);
+    assert!(!first.colors.is_empty());
+    assert!(first.colors.iter().all(|color| color.starts_with('#')));
+    assert_eq!(shown[1..], [None, None]);
 }

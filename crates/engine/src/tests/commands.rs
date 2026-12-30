@@ -616,6 +616,11 @@ async fn dispatch_knows_every_command_of_the_interface() {
         ("search_skins", json!({ "query": "ak", "limit": 30 }), None),
         ("get_skin", json!({ "name": REDLINE }), None),
         ("get_skin", json!({ "name": "x" }), Some("not_found")),
+        (
+            "worn_skins",
+            json!({ "skins": [{ "weapon": "AK-47", "paint": 282, "wear": 0.2 }] }),
+            None,
+        ),
         ("open_item", json!({ "name": REDLINE }), None),
         ("compare_item", json!({ "name": REDLINE }), None),
         (

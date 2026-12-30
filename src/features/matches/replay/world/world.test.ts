@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { layOut, parseWalls, WorldBuilder } from './build'
 import { lighten, QUICK, shine } from './light'
-import { moodOf } from './moods'
+import { mend } from './mend'
+import { BAKED_OUTER, LAYERS, moodOf } from './moods'
 import { packWorld, unpackWorld } from './pack'
 import { buildRays, type Point3, Rays } from './rays'
+import { paintSurfaces, SURFACE_PIXELS } from './surfaces'
 
 type Box = readonly [low: Point3, high: Point3, isRoom?: boolean]
 
@@ -42,6 +44,32 @@ it.each(['de_ancient', 'ar_shoots'])('%s keeps its walls at night and gets darke
   for (const part of ['sunlight', 'zenith', 'horizon'] as const) {
     for (const axis of [0, 1, 2] as const) expect(night[part][axis]).toBeLessThan(day[part][axis])
   }
+})
+
+it('paints every layer without a seam at the tile edge', () => {
+  const { color, detail } = paintSurfaces()
+  expect(detail.length).toBe(color.length)
+  const size = SURFACE_PIXELS
+  expect(color.length).toBe(size * size * 4 * LAYERS.length)
+  for (const [layer, name] of LAYERS.entries()) {
+    const at = (data: Uint8Array, x: number, y: number, part: number) => data[((layer * size + y) * size + x) * 4 + part]!
+    const jump = (from: number, isRow: boolean) => {
+      let sum = 0
+      for (let step = 0; step < size; step++) for (const part of [0, 1, 2]) sum += Math.abs(isRow ? at(color, step, from, part) - at(color, step, (from + 1) % size, part) : at(color, from, step, part) - at(color, (from + 1) % size, step, part))
+      return sum
+    }
+    for (const isRow of [true, false]) {
+      let most = 0
+      for (let from = 0; from < size - 1; from++) most = Math.max(most, jump(from, isRow))
+      expect(jump(size - 1, isRow), name).toBeLessThanOrEqual(most * 1.1 + size)
+    }
+  }
+})
+
+it.each(['de_inferno', 'de_mirage', 'de_dust2', 'de_nuke', 'de_overpass', 'de_ancient', 'de_anubis', 'de_train', 'de_vertigo', 'de_cache'])('%s keeps inside colours apart from the outside colours of the baked files', (map) => {
+  const mood = moodOf(map)
+  for (const [, tint] of [...mood.inner, ...mood.floors]) expect(BAKED_OUTER.has(tint)).toBe(false)
+  expect(new Set(mood.walls.map(([, tint]) => tint)).size).toBeGreaterThan(5)
 })
 
 describe('rays', () => {
@@ -158,5 +186,56 @@ describe('a map', () => {
   it('lays the pattern along a wall without stretching it', () => {
     const uv = layOut(Float32Array.from([10, 0, 0, 10, 50, 0, 10, 0, 80]), Uint8Array.from([0, 32, 0, 32, 0, 32]))
     expect([uv[2]! - uv[0]!, uv[5]! - uv[1]!].map(Math.round)).toEqual([50, 80])
+  })
+})
+
+describe('mending', () => {
+  const [OUTER, INNER, BOX] = [0xe3c08f, 0xb9c3b4, 0xc79a5f]
+  const wallOf = (from: number, to: number, tint: number, sunlit: number, high = 200, layer = 0) => ({ from, to, tint, sunlit, high, layer })
+  const lit = (walls: readonly ReturnType<typeof wallOf>[]) => {
+    const position: number[] = []
+    const skin: number[] = []
+    const light: number[] = []
+    const index: number[] = []
+    for (const { from, to, tint, sunlit, high, layer } of walls) {
+      const base = position.length / 3
+      for (const [x, z] of [[from, 0], [to, 0], [to, high], [from, high]] as const) {
+        position.push(x, 0, z)
+        skin.push(tint >> 16, (tint >> 8) & 255, tint & 255, layer)
+        light.push(40, 40, 40, sunlit)
+      }
+      index.push(base, base + 1, base + 2, base, base + 2, base + 3)
+    }
+    return { position: Float32Array.from(position), skin: Uint8Array.from(skin), light: Uint8Array.from(light), index: Uint32Array.from(index) }
+  }
+  const tints = ({ skin }: { skin: Uint8Array }) => Array.from({ length: skin.length / 16 }, (_, wall) => (skin[wall * 16]! << 16) | (skin[wall * 16 + 1]! << 8) | skin[wall * 16 + 2]!)
+
+  it('gives a wall one surface, also where a piece was taken for an inside wall', () => {
+    const mood = moodOf('de_mirage')
+    const world = lit([wallOf(0, 300, OUTER, 255), wallOf(300, 380, INNER, 1), wallOf(500, 900, INNER, 1)])
+    mend(world, mood)
+    const [whole, piece, inside] = tints(world)
+    expect(piece).toBe(whole)
+    expect(mood.walls.map(([, tint]) => tint)).toContain(whole)
+    expect(mood.inner.map(([, tint]) => tint)).toContain(inside)
+  })
+
+  it('copes with a map that has far more wall than usual', () => {
+    const mood = moodOf('de_mirage')
+    const world = lit([wallOf(0, 300, OUTER, 255), wallOf(-50_000, 50_000, OUTER, 255, 16_000), wallOf(300, 380, INNER, 1)])
+    mend(world, mood)
+    const [first, large, piece] = tints(world)
+    expect([large, piece]).toEqual([first, first])
+  })
+
+  it('makes small pieces trims and equal things alike', () => {
+    const mood = moodOf('de_mirage')
+    const world = lit([wallOf(0, 20, OUTER, 255, 20), wallOf(600, 660, BOX, 255, 60, 16 + 5), wallOf(5_000, 5_060, BOX, 255, 60, 16 + 5)])
+    mend(world, mood)
+    const [trim, one, other] = tints(world)
+    expect(mood.trims.map(([, tint]) => tint)).toContain(trim)
+    expect(one).toBe(other)
+    expect(mood.boxes.map(([, tint]) => tint)).toContain(one)
+    expect(world.skin[19]).toBeGreaterThanOrEqual(16)
   })
 })

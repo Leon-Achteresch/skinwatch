@@ -14,7 +14,7 @@ use crate::DemoError;
 pub const STEP: i32 = 2;
 const BLIND: &str = "player_blind";
 const FLASH_LATE: i32 = 8;
-const PROPS: [&str; 27] = [
+const PROPS: [&str; 45] = [
     "X",
     "Y",
     "Z",
@@ -42,6 +42,37 @@ const PROPS: [&str; 27] = [
     "zoom_lvl",
     "has_helmet",
     "is_airborne",
+    "crosshair_code",
+    "item_def_idx",
+    "weapon_skin_id",
+    "weapon_paint_seed",
+    "weapon_float",
+    "glove_item_idx",
+    "glove_paint_id",
+    "glove_paint_seed",
+    "glove_paint_float",
+    "CCSPlayerController.m_nPawnCharacterDefIndex",
+    "m_bPinPulled",
+    "m_flThrowStrength",
+    "is_silencer_on",
+    "CCSPlayerPawn.m_flViewmodelOffsetX",
+    "CCSPlayerPawn.m_flViewmodelOffsetY",
+    "CCSPlayerPawn.m_flViewmodelOffsetZ",
+    "CCSPlayerPawn.m_flViewmodelFOV",
+    "CCSPlayerPawn.m_bLeftHanded",
+];
+const PUSHED: [&str; 11] = [
+    "CCSPlayerPawn.CCSPlayer_AimPunchServices.m_predictableBaseTick",
+    "CCSPlayerPawn.CCSPlayer_AimPunchServices.m_predictableBaseTickInterpAmount",
+    "CCSPlayerPawn.CCSPlayer_AimPunchServices.m_predictableBaseAngle",
+    "CCSPlayerPawn.CCSPlayer_AimPunchServices.m_predictableBaseAngleVel",
+    "CCSPlayerPawn.CCSPlayer_CameraServices.m_vecCsViewPunchAngle",
+    "CCSPlayerPawn.CCSPlayer_AimPunchServices.m_unpredictableBaseTick",
+    "CCSPlayerPawn.CCSPlayer_AimPunchServices.m_unpredictableBaseAngle",
+    "CCSPlayerPawn.m_aimPunchTickBase",
+    "CCSPlayerPawn.m_aimPunchTickFraction",
+    "CCSPlayerPawn.m_aimPunchAngle",
+    "CCSPlayerPawn.m_aimPunchAngleVel",
 ];
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -72,6 +103,33 @@ pub struct Cell {
     pub helmet: bool,
     pub airborne: bool,
     pub load: u16,
+    pub crosshair: u16,
+    pub skin: u16,
+    pub glove: u16,
+    pub agent: u16,
+    pub windup: Option<u8>,
+    pub silenced: bool,
+    pub view: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct View {
+    pub percent: [i32; 4],
+    pub is_left: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Paint {
+    pub item: u32,
+    pub paint: u32,
+    pub seed: u32,
+    pub wear_bits: u32,
+}
+
+pub struct Push {
+    pub player: usize,
+    pub tick: f64,
+    pub turn: [f32; 6],
 }
 
 pub struct Thrown {
@@ -80,6 +138,7 @@ pub struct Thrown {
     pub path: Vec<(i32, [f32; 3])>,
 }
 
+#[derive(Default)]
 pub struct Table {
     pub map: String,
     pub server: Option<String>,
@@ -90,7 +149,12 @@ pub struct Table {
     pub areas: Vec<String>,
     pub weapons: Vec<String>,
     pub loads: Vec<Vec<u32>>,
+    pub crosshairs: Vec<String>,
+    pub paints: Vec<Paint>,
+    pub views: Vec<View>,
     pub thrown: Vec<Thrown>,
+    pub kicks: Vec<Push>,
+    pub flinches: Vec<Push>,
 }
 
 #[derive(Clone, Copy)]
@@ -123,6 +187,16 @@ impl<'a> Column<'a> {
 
     fn flag(self, row: usize) -> bool {
         self.number(row) != 0.0
+    }
+
+    fn turn(self, row: usize) -> [f32; 3] {
+        let found = match self.0 {
+            Some(VarVec::XYZVec(all)) => all.get(row).copied().flatten(),
+            _ => None,
+        };
+        found
+            .filter(|turn| turn.iter().all(|axis| axis.is_finite()))
+            .unwrap_or_default()
     }
 
     fn byte(self, row: usize) -> u8 {
@@ -308,6 +382,68 @@ fn thrown(output: &DemoOutput) -> Vec<Thrown> {
     done
 }
 
+fn pushes(output: &DemoOutput, players: &[(u64, String)]) -> [Vec<Push>; 2] {
+    let column = |name| Column::of(output, name);
+    let (tick, id) = (column("tick"), column("steamid"));
+    let [
+        base,
+        part,
+        angle,
+        speed,
+        view,
+        hit_base,
+        hit,
+        old_base,
+        old_part,
+        old_angle,
+        old_speed,
+    ] = PUSHED.map(column);
+    let ([base, part, angle, speed], halves) = match base.0 {
+        Some(_) => ([base, part, angle, speed], 2.0),
+        None => ([old_base, old_part, old_angle, old_speed], 1.0),
+    };
+    let mut last = HashMap::new();
+    let mut late = Vec::new();
+    let mut found = [Vec::new(), Vec::new()];
+    for row in 0..tick.len() {
+        let known = id.id(row);
+        let Some(player) = players.iter().position(|(id, _)| Some(*id) == known) else {
+            continue;
+        };
+        let [pitch, yaw, _] = angle.turn(row);
+        let [up, side, _] = speed.turn(row);
+        let [nod, shake, _] = view.turn(row);
+        let [flinch, turned, _] = hit.turn(row);
+        let kinds = [
+            (
+                base.number(row) / halves + part.number(row),
+                [pitch, yaw, up, side, nod, shake],
+            ),
+            (
+                hit_base.number(row) / 2.0,
+                [flinch, turned, 0.0, 0.0, 0.0, 0.0],
+            ),
+        ];
+        for (kind, (time, turn)) in kinds.into_iter().enumerate() {
+            if time <= 0.0 || last.insert((player, kind), time) == Some(time) {
+                continue;
+            }
+            late.push(time - tick.number(row));
+            found[kind].push(Push {
+                player,
+                tick: time,
+                turn,
+            });
+        }
+    }
+    late.sort_by(f64::total_cmp);
+    let ahead = late.get(late.len() * 9 / 10).map_or(0.0, |late| late - 1.0);
+    for push in found.iter_mut().flatten() {
+        push.tick -= ahead;
+    }
+    found
+}
+
 pub fn load(bytes: &[u8]) -> Result<Table, DemoError> {
     match bytes.get(..8) {
         Some(b"PBDEMS2\0") if bytes.len() > 16 => {}
@@ -349,6 +485,26 @@ pub fn load(bytes: &[u8]) -> Result<Table, DemoError> {
             projectiles: true,
         },
     )?;
+    let mut moments: Vec<i32> = events
+        .iter()
+        .filter(|event| matches!(&event.name[..], "weapon_fire" | "player_hurt"))
+        .flat_map(|event| [event.tick, event.tick + 1])
+        .collect();
+    moments.sort_unstable();
+    moments.dedup();
+    let pushed = match moments.is_empty() {
+        true => None,
+        false => Some(run(
+            bytes,
+            &lookup,
+            Wanted {
+                props: &PUSHED,
+                ticks: moments,
+                events: false,
+                projectiles: false,
+            },
+        )?),
+    };
     let mut table = Table {
         map: header.get("map_name").cloned().unwrap_or_default(),
         server: header
@@ -356,15 +512,13 @@ pub fn load(bytes: &[u8]) -> Result<Table, DemoError> {
             .cloned()
             .filter(|name| !name.is_empty()),
         events,
-        players: Vec::new(),
-        ticks: Vec::new(),
-        cells: Vec::new(),
-        areas: Vec::new(),
-        weapons: Vec::new(),
-        loads: Vec::new(),
         thrown: thrown(&flying),
+        ..Table::default()
     };
     fill(&mut table, &output);
+    if let Some(pushed) = pushed {
+        [table.kicks, table.flinches] = pushes(&pushed, &table.players);
+    }
     let has_blinds = table.events.iter().any(|event| event.name == BLIND);
     if !has_blinds {
         let blinds = blinds(&table);
@@ -447,10 +601,36 @@ fn fill(table: &mut Table, output: &DemoOutput) {
         zoom,
         helmet,
         airborne,
+        crosshair,
+        item,
+        skin,
+        seed,
+        wear,
+        glove,
+        glove_skin,
+        glove_seed,
+        glove_wear,
+        agent,
+        pulled,
+        strength,
+        silenced,
+        view_x,
+        view_y,
+        view_z,
+        view_fov,
+        left_handed,
     ] = PROPS.map(column);
+    let painted = |[item, paint, seed, wear]: [Column; 4], row: usize| Paint {
+        item: item.number(row) as u32,
+        paint: paint.number(row) as u32,
+        seed: seed.number(row) as u32,
+        wear_bits: wear.float(row).to_bits(),
+    };
     let mut known: HashMap<u64, usize> = HashMap::new();
     let (mut areas, mut weapons) = (Known::<String>::new(), Known::<String>::new());
     let mut loads = Known::<Vec<u32>>::new();
+    let (mut crosshairs, mut paints) = (Known::<String>::new(), Known::<Paint>::new());
+    let mut views = Known::<View>::new();
     let rows = tick.len();
     for row in 0..rows {
         let Some(id) = id.id(row).filter(|id| *id != 0) else {
@@ -511,11 +691,27 @@ fn fill(table: &mut Table, output: &DemoOutput) {
             helmet: helmet.flag(row),
             airborne: airborne.flag(row),
             load: loads.index(carried),
+            crosshair: crosshairs.index(crosshair.text(row)),
+            skin: paints.index(&painted([item, skin, seed, wear], row)),
+            glove: paints.index(&painted([glove, glove_skin, glove_seed, glove_wear], row)),
+            agent: agent.number(row) as u16,
+            windup: pulled
+                .flag(row)
+                .then(|| (strength.float(row).clamp(0.0, 1.0) * 2.0).round() as u8),
+            silenced: silenced.flag(row),
+            view: views.index(&View {
+                percent: [view_x, view_y, view_z, view_fov]
+                    .map(|value| (value.float(row) * 100.0).round() as i32),
+                is_left: left_handed.flag(row),
+            }),
         });
     }
     table.areas = areas.all;
     table.weapons = weapons.all;
     table.loads = loads.all;
+    table.crosshairs = crosshairs.all;
+    table.paints = paints.all;
+    table.views = views.all;
 }
 
 impl Table {

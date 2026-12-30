@@ -4,9 +4,12 @@ import { basename, join } from 'node:path'
 import { brotliCompressSync, constants } from 'node:zlib'
 import { WorldBuilder } from '../../src/features/matches/replay/world/build'
 import { FINE, type Lamp, lighten, shine } from '../../src/features/matches/replay/world/light'
+import { hold } from '../../src/features/matches/replay/world/mend'
 import { type Mood, moodOf } from '../../src/features/matches/replay/world/moods'
+import { worldFile } from '../../src/features/matches/replay/world/name'
 import { packWorld } from '../../src/features/matches/replay/world/pack'
 import { type RayData, Rays } from '../../src/features/matches/replay/world/rays'
+import { soften } from '../../src/features/matches/replay/world/soften'
 
 const PART = 1_500
 
@@ -31,11 +34,13 @@ if (Bun.isMainThread) {
     const mood = moodOf(map)
     const builder = new WorldBuilder(await Bun.file(join(folder, `${map}.mesh`)).arrayBuffer(), mood)
     const { lamp, stop } = crew({ rays: builder.rays, mood, passes: FINE.passes })
-    const packed = packWorld(await lighten(builder, FINE, lamp))
+    const lit = await lighten(builder, FINE, lamp)
     stop()
-    await Bun.write(join(folder, `${map}.world`), packed)
+    hold(lit, mood, () => soften(lit))
+    const packed = packWorld(lit)
+    await Bun.write(join(folder, worldFile(map)), packed)
     const small = brotliCompressSync(packed, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: packed.length } })
-    await Bun.write(join(folder, `${map}.world.br`), small)
+    await Bun.write(join(folder, `${worldFile(map)}.br`), small)
     console.log(map, builder.triangles, 'Dreiecke', (packed.length / 1e6).toFixed(1), 'MB', (small.length / 1e6).toFixed(1), 'MB gepackt', ((performance.now() - start) / 1_000).toFixed(0), 's')
   }
 } else {

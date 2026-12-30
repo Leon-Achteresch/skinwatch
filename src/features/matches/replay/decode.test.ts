@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parse, poseAt } from './decode'
+import { crosshairAt, glovesAt, parse, poseAt, wornBy } from './decode'
 import { ALIVE, bytesOf, recordingOf } from './testing'
 
 const turn = (degrees: number) => (degrees * 32_768) / 180
@@ -22,6 +22,25 @@ describe('a recording', () => {
     expect(recording.hurts).toBeUndefined()
     expect(poseAt(recording, 0, 1, 640)).toMatchObject({ ammo: null, reserve: null, load: [], armor: 50, helmet: true, duck: 0 })
     expect(poseAt(recording, 0, 1, 640 + 400)!.duck).toBeCloseTo(1, 1)
+  })
+
+  it('knows the skin, gloves and crosshair of a player at every moment', () => {
+    const [vulcan, fade] = [{ weapon: 'AK-47', item: 7, paint: 302, seed: 5, wear: 0.02 }, { weapon: 'Karambit', item: 507, paint: 38, seed: 9, wear: 0.01 }]
+    const recording = recordingOf({
+      weapons: ['AK-47', 'Messer'],
+      frameAt: (_, player, frame) => ({ weapon: player && frame > 100 ? 1 : 0 }),
+      skins: [vulcan, fade],
+      worn: [[640, 1, 0, 0], [840, 1, 0, null], [1_044, 1, 1, 1]],
+      gloves: [[640, 0, 1], [900, 0, null]],
+      crosshairs: [[640, 1, 'CSGO-a'], [900, 1, 'CSGO-b']],
+    })
+    const skins = [700, 860, 1_100].map((tick) => poseAt(recording, 0, 1, tick)!.skin)
+    expect(skins).toEqual([vulcan, null, fade])
+    expect(poseAt(recording, 0, 0, 700)!.skin).toBeNull()
+    expect([600, 899, 900].map((tick) => crosshairAt(recording, 1, tick))).toEqual(['CSGO-a', 'CSGO-a', 'CSGO-b'])
+    expect(crosshairAt(recording, 0, 900)).toBeNull()
+    expect([700, 950].map((tick) => glovesAt(recording, 0, tick))).toEqual([fade, null])
+    expect([wornBy(recording, 0), wornBy(recording, 1)]).toEqual([[fade], [vulcan, fade]])
   })
 
   it('does not slide through the map when a player jumps to another place', () => {

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { renderWithBackend } from '@/features/settings/testing'
 import { mockMatches } from '@/lib/mockMatches'
+import { highlightsOf, mistakesOf } from '../highlights'
 import type { Recording } from './decode'
 import { ReplayView, type Start } from './ReplayView'
 import { ALIVE, recordingOf } from './testing'
@@ -113,7 +114,7 @@ test('kills and the winner of the round appear at their moment', async () => {
 test('practice mode stops before a mistake and asks', async () => {
   const lesson = details.lessons.find(({ kind }) => kind === report.moments[0]!.kind)!
   open({ round: report.moments[0]!.round, tick: report.moments[0]!.tick + 3 * 64, quiz: true })
-  const question = await waitFor(() => screen.getByRole('group', { name: 'Frage' }), { timeout: 12_000 })
+  const question = await screen.findByRole('group', { name: 'Frage' })
   await userEvent.click(within(question).getByRole('button', { name: lesson.better }))
   expect(await within(question).findByText('Genau richtig.')).toBeInTheDocument()
   await userEvent.click(within(question).getByRole('button', { name: /Szene ansehen/ }))
@@ -126,4 +127,63 @@ test('a match without an own player starts with the eyes of the first one', asyn
   expect(await screen.findByRole('radio', { name: 'Augen' })).toBeChecked()
   expect(await screen.findByLabelText('100 Leben')).toBeInTheDocument()
   expect(screen.getAllByText(me).length).toBeGreaterThan(0)
+})
+
+const short = (clips: ReturnType<typeof mistakesOf>) => clips.map((clip) => ({ ...clip, end: clip.start + 32 }))
+
+test('highlights play one after the other and end with a choice', async () => {
+  const [best] = short(highlightsOf(report, 0))
+  const { live } = report.rounds[0]!
+  const clips = [best!, { ...best!, round: 1, title: 'Durch die Wand', start: live, end: live + 32 }]
+  open({ round: clips[0]!.round, player: 0, list: { kind: 'good', clips, at: 0 } })
+  expect(await screen.findByText(`Highlight 1 von 2, Runde ${clips[0]!.round}`)).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'Weiter' })).toBeInTheDocument()
+  await userEvent.keyboard('.')
+  expect(await screen.findByText(`Highlight 2 von 2, Runde ${clips[1]!.round}`)).toBeInTheDocument()
+  await userEvent.click(await screen.findByRole('button', { name: 'Fertig' }))
+  const end = screen.getByRole('group', { name: 'Ende' })
+  expect(within(end).getByText('Das waren 2 Highlights')).toBeInTheDocument()
+  await userEvent.keyboard('{ArrowLeft}{ArrowRight}')
+  expect(end).toBeInTheDocument()
+  await userEvent.click(within(end).getByRole('button', { name: 'Fehler ansehen' }))
+  expect(await screen.findByText(new RegExp(`^Fehler 1 von ${mistakesOf(details, 0).length}, `))).toBeInTheDocument()
+})
+
+test('a mistake ends with the better way, escape leaves the list before the match', async () => {
+  const clips = short(mistakesOf(details, 0))
+  const onClose = open({ round: clips[0]!.round, player: 0, list: { kind: 'bad', clips, at: 0 } })
+  expect(await screen.findByText(clips[0]!.better!)).toBeInTheDocument()
+  await userEvent.keyboard('{Escape}')
+  expect(onClose).not.toHaveBeenCalled()
+  expect(screen.queryByRole('group', { name: 'Fehler' })).not.toBeInTheDocument()
+  await userEvent.keyboard('h')
+  expect(await screen.findByRole('group', { name: 'Highlights' })).toBeInTheDocument()
+  await userEvent.keyboard('{Escape}{Escape}')
+  expect(onClose).toHaveBeenCalled()
+})
+
+test('the end of a round says what decided it and leads on', async () => {
+  open()
+  await screen.findByLabelText('100 Leben')
+  await userEvent.click(screen.getByRole('button', { name: 'Anhalten' }))
+  fireEvent.change(screen.getByRole('slider', { name: 'Stelle in der Runde' }), { target: { value: String(report.rounds[0]!.end + 40) } })
+  const decided = (await screen.findByText('T gewinnt die Runde')).closest<HTMLElement>('[role=status]')!
+  await userEvent.click(within(decided).getByRole('button', { name: 'Nächste Runde' }))
+  expect(screen.getByRole('button', { name: /^Runde 2,/ })).toHaveAttribute('aria-current', 'true')
+})
+
+test('the real skin of the weapon in hand is shown and opens all skins of the player', async () => {
+  recorded.current = recordingOf({
+    players: 10, rounds: [{ from: report.rounds[0]!.start, frames: 1_600 }], skins: [{ weapon: 'AK-47', item: 7, paint: 282, seed: 661, wear: 0.25 }], worn: [[0, 0, 0, 0]], frameAt: () => ({ flags: ALIVE }),
+  })
+  open()
+  await userEvent.click(await screen.findByRole('button', { name: /^AK-47 \| .+ ansehen$/ }))
+  const dialog = screen.getByRole('dialog', { name: `Skins von ${me}` })
+  expect(within(dialog).getByText('0,2500')).toBeInTheDocument()
+  expect(within(dialog).getByText('661')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Abspielen' })).toBeInTheDocument()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Schließen' }))
+  expect(await screen.findByRole('button', { name: 'Anhalten' })).toBeInTheDocument()
+  await userEvent.keyboard('2i')
+  expect(screen.queryByRole('dialog', { name: `Skins von ${mate}` })).not.toBeInTheDocument()
 })

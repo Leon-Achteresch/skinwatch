@@ -1,15 +1,18 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { VANILLA, buildList, readCatalog } from './lib/catalog.mjs'
-import { gloveClips, heldClips } from './lib/clips.mjs'
+import { packClips, readClip } from './lib/clippack.mjs'
+import { gloveClips, heldClips, WEAPONS } from './lib/clips.mjs'
 import { changes, extract, pakIndex, saveCache, writeIfChanged } from './lib/extract.mjs'
+import { blastOf, CASING, fireBook, groundFires, holdsOf, neat } from './lib/fire.mjs'
 import { filterGlb } from './lib/glb.mjs'
 import { parseKv1, parseLocalization } from './lib/kv1.mjs'
 import { boneHash, parseKv3 } from './lib/kv3.mjs'
 import { EXTRACTED, GAME_ROOT, VIEWER_DATA, WORK, insideRoot, parseArgs } from './lib/paths.mjs'
+import { BASE_AGENTS, bodyClips, GEAR, moveClips, viewClips } from './lib/replay.mjs'
 import { stickerSpots } from './lib/stickers.mjs'
 
-const FAMILIES = ['weapons', 'knives', 'gloves', 'agents', 'animations']
+const FAMILIES = ['weapons', 'knives', 'gloves', 'agents', 'animations', 'replay']
 const INDEX = path.join(VIEWER_DATA, 'index.json')
 const args = parseArgs(process.argv.slice(2))
 const started = Date.now()
@@ -91,6 +94,10 @@ let weapons = group('weapons', weaponKits())
 let knives = group('knives', list.knives)
 let gloves = group('gloves', list.gloves)
 let agents = families.has('agents') ? list.agents.map(itemDef) : []
+const gear = families.has('replay') ? GEAR.map(itemDef) : []
+const baseAgents = families.has('replay') ? BASE_AGENTS : []
+const guns = families.has('replay') ? Object.keys(WEAPONS).map(itemDef) : []
+const casings = guns.length ? [...FILES.keys()].filter((file) => CASING.test(file)).map(strip) : []
 
 const compmats = new Map()
 for (const file of FILES.keys()) if (file.endsWith('.vcompmat_c')) compmats.set(path.posix.basename(file), [...(compmats.get(path.posix.basename(file)) ?? []), strip(file)])
@@ -110,7 +117,7 @@ keepKits(gloves, 'vcompmat', findCompmat('gloves/paints/'))
 
 const statTrakModels = weapons.length || knives.length ? [...FILES.keys()].filter((file) => /stat_?trak[^/]*\.vmdl_c$/i.test(file)).map(strip) : []
 const nameTagModels = weapons.length || knives.length ? ['weapons/models/shared/nametag/nametag_module.vmdl'] : []
-const models = [...new Set([...[...knives, ...weapons, ...gloves].map(({ def }) => def.model_player), ...agents.map((agent) => agent.model_player), ...statTrakModels, ...nameTagModels])]
+const models = [...new Set([...[...knives, ...weapons, ...gloves].map(({ def }) => def.model_player), ...[...agents, ...baseAgents, ...gear].map((each) => each.model_player), ...statTrakModels, ...nameTagModels, ...casings])]
 {
   const entries = extract(models.map((model) => ({ kind: 'model', path: model, out: path.join(GAME_ROOT, model.replace(/\.vmdl$/, '.json')) })), path.join(WORK, 'jobs-models'))
   const isGood = ({ name, model_player: model }) => {
@@ -201,6 +208,16 @@ keepKits(allGroups(), 'material', (kit) => {
 })
 loadMaterials(modelMaterials.map((file) => compositeInputs(materials.get(strip(file)))).filter(Boolean), 'jobs-inputs')
 
+const settingsFile = (file) => path.join(WORK, 'settings', file + '.json')
+const settingsOf = (files) => {
+  const entries = extract(files.map((file) => ({ kind: 'kv', path: file, out: settingsFile(file) })), path.join(WORK, 'jobs-fire'))
+  return files.map((file) => [file, entries.get(file).error ? {} : readJson(settingsFile(file))])
+}
+const fire = fireBook(guns.map((def) => [def.name, { hands: viewClips(FILES, def.name, def.model_player), body: bodyClips(FILES, def.name, def.model_player) }]), settingsOf)
+const ground = groundFires(settingsOf)
+const blast = blastOf(settingsOf)
+const fireSheets = [...new Set([...fire.sheets, ...Object.values(ground.sheets), ...blast.sheets])]
+
 const looseTextureFiles = (container) => Object.fromEntries((container?.m_vecLooseVariables ?? [])
   .filter((each) => /RESOURCE_TEXTURE/.test(each.m_nVariableType ?? '') && each.m_strTextureRuntimeResourcePath)
   .map((each) => [each.m_strName, strip(each.m_strTextureRuntimeResourcePath)]))
@@ -209,7 +226,7 @@ const wanted = new Set([
   ...[...materials.values()].flatMap((material) => Object.values(material.textures).map(strip)),
   ...allKits().flatMap((kit) => Object.values(kit.containers).flatMap((container) => Object.values(looseTextureFiles(container)))),
 ])
-const available = [...wanted].filter((file) => FILES.has(file + '_c'))
+const available = [...wanted, ...fireSheets].filter((file) => FILES.has(file + '_c'))
 if (args.plan) {
   writeFileSync(String(args.plan), available.map((file) => file + '_c').sort().join('\n') + '\n')
   saveCache()
@@ -218,7 +235,7 @@ if (args.plan) {
 }
 const textureFiles = new Map()
 const averages = {}
-for (const [file, entry] of extract(available.map((file) => ({ kind: 'texture', path: file, out: path.join(GAME_ROOT, file.replace(/\.vtex$/, '.png')) })), path.join(WORK, 'jobs-textures'))) {
+for (const [file, entry] of extract(available.filter((file) => wanted.has(file)).map((file) => ({ kind: 'texture', path: file, out: path.join(GAME_ROOT, file.replace(/\.vtex$/, '.png')) })), path.join(WORK, 'jobs-textures'))) {
   if (entry.error) { console.warn(`  ${file}: ${entry.error}`); continue }
   const image = path.relative(GAME_ROOT, entry.out)
   textureFiles.set(file, image)
@@ -325,9 +342,10 @@ function drawCall(file) {
   const name = strip(file)
   const material = materials.get(name)
   if (!material) return { material: name, missing: true }
-  const { textures, vectors, floats, shader } = material
-  const call = { material: name, shader, color: tex(textures.g_tColor), normal: tex(textures.g_tNormal), rough: tex(textures.g_tMetalness), ao: tex(textures.g_tAmbientOcclusion) }
+  const { textures, vectors, floats, ints, shader } = material
+  const call = { material: name, shader, color: tex(textures.g_tColor ?? textures.g_tColorA), normal: tex(textures.g_tNormal ?? textures.g_tNormalA), rough: tex(textures.g_tMetalness), ao: tex(textures.g_tAmbientOcclusion) }
   if (material.intAttributes?.left) call.leftAttr = true
+  if (ints?.F_ADDITIVE_BLEND) call.glow = (vectors.g_vSelfIllumTint ?? [1, 1, 1]).slice(0, 3)
   const amount = floats.g_flModelTintAmount ?? 1
   const tint = vectors.g_vColorTint?.slice(0, 3)
   if (tint && amount > 0 && tint.some((x) => x !== 1)) call.tint = tint.map((x) => 1 - amount + x * amount)
@@ -453,9 +471,9 @@ writeJson('texture_average.json', Object.fromEntries([...averaged].sort().filter
 writeJson('stattrak.json', Object.fromEntries(statTrakModels.map((model) => [/knife/.test(model) ? 'knife' : 'weapon', { glb: glbPath(model), drawCalls: Object.values(meshDrawCalls(modelInfo(model))).flat() }])))
 for (const model of nameTagModels) writeJson('nametag.json', { glb: glbPath(model), drawCalls: Object.values(meshDrawCalls(modelInfo(model))).flat() })
 
-if (families.has('agents')) {
-  const all = { agents: [], models: {} }
-  for (const agent of agents) {
+function describeAgents(all) {
+  const found = { agents: [], models: {} }
+  for (const agent of all) {
     const body = glbPath(agent.model_player)
     const glb = body.replace(/\.glb$/, '.fp.glb')
     const key = path.basename(agent.model_player, '.vmdl')
@@ -463,11 +481,12 @@ if (families.has('agents')) {
       filterGlb(path.join(GAME_ROOT, body), insideRoot(EXTRACTED, path.join(GAME_ROOT, glb)), (name) => /\.firstperson_[^.]*$/.test(name))
     } catch (error) { fail(agent.name, null, 'first-person model', error); continue }
     const info = modelInfo(agent.model_player)
-    all.models[key] = { glb, body, skeleton: skeletonOf(info), drawCalls: meshDrawCalls(info) }
-    all.agents.push({ id: agent.name, index: agent.index, name: tr(agent.item_name), model: key, team: agent.used_by_classes?.terrorists ? 't' : 'ct' })
+    found.models[key] = { glb, body, skeleton: skeletonOf(info), drawCalls: meshDrawCalls(info) }
+    found.agents.push({ id: agent.name, index: agent.index, name: agent.item_name ? tr(agent.item_name) : '', model: key, team: agent.team ?? (agent.used_by_classes?.terrorists ? 't' : 'ct') })
   }
-  writeJson('agents.json', all)
+  return found
 }
+if (families.has('agents')) writeJson('agents.json', describeAgents(agents))
 
 if (families.has('animations')) {
   const write = (file, data) => writeJson(`firstperson/${file}`, data)
@@ -517,6 +536,39 @@ if (families.has('animations')) {
   write('weapon_binds.json', binds)
   write('arms_models.json', armsModels)
   write('arms.json', Object.values(armsModels)[0])
+}
+
+if (families.has('replay')) {
+  const things = Object.fromEntries(gear.map((def) => {
+    const info = modelInfo(def.model_player)
+    return [def.name, { index: def.index, glb: glbPath(def.model_player), meshes: meshDrawCalls(info), skeleton: skeletonOf(info) }]
+  }))
+  writeJson('replay/gear.json', { items: things, ...describeAgents(baseAgents) })
+  const pictures = extract(fireSheets.map((file) => ({ kind: 'sheet', path: file, out: path.join(GAME_ROOT, file.replace(/\.vtex$/, '.json')) })), path.join(WORK, 'jobs-fire-sheets'))
+  const grips = extract(guns.map((def) => ({ kind: 'attachments', path: def.model_player, out: workFile(def.model_player, '.attachments.json') })), path.join(WORK, 'jobs-fire-attachments'))
+  const sheetOf = (file) => ({ file: file.replace(/\.vtex$/, '.png'), rows: readJson(pictures.get(file).out).sequences.map(({ frames }) => frames.map((frame) => frame.slice(0, 4).map(neat))) })
+  const sheetsByName = (files) => Object.fromEntries(files.map((file) => [path.basename(file, '.vtex'), sheetOf(file)]))
+  writeJson('replay/fire.json', {
+    guns: Object.fromEntries(guns.map((def) => [def.name, { ...fire.guns[def.name], holds: holdsOf(readJson(grips.get(def.model_player).out)) }])),
+    systems: fire.systems,
+    sheets: sheetsByName(fire.sheets),
+    ground: { ramps: ground.ramps, sheets: Object.fromEntries(Object.entries(ground.sheets).map(([part, file]) => [part, sheetOf(file)])) },
+    blast: { ...blast, sheets: sheetsByName(blast.sheets) },
+    casings: Object.fromEntries(casings.map((model) => [path.basename(model, '.vmdl'), { glb: glbPath(model), meshes: meshDrawCalls(modelInfo(model)) }])),
+  })
+  const worn = [...gear, ...Object.keys(list.knives).map(itemDef), ...guns]
+  const packs = [
+    ...worn.map((def) => [`hands/${def.name}`, viewClips(FILES, def.name, def.model_player)]),
+    ...worn.map((def) => [`body/${def.name}`, bodyClips(FILES, def.name, def.model_player)]),
+    ...moveClips(FILES).map(([name, clips]) => [`body/${name}`, clips]),
+  ].filter(([, clips]) => clips.length)
+  const files = [...new Set(packs.flatMap(([, clips]) => clips.map(([, file]) => file)))]
+  extract(files.map((file) => ({ kind: 'clip', path: file, out: workFile(file) })), path.join(WORK, 'jobs-replay'))
+  extract(files.map((file) => ({ kind: 'kv', path: file, out: settingsFile(file) })), path.join(WORK, 'jobs-replay-settings'))
+  for (const [name, clips] of packs) {
+    const packed = packClips(clips.map(([short, file]) => [short, readClip(workFile(file), settingsFile(file))]))
+    if (writeIfChanged(insideRoot(EXTRACTED, path.join(VIEWER_DATA, 'replay', `${name}.bin`)), packed)) rewritten++
+  }
 }
 
 saveCache()

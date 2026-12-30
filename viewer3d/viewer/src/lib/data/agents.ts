@@ -1,5 +1,5 @@
-import { readData, type DrawCall } from '@/lib/data/catalog'
-import type { ArmsSkeleton } from '@/lib/viewer/firstperson'
+import { readData, type DrawCall } from './catalog'
+import type { ArmsSkeleton } from '../viewer/skeleton'
 
 export interface AgentModel {
   glb: string

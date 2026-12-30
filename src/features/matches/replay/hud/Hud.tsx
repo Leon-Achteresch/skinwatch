@@ -1,14 +1,18 @@
-import { Bomb, ChevronLeft, ChevronRight, Cloud, Crosshair, EyeOff, Flame, HardHat, Heart, Link2, Shield, Skull, Wrench, Zap } from 'lucide-react'
+import { Bomb, ChevronLeft, ChevronRight, Cloud, Crosshair, EyeOff, Flame, HardHat, Heart, Link2, Shield, Skull, ThumbsUp, TrendingDown, TrendingUp, Wrench, Zap } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { ReactNode } from 'react'
 import type { MatchKill } from '@/bindings/MatchKill'
 import type { MatchReport } from '@/bindings/MatchReport'
 import type { MatchRound } from '@/bindings/MatchRound'
 import type { MatchSide } from '@/bindings/MatchSide'
+import type { ShownSkin } from '@/bindings/ShownSkin'
+import { ItemImage } from '@/components/ui/Display'
 import { cx } from '@/lib/cx'
+import { splitName } from '@/lib/format'
+import { percent, type Verdict } from '../../highlights'
 import { clock, ENDS, SIDE_FILL, SIDE_NAMES, SIDE_TEXT, sideOf, TICKS } from '../../model'
 import { type Pose, UNKNOWN_RESERVE } from '../decode'
-import { factsOf } from '../stage/guns'
+import { factsOf, heldOf } from '../stage/guns'
 import { bagOf, iconOf } from './icons'
 
 const ROUND_SECONDS = 115
@@ -60,7 +64,7 @@ export function Squad({ report, team, poses, side, me, focus, isBuying, onChoose
                 {alive ? (
                   <>
                     <span className="relative flex w-full justify-center px-1.5 pb-1.5 max-lg:hidden">
-                      <WeaponIcon weapon={pose.weapon} className="h-3.5 w-full" />
+                      <WeaponIcon weapon={heldOf(pose)} className="h-3.5 w-full" />
                     </span>
                     <span aria-hidden className="relative text-xs font-semibold lg:hidden">
                       {name.trim().charAt(0).toUpperCase()}
@@ -130,6 +134,19 @@ export const Chance = ({ value, sides }: { value: number; sides: MatchRound['sid
   )
 }
 
+export const Jump = ({ change }: { change: number }) => (
+  <motion.p
+    role="status"
+    title="So hat sich die Siegchance gerade geändert"
+    initial={{ opacity: 0, y: -10, scale: 0.8 }}
+    animate={{ opacity: 1, y: 0, scale: 1 }}
+    exit={{ opacity: 0, transition: { duration: 0.15 } }}
+    className={cx('money text-canvas flex h-7 items-center gap-1.5 rounded-full pr-3 pl-2.5 text-sm font-semibold [&_svg]:size-4', change > 0 ? 'bg-accent' : 'bg-warn')}
+  >
+    {change > 0 ? <TrendingUp aria-hidden /> : <TrendingDown aria-hidden />} {percent(change)} <span className="font-medium max-md:sr-only">Siegchance</span>
+  </motion.p>
+)
+
 export function Feed({ kills, report, focus }: { kills: readonly MatchKill[]; report: MatchReport; focus: number | null }) {
   const nameOf = (round: number, player: number) => <span className={cx('max-w-30 truncate font-semibold max-md:max-w-18', SIDE_TEXT[sideOf(report, round, player)])}>{report.players[player]!.name}</span>
   return (
@@ -186,14 +203,14 @@ export const Vitals = ({ pose }: { pose: Pose }) => (
   </Panel>
 )
 
-export function Arms({ pose }: { pose: Pose }) {
+export function Arms({ pose, skin, onOpen }: { pose: Pose; skin: ShownSkin | null; onOpen: () => void }) {
   const facts = factsOf(pose.weapon)
   const { main, pistol, grenades } = bagOf(pose.load)
   const reserve = pose.reserve === UNKNOWN_RESERVE ? facts.spare : pose.reserve
   const hasAmmo = pose.ammo !== null && GUNS.has(facts.hold)
   const others = [main, pistol].filter((name): name is string => name !== null && name !== pose.weapon)
   return (
-    <Panel className="flex items-end gap-4 px-4 py-3 max-md:gap-2.5 max-md:px-2.5 max-md:py-2">
+    <Panel className="relative flex items-end gap-4 px-4 py-3 max-md:gap-2.5 max-md:px-2.5 max-md:py-2">
       <div className="flex flex-col items-end gap-1.5">
         <span className="flex h-3.5 items-center gap-2 opacity-60 max-md:hidden">
           {others.map((name) => (
@@ -210,15 +227,28 @@ export function Arms({ pose }: { pose: Pose }) {
           {pose.kit && <Wrench className="text-info size-3.5" aria-label="hat ein Entschärfungskit" />}
         </span>
       </div>
+      {skin && (
+        <button type="button" title={`${skin.item.name} ansehen (I)`} aria-label={`${skin.item.name} ansehen`} onClick={onOpen} className="pointer-events-auto -my-1 after:absolute after:inset-0 max-md:hidden">
+          <ItemImage src={skin.item.imageUrl} glow={skin.item.rarityColor} className="h-13 w-22 bg-transparent!" />
+        </button>
+      )}
       <div className="flex min-w-22 flex-col items-end gap-1.5 max-md:min-w-14">
-        <WeaponIcon weapon={pose.weapon} className="h-5 w-auto max-md:h-3.5" />
+        <span className={cx('flex', skin && 'md:hidden')}>
+          <WeaponIcon weapon={heldOf(pose)} className="h-5 w-auto max-md:h-3.5" />
+        </span>
         {hasAmmo ? (
           <p role="img" className="money leading-none font-semibold whitespace-nowrap" aria-label={`${pose.ammo} Schuss${reserve === null ? '' : `, ${reserve} in Reserve`}`}>
             <span className={cx('text-3xl max-md:text-xl', pose.ammo! <= 5 && 'text-bad')}>{pose.ammo}</span>
             {reserve !== null && <span className="text-dim text-base max-md:text-xs"> / {reserve}</span>}
           </p>
         ) : (
-          <p className="text-soft text-xs leading-4">{pose.weapon}</p>
+          !skin && <p className="text-soft text-xs leading-4">{pose.weapon}</p>
+        )}
+        {skin && (
+          <p className="flex max-w-36 items-center gap-1.5 text-xs leading-4 max-md:max-w-22 max-md:text-[10px]">
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: skin.item.rarityColor ?? undefined }} />
+            <span className="truncate">{splitName(skin.item.name).title}</span>
+          </p>
         )}
       </div>
     </Panel>
@@ -244,14 +274,25 @@ export function NamePlate({ name, side, isMe, kills, deaths, isDead, onStep }: {
   )
 }
 
-export const Banner = ({ round }: { round: MatchRound }) => (
-  <motion.div initial={{ opacity: 0, y: -18, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -10 }} role="status">
-    <Panel className="flex items-center gap-3 px-5 py-2.5 max-md:px-3.5 max-md:py-2">
-      <span aria-hidden className={cx('h-7 w-1 rounded-full', SIDE_FILL[round.winner])} />
-      <span>
+export const Banner = ({ round, verdict, isMe, onNext }: { round: MatchRound; verdict: Verdict; isMe: boolean; onNext?: () => void }) => (
+  <motion.div initial={{ opacity: 0, y: -18, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -10 }} role="status" className="max-w-full px-3">
+    <Panel className="flex items-center gap-3 py-2.5 pr-3 pl-5 max-md:py-2 max-md:pl-3.5">
+      <span aria-hidden className={cx('h-9 w-1 shrink-0 rounded-full', SIDE_FILL[round.winner])} />
+      <span className="min-w-0">
         <b className={cx('block text-base leading-5 font-semibold', SIDE_TEXT[round.winner])}>{SIDE_NAMES[round.winner]} gewinnt die Runde</b>
-        <span className="text-soft text-xs leading-4">{ENDS[round.reason]}</span>
+        <span className="text-soft block text-xs leading-4">{verdict.tick === null ? ENDS[round.reason] : verdict.text}</span>
       </span>
+      {verdict.own && (
+        <span className={cx('flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] leading-4 font-medium max-md:hidden', verdict.own === 'carried' ? 'bg-accent/12 text-accent' : 'bg-warn/12 text-warn')}>
+          {verdict.own === 'carried' ? <ThumbsUp className="size-3" aria-hidden /> : <TrendingDown className="size-3" aria-hidden />}
+          {verdict.own === 'cost' ? 'Hat gekostet' : isMe ? 'Du hast getragen' : 'Hat getragen'}
+        </span>
+      )}
+      {onNext && (
+        <button type="button" onClick={onNext} className="bg-ink text-canvas pointer-events-auto flex h-8 shrink-0 items-center gap-1 rounded-full pr-2.5 pl-3.5 text-xs font-medium touch:h-11">
+          Nächste Runde <ChevronRight className="size-3.5" aria-hidden />
+        </button>
+      )}
     </Panel>
   </motion.div>
 )

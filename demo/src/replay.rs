@@ -8,6 +8,7 @@ use skinwatch_matches::TICKS_PER_SECOND;
 
 use crate::analyze::Analysis;
 use crate::facts::SECOND;
+use crate::looks::{Looks, Skin};
 use crate::table::{Cell, STEP, Table, number, text};
 use crate::trace::{BEFORE, Flight};
 use crate::weapons::{Class, Weapon, ZEUS, shown_name, weapon_of};
@@ -35,6 +36,14 @@ struct Header<'a> {
     reloads: Vec<(i32, u8)>,
     plants: Vec<(i32, u8)>,
     hurts: Vec<(i32, Option<u8>, u8, u8, bool)>,
+    crosshairs: Vec<(i32, u8, String)>,
+    skins: Vec<Skin>,
+    worn: Vec<(i32, u8, u16, Option<u16>)>,
+    gloves: Vec<(i32, u8, Option<u16>)>,
+    agents: Vec<(i32, u8, u16)>,
+    views: Vec<(i32, u8, [f32; 4], bool)>,
+    kicks: Vec<(f32, u8, [f32; 6])>,
+    flinches: Vec<(f32, u8, f32)>,
 }
 
 #[derive(Serialize)]
@@ -51,6 +60,8 @@ fn flags(cell: &Cell) -> u8 {
         cell.bomb,
         cell.defusing,
         cell.kit,
+        cell.windup.is_some(),
+        cell.silenced,
     ]
     .into_iter()
     .enumerate()
@@ -59,7 +70,10 @@ fn flags(cell: &Cell) -> u8 {
 
 fn stance(cell: &Cell) -> u8 {
     let duck = (cell.duck.clamp(0.0, 1.0) * DUCK_STEPS).round() as u8;
-    cell.zoom | u8::from(cell.helmet) << 2 | u8::from(cell.airborne) << 3 | duck << 4
+    cell.windup.unwrap_or(cell.zoom)
+        | u8::from(cell.helmet) << 2
+        | u8::from(cell.airborne) << 3
+        | duck << 4
 }
 
 fn reserves(cells: &[Cell]) -> Vec<u8> {
@@ -106,10 +120,11 @@ fn pack(table: &Table, analysis: &Analysis, frame: i32) -> std::io::Result<Vec<u
     let mut body = Vec::new();
     let mut extra = Vec::new();
     let mut spans = Vec::new();
+    let mut looks = Looks::default();
     for round in &analysis.rounds {
         let from = (round.live - BEFORE).max(round.start) / STEP * STEP;
         let ticks: Vec<i32> = (from..=round.until).step_by(frame as usize).collect();
-        for player in &analysis.order {
+        for (index, player) in analysis.order.iter().enumerate() {
             let mut last = Cell::default();
             let cells: Vec<Cell> = ticks
                 .iter()
@@ -121,6 +136,10 @@ fn pack(table: &Table, analysis: &Analysis, frame: i32) -> std::io::Result<Vec<u
                     last
                 })
                 .collect();
+            let alive = cells.iter().zip(&ticks).filter(|(cell, _)| cell.alive);
+            for (cell, tick) in alive {
+                looks.note(table, index as u8, *tick, cell);
+            }
             for axis in 0..3 {
                 delta(
                     cells.iter().map(|cell| cell.place[axis].round() as i16),
@@ -180,6 +199,15 @@ fn pack(table: &Table, analysis: &Analysis, frame: i32) -> std::io::Result<Vec<u
         let victim = table.player(event, "user_steamid")?;
         Some((event.tick, ticks, shown(victim)?))
     });
+    let round = |value: f32, parts: f32| (value * parts).round() / parts;
+    let kicks = table.kicks.iter().filter_map(|push| {
+        let turn = push.turn.map(|value| round(value, 100.0));
+        Some((round(push.tick as f32, 10.0), shown(push.player)?, turn))
+    });
+    let flinches = table.flinches.iter().filter_map(|push| {
+        let turn = round(push.turn[0], 100.0);
+        Some((round(push.tick as f32, 10.0), shown(push.player)?, turn))
+    });
     let header = Header {
         ticks_per_second: TICKS_PER_SECOND,
         frame_ticks: frame,
@@ -194,6 +222,14 @@ fn pack(table: &Table, analysis: &Analysis, frame: i32) -> std::io::Result<Vec<u
         reloads: acts("weapon_reload").collect(),
         plants: acts("bomb_beginplant").collect(),
         hurts: hurts.collect(),
+        crosshairs: looks.crosshairs,
+        skins: looks.skins,
+        worn: looks.worn,
+        gloves: looks.gloves,
+        agents: looks.agents,
+        views: looks.views,
+        kicks: kicks.collect(),
+        flinches: flinches.collect(),
     };
     let header = serde_json::to_vec(&header)?;
     let mut packed = GzEncoder::new(Vec::new(), Compression::best());

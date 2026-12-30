@@ -8,6 +8,14 @@ export interface Flight {
   until: number | null
 }
 
+export interface Skin {
+  weapon: string
+  item: number
+  paint: number
+  seed: number
+  wear: number
+}
+
 interface Header {
   ticksPerSecond: number
   frameTicks: number
@@ -22,6 +30,14 @@ interface Header {
   reloads?: [number, number][]
   plants?: [number, number][]
   hurts?: [number, number | null, number, number, boolean][]
+  crosshairs?: [number, number, string][]
+  skins?: Skin[]
+  worn?: [number, number, number, number | null][]
+  gloves?: [number, number, number | null][]
+  agents?: [number, number, number][]
+  views?: [tick: number, player: number, place: [right: number, ahead: number, up: number, fov: number], isLeft: boolean][]
+  kicks?: [tick: number, player: number, turn: [pitch: number, yaw: number, pitchSpeed: number, yawSpeed: number, nod: number, shake: number]][]
+  flinches?: [tick: number, player: number, pitch: number][]
 }
 
 export interface Track {
@@ -50,11 +66,13 @@ interface Motion {
   pitch: Float32Array
   duck: Float32Array
   steps: Float32Array
+  way: Float32Array
   taken: Int32Array
 }
 
 export interface Recording extends Omit<Header, 'rounds'> {
   rounds: { from: number; to: number; frames: number; tracks: Track[] }[]
+  looks: Map<number, [number, Skin | null][]>
 }
 
 export interface Pose {
@@ -66,6 +84,7 @@ export interface Pose {
   health: number
   armor: number
   weapon: string
+  skin: Skin | null
   money: number
   alive: boolean
   duck: number
@@ -73,6 +92,8 @@ export interface Pose {
   bomb: boolean
   defusing: boolean
   kit: boolean
+  windup: number | null
+  silenced: boolean
   helmet: boolean
   airborne: boolean
   zoom: number
@@ -83,6 +104,7 @@ export interface Pose {
   vy: number
   vz: number
   steps: number
+  way: number
   drawn: number
 }
 
@@ -94,6 +116,7 @@ const EXTRAS = 'ammo,reserve,stance,load'
 const LEAP = 100
 const SMOOTH = [6, 4, 1] as const
 const FALLING = 260
+const PLAYERS = 32
 export const RUN = 250
 const STRIDES = [58, 146] as const
 export const UNKNOWN_RESERVE = 255
@@ -152,7 +175,54 @@ export function parse(bytes: Uint8Array, players: number): Recording {
       }
     }
   }
-  return { ...header, rounds }
+  return { ...header, rounds, looks: looksOf(header) }
+}
+
+function looksOf({ worn = [], skins = [] }: Header): Recording['looks'] {
+  const looks: Recording['looks'] = new Map()
+  for (const [tick, player, weapon, skin] of worn) {
+    const key = weapon * PLAYERS + player
+    const known = looks.get(key)
+    const look: [number, Skin | null] = [tick, skin === null ? null : (skins[skin] ?? null)]
+    if (known) known.push(look)
+    else looks.set(key, [look])
+  }
+  return looks
+}
+
+const latest = <T extends [number, ...unknown[]]>(all: T[] | undefined, tick: number) => all?.findLast(([at]) => at <= tick)
+
+const own = <T extends [number, number, ...unknown[]]>(all: T[] | undefined, player: number) => all?.filter(([, by]) => by === player)
+
+export const agentAt = ({ agents }: Recording, player: number, tick: number): number | null => {
+  const all = own(agents, player)
+  return (latest(all, tick) ?? all?.[0])?.[2] ?? null
+}
+
+export interface Seat {
+  right: number
+  ahead: number
+  up: number
+  fov: number
+  isLeft: boolean
+}
+
+export function seatAt({ views }: Recording, player: number, tick: number): Seat {
+  const all = own(views, player)
+  const [, , [right, ahead, up, fov], isLeft] = latest(all, tick) ?? all?.[0] ?? [0, 0, [1, 1, -1, 60], false]
+  return { right, ahead, up, fov, isLeft }
+}
+
+export const crosshairAt = ({ crosshairs }: Recording, player: number, tick: number): string | null => {
+  const all = own(crosshairs, player)
+  return (latest(all, tick) ?? all?.[0])?.[2] ?? null
+}
+
+export const glovesAt = ({ gloves, skins = [] }: Recording, player: number, tick: number): Skin | null => skins[latest(own(gloves, player), tick)?.[2] ?? -1] ?? null
+
+export function wornBy({ worn = [], gloves = [], skins = [] }: Recording, player: number): Skin[] {
+  const used = [...worn.map(([, by, , skin]) => ({ by, skin })), ...gloves.map(([, by, skin]) => ({ by, skin }))]
+  return [...new Set(used.flatMap(({ by, skin }) => (by === player && skin !== null ? [skin] : [])))].flatMap((index) => skins[index] ?? [])
 }
 
 export async function decode(encoded: string, players: number): Promise<Recording> {
@@ -202,16 +272,18 @@ function motionOf(track: Track, perSecond: number): Motion {
   const [x, y, z] = [smoothed(track.x, part), smoothed(track.y, part), smoothed(track.z, part)]
   const duck = new Float32Array(frames)
   const steps = new Float32Array(frames)
+  const walked = new Float32Array(frames)
   const taken = new Int32Array(frames)
   for (let frame = 0; frame < frames; frame++) {
     const isDown = (track.flags[frame]! & 2) > 0 ? 1 : 0
     duck[frame] = track.stance ? (track.stance[frame]! >> 4) / 15 : frame ? duck[frame - 1]! + (isDown - duck[frame - 1]!) * 0.45 : isDown
     if (!frame) continue
     const way = part[frame] === part[frame - 1] ? Math.hypot(x[frame]! - x[frame - 1]!, y[frame]! - y[frame - 1]!) : 0
+    walked[frame] = walked[frame - 1]! + way
     steps[frame] = steps[frame - 1]! + way / mix(STRIDES[0], STRIDES[1], Math.min(1, (way * perSecond) / RUN))
     taken[frame] = track.weapon[frame] === track.weapon[frame - 1] ? taken[frame - 1]! : frame
   }
-  track.motion = { x, y, z, yaw: unwound(track.yaw), pitch: unwound(track.pitch), duck, steps, taken }
+  track.motion = { x, y, z, yaw: unwound(track.yaw), pitch: unwound(track.pitch), duck, steps, way: walked, taken }
   return track.motion
 }
 
@@ -228,7 +300,7 @@ function curve(values: Float32Array, index: number, part: number, first: number,
 
 const NOTHING: readonly number[] = []
 
-export function poseAt({ rounds, frameTicks, weapons, loads, ticksPerSecond }: Recording, round: number, player: number, tick: number): Pose | null {
+export function poseAt({ rounds, frameTicks, weapons, loads, looks, views, ticksPerSecond }: Recording, round: number, player: number, tick: number): Pose | null {
   const { from, frames, tracks } = rounds[round] ?? { from: 0, frames: 0, tracks: [] }
   const track = tracks[player]
   if (!track || !frames) return null
@@ -257,6 +329,7 @@ export function poseAt({ rounds, frameTicks, weapons, loads, ticksPerSecond }: R
     health: track.health[index]!,
     armor: track.armor[index]!,
     weapon: weapons[track.weapon[index]!] ?? '',
+    skin: latest(looks.get(track.weapon[index]! * PLAYERS + player), tick)?.[1] ?? null,
     money: track.money[index]!,
     alive,
     duck: mix(motion.duck[index]!, motion.duck[next]!, part),
@@ -264,6 +337,8 @@ export function poseAt({ rounds, frameTicks, weapons, loads, ticksPerSecond }: R
     bomb: (flags & 8) > 0,
     defusing: (flags & 16) > 0,
     kit: (flags & 32) > 0,
+    windup: flags & 64 ? (stance & 3) / 2 : null,
+    silenced: !views || (flags & 128) > 0,
     helmet: track.stance ? (stance & 4) > 0 : track.armor[index]! > 0,
     airborne: track.stance ? (stance & 8) > 0 : Math.abs(vz) > FALLING,
     zoom: flags & 4 ? Math.max(1, stance & 3) : 0,
@@ -274,6 +349,7 @@ export function poseAt({ rounds, frameTicks, weapons, loads, ticksPerSecond }: R
     vy: pace(motion.y),
     vz,
     steps: mix(motion.steps[index]!, motion.steps[next]!, part),
+    way: mix(motion.way[index]!, motion.way[next]!, part),
     drawn: tick - from - motion.taken[index]! * frameTicks,
   }
 }

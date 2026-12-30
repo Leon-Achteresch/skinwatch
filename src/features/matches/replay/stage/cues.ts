@@ -117,7 +117,7 @@ export class Cues {
       const [, x, y, z] = flight.path.at(-1)!
       const spot = new Vector3(x, y, z + 6)
       for (const [at, bx, by, bz] of bouncesOf(flight)) if (at < burst && isDue(at)) say('bounce', null, new Vector3(bx, by, bz), 0.5, 170, spread(at))
-      const sound = BURSTS[flight.kind]
+      const sound = flight.kind === 'fire' && flight.until === null ? null : BURSTS[flight.kind]
       if (sound && isDue(burst)) say(sound, null, spot, sound === 'he' ? 1.3 : 1, sound === 'he' ? 800 : 420, spread(burst))
       if (flight.kind === 'fire' && tick > burst && tick < until - 20 && Math.floor((tick - burst) / BURN) !== Math.floor((from - burst) / BURN)) say('burn', null, spot, 0.6, 210, spread(tick))
       if (flight.kind === 'decoy' && tick > burst && tick < until && Math.floor(tick / 23) !== Math.floor(from / 23) && chance(Math.floor(tick / 23)) > 0.55) say('shot', null, spot, 0.7, 420, spread(tick), 'Glock-18')

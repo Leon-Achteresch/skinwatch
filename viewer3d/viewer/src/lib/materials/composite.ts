@@ -1,14 +1,16 @@
 import * as THREE from 'three'
-import { addressOf, VIEWER_DATA } from '@/lib/asset-layout'
-import { readData, type Params, type PassInputs } from '@/lib/data/catalog'
-import { COMPOSITE_SIZE } from '@/lib/limits'
-import { evalExpr, vec, type ExprContext, type Instr, type Value } from '@/lib/materials/composite-expr'
-import { disposeMaterial } from '@/lib/viewer/dispose'
+import { addressOf, VIEWER_DATA } from '../asset-layout'
+import { readData, type Params, type PassInputs } from '../data/catalog'
+import { COMPOSITE_SIZE } from '../limits'
+import { evalExpr, vec, type ExprContext, type Instr, type Value } from './composite-expr'
+import { disposeMaterial } from '../viewer/dispose'
 
 export type { ExprContext }
 export type Wrap = [THREE.Wrapping, THREE.Wrapping]
 export type LoadTexture = (path: string, srgb: boolean, wrap?: Wrap) => Promise<THREE.Texture>
 type Once = (key: string, make: () => Promise<THREE.Texture>) => Promise<THREE.Texture>
+
+export interface Finish { size: number; compact: boolean }
 
 interface ShaderVar { default?: number[]; expr?: Instr[]; srgb?: boolean; elements?: number }
 export interface ComboInfo { uniforms: [string, string][]; textures: string[]; inputs: Record<string, string>; packs?: Record<string, string[]>; sets?: string[] }
@@ -40,10 +42,10 @@ export function loadCombo(prefix: string, id: string): Promise<{ combo: ComboInf
 }
 
 export function defaultOf({ ps, vs }: CompositeTable, name: string): Value {
-  const known = ps[name]?.default ? ps[name] : vs[name]
+  const known = ps[name]?.default ? ps[name] : vs[name]!
   const elements = ps[name]?.elements ?? vs[name]?.elements ?? 1
   if (!known?.default) return 0
-  return elements > 1 ? known.default.slice(0, elements) : known.default[0]
+  return elements > 1 ? known.default.slice(0, elements) : known.default[0]!
 }
 
 export function comboId(table: CompositeTable, features: Record<string, number>): number {
@@ -61,12 +63,12 @@ class CompositePass {
   private readonly material: THREE.RawShaderMaterial
   private readonly quad: THREE.Mesh
 
-  static async create(renderer: THREE.WebGLRenderer, table: CompositeTable, inputs: PassInputs, loadTexture: LoadTexture, once: Once): Promise<CompositePass> {
+  static async create(renderer: THREE.WebGLRenderer, table: CompositeTable, inputs: PassInputs, loadTexture: LoadTexture, once: Once, finish: Finish): Promise<CompositePass> {
     const features = Object.fromEntries(Object.entries(inputs.params).filter(([k]) => k.startsWith('F_')).map(([k, v]) => [k, Number(v)]))
     const { combo, frag } = await loadCombo('cw', String(comboId(table, features)))
     const textures: Record<string, THREE.Texture> = {}
     const load = async (name: string) => {
-      const path = inputs.textures[name]
+      const path = inputs.textures[name]!
       if (!path) return fallbackTexture(name)
       const style = Number(inputs.params.F_PAINT_STYLE ?? 0)
       const srgb = name === 'g_tPattern' ? style >= 6 : table.ps[name]?.srgb ?? false
@@ -77,20 +79,22 @@ class CompositePass {
     await Promise.all(combo.textures.map(async (name) => {
       const layers = combo.packs?.[name]
       if (!layers) { textures[name] = await load(name); return }
-      textures[name] = await once([name, ...layers.map((layer) => inputs.textures[layer])].join(), async () => {
+      textures[name] = await once([name, ...layers.map((layer) => inputs.textures[layer]!)].join(), async () => {
         const packed = packLayers(renderer, await Promise.all(layers.map(load)))
         disposers.push(packed.dispose)
         return packed.texture
       })
     }))
-    return new CompositePass(renderer, table, combo, frag, inputs, textures, disposers)
+    const pass = new CompositePass(renderer, table, combo, frag, inputs, textures, finish, disposers)
+    await renderer.compileAsync(pass.quad, new THREE.Camera())
+    return pass
   }
 
   private constructor(renderer: THREE.WebGLRenderer, private readonly table: CompositeTable, private readonly combo: ComboInfo,
-    frag: string, private readonly inputs: PassInputs, textures: Record<string, THREE.Texture>, private readonly disposers: (() => void)[] = []) {
+    frag: string, private readonly inputs: PassInputs, textures: Record<string, THREE.Texture>, { size, compact }: Finish, private readonly disposers: (() => void)[] = []) {
     const uniforms: Record<string, THREE.IUniform> = {}
     for (const [name] of combo.uniforms) uniforms[name] = { value: null }
-    for (const name of combo.textures) uniforms[name] = { value: textures[name] }
+    for (const name of combo.textures) uniforms[name] = { value: textures[name]! }
     for (const name of VS_UNIFORMS) uniforms[name] = { value: null }
     this.material = new THREE.RawShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: vertexShader(combo.inputs), fragmentShader: frag, uniforms,
@@ -98,8 +102,8 @@ class CompositePass {
     })
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material)
     this.quad.frustumCulled = false
-    this.target = new THREE.WebGLRenderTarget(COMPOSITE_SIZE, COMPOSITE_SIZE, {
-      type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
+    this.target = new THREE.WebGLRenderTarget(size, size, {
+      ...(compact ? { colorSpace: THREE.SRGBColorSpace } : { type: THREE.HalfFloatType }), generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
       wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, depthBuffer: false,
     })
     this.target.texture.anisotropy = renderer.capabilities.getMaxAnisotropy()
@@ -108,31 +112,35 @@ class CompositePass {
   render(renderer: THREE.WebGLRenderer, camera: THREE.Camera, overrides: Record<string, Value>, roughnessMode: number): void {
     const u = this.material.uniforms
     const ctx = this.context(overrides)
-    for (const [name, type] of this.combo.uniforms) u[name].value = uniformValue(this.table.ps[name], name, type, ctx)
-    for (const name of VS_UNIFORMS) u[name].value = uniformValue(this.table.vs[name], name, VS_TYPES[name], ctx)
+    for (const [name, type] of this.combo.uniforms) u[name]!.value = uniformValue(this.table.ps[name]!, name, type, ctx)
+    for (const name of VS_UNIFORMS) u[name]!.value = uniformValue(this.table.vs[name]!, name, VS_TYPES[name]!, ctx)
     if (u.bRoughnessMode) u.bRoughnessMode.value = roughnessMode
     renderer.setRenderTarget(this.target)
     renderer.render(this.quad, camera)
   }
 
-  dispose(): void {
+  settle(): void {
     disposeMaterial(this.material)
     this.quad.geometry.dispose()
-    this.target.dispose()
     for (const d of this.disposers) d()
+  }
+
+  dispose(): void {
+    this.settle()
+    this.target.dispose()
   }
 
   private context(overrides: Record<string, Value>): ExprContext {
     const p = this.inputs.params
     const param = (name: string): Value => {
-      if (name in overrides) return overrides[name]
-      const v = p[name]
+      if (name in overrides) return overrides[name]!
+      const v = p[name]!
       if (typeof v === 'number') return v
       if (typeof v === 'boolean') return +v
       if (Array.isArray(v)) return v
       return defaultOf(this.table, name)
     }
-    return { param, ext: (name) => param(name), feature: (i) => Number(p[this.table.features[i]] ?? 0) }
+    return { param, ext: (name) => param(name), feature: (i) => Number(p[this.table.features[i]!] ?? 0) }
   }
 }
 
@@ -156,14 +164,15 @@ export function uniformValue(v: ShaderVar | undefined, name: string, type: strin
 export class WeaponComposite {
   private readonly camera = new THREE.Camera()
 
-  static async create(renderer: THREE.WebGLRenderer, passes: Record<'color' | 'rough', PassInputs>, loadTexture: LoadTexture): Promise<WeaponComposite> {
+  static async create(renderer: THREE.WebGLRenderer, passes: Record<'color' | 'rough', PassInputs>, loadTexture: LoadTexture, finish: Finish = { size: COMPOSITE_SIZE, compact: false }): Promise<WeaponComposite> {
     const table = await readData<CompositeTable>('shaders/customweapon.json')
     const made = new Map<string, Promise<THREE.Texture>>()
     const once: Once = (key, make) => {
       if (!made.has(key)) made.set(key, make())
       return made.get(key)!
     }
-    const [color, rough] = await Promise.all([passes.color, passes.rough].map((inputs) => CompositePass.create(renderer, table, inputs, loadTexture, once)))
+    const pass = (inputs: PassInputs) => CompositePass.create(renderer, table, inputs, loadTexture, once, finish)
+    const [color, rough] = await Promise.all([pass(passes.color), pass(passes.rough)])
     return new WeaponComposite(renderer, color, rough)
   }
 
@@ -178,6 +187,11 @@ export class WeaponComposite {
     this.colorPass.render(this.renderer, this.camera, overrides, 0)
     this.roughPass.render(this.renderer, this.camera, overrides, 1)
     this.renderer.setRenderTarget(previous)
+  }
+
+  settle(): void {
+    this.colorPass.settle()
+    this.roughPass.settle()
   }
 
   dispose(): void {
@@ -201,9 +215,10 @@ in vec2 vUv;
 out vec4 oColor;
 void main() { oColor = texture(uSrc, vUv); }`
 
+const source: THREE.IUniform<THREE.Texture | null> = { value: null }
 const copy = new THREE.RawShaderMaterial({
   glslVersion: THREE.GLSL3, vertexShader: COPY_VERT, fragmentShader: COPY_FRAG, depthTest: false, depthWrite: false,
-  uniforms: { uSrc: { value: null } },
+  uniforms: { uSrc: source },
 })
 const copyQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), copy)
 const copyCamera = new THREE.Camera()
@@ -211,17 +226,19 @@ const copyCamera = new THREE.Camera()
 function moveInto(target: THREE.WebGLRenderTarget, renderer: THREE.WebGLRenderer, layers: THREE.Texture[]): void {
   const previous = renderer.getRenderTarget()
   layers.forEach((layer, i) => {
-    copy.uniforms.uSrc.value = layer
+    source.value = layer
     renderer.setRenderTarget(target, i)
     renderer.render(copyQuad, copyCamera)
   })
-  copy.uniforms.uSrc.value = null
+  source.value = null
   renderer.setRenderTarget(previous)
   for (const layer of layers) layer.dispose()
 }
 
 export function shrink(renderer: THREE.WebGLRenderer, picture: THREE.Texture, size: number): THREE.Texture {
-  const { image: { width, height }, wrapS, wrapT, colorSpace, anisotropy } = picture
+  const { wrapS, wrapT, anisotropy } = picture
+  const { width, height } = picture.image as { width: number; height: number }
+  const colorSpace = picture.colorSpace as THREE.ColorSpace
   const scale = size / Math.max(width, height)
   const target = new THREE.WebGLRenderTarget(Math.round(width * scale), Math.round(height * scale), {
     generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS, wrapT, colorSpace, anisotropy, depthBuffer: false,
@@ -261,13 +278,13 @@ function vertexShader(inputs: Record<string, string>): string {
       ? (g_bOverlayUsesUniqueUVs != 0 ? xf(uv, g_vOverlayTexCoordXform0, g_vOverlayTexCoordXform1) : xf(uv, g_vPatternTexCoordXform0, g_vPatternTexCoordXform1))
       : uv`],
   }
-  const decl = Object.entries(inputs).map(([loc, name]) => `out ${outs[+loc][0]} ${name};`).join('\n')
-  const body = Object.entries(inputs).map(([loc, name]) => `  ${name} = ${outs[+loc][1]};`).join('\n')
+  const decl = Object.entries(inputs).map(([loc, name]) => `out ${outs[+loc]![0]} ${name};`).join('\n')
+  const body = Object.entries(inputs).map(([loc, name]) => `  ${name} = ${outs[+loc]![1]};`).join('\n')
   return `precision highp float;
 precision highp int;
 in vec3 position;
 in vec2 uv;
-${VS_UNIFORMS.map((n) => `uniform ${VS_TYPES[n]} ${n};`).join('\n')}
+${VS_UNIFORMS.map((n) => `uniform ${VS_TYPES[n]!} ${n};`).join('\n')}
 ${decl}
 vec2 xf(vec2 p, vec4 x0, vec4 x1) { return vec2(dot(p, x0.xy) + x0.w, dot(p, x1.xy) + x1.w); }
 void main() {
