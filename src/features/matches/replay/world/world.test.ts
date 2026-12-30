@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { layOut, parseWalls, WorldBuilder } from './build'
 import { lighten, QUICK, shine } from './light'
+import { mend } from './mend'
 import { moodOf } from './moods'
 import { packWorld, unpackWorld } from './pack'
 import { buildRays, type Point3, Rays } from './rays'
@@ -158,5 +159,48 @@ describe('a map', () => {
   it('lays the pattern along a wall without stretching it', () => {
     const uv = layOut(Float32Array.from([10, 0, 0, 10, 50, 0, 10, 0, 80]), Uint8Array.from([0, 32, 0, 32, 0, 32]))
     expect([uv[2]! - uv[0]!, uv[5]! - uv[1]!].map(Math.round)).toEqual([50, 80])
+  })
+})
+
+describe('mending', () => {
+  const [OUTER, INNER, BOX] = [0xe3c08f, 0xb9c3b4, 0xc79a5f]
+  const wallOf = (from: number, to: number, tint: number, sunlit: number, high = 200, layer = 0) => ({ from, to, tint, sunlit, high, layer })
+  const lit = (walls: readonly ReturnType<typeof wallOf>[]) => {
+    const position: number[] = []
+    const skin: number[] = []
+    const light: number[] = []
+    const index: number[] = []
+    for (const { from, to, tint, sunlit, high, layer } of walls) {
+      const base = position.length / 3
+      for (const [x, z] of [[from, 0], [to, 0], [to, high], [from, high]] as const) {
+        position.push(x, 0, z)
+        skin.push(tint >> 16, (tint >> 8) & 255, tint & 255, layer)
+        light.push(40, 40, 40, sunlit)
+      }
+      index.push(base, base + 1, base + 2, base, base + 2, base + 3)
+    }
+    return { position: Float32Array.from(position), skin: Uint8Array.from(skin), light: Uint8Array.from(light), index: Uint32Array.from(index) }
+  }
+  const tints = ({ skin }: { skin: Uint8Array }) => Array.from({ length: skin.length / 16 }, (_, wall) => (skin[wall * 16]! << 16) | (skin[wall * 16 + 1]! << 8) | skin[wall * 16 + 2]!)
+
+  it('gives a wall one surface, also where a piece was taken for an inside wall', () => {
+    const mood = moodOf('de_mirage')
+    const world = lit([wallOf(0, 300, OUTER, 255), wallOf(300, 380, INNER, 1), wallOf(500, 900, INNER, 1)])
+    mend(world, mood)
+    const [whole, piece, inside] = tints(world)
+    expect(piece).toBe(whole)
+    expect(mood.walls.map(([, tint]) => tint)).toContain(whole)
+    expect(mood.inner.map(([, tint]) => tint)).toContain(inside)
+  })
+
+  it('makes small pieces trims and equal things alike', () => {
+    const mood = moodOf('de_mirage')
+    const world = lit([wallOf(0, 20, OUTER, 255, 20), wallOf(600, 660, BOX, 255, 60, 16 + 5), wallOf(5_000, 5_060, BOX, 255, 60, 16 + 5)])
+    mend(world, mood)
+    const [trim, one, other] = tints(world)
+    expect(mood.trims.map(([, tint]) => tint)).toContain(trim)
+    expect(one).toBe(other)
+    expect(mood.boxes.map(([, tint]) => tint)).toContain(one)
+    expect(world.skin[19]).toBeGreaterThanOrEqual(16)
   })
 })

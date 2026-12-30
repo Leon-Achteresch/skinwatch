@@ -17,6 +17,7 @@ export interface Mood {
   ground: readonly Skin[]
   floors: readonly Skin[]
   roofs: readonly Skin[]
+  trims: readonly Skin[]
   boxes: readonly Skin[]
   drums: readonly Skin[]
   parts: readonly Skin[]
@@ -46,7 +47,8 @@ const WARM: Mood = {
   inner: [['plaster', 0xd8cdb8], ['plaster', 0xb9c3b4], ['blocks', 0xc9b594]],
   ground: [['dirt', 0xd6b88a], ['paving', 0xcdb692]],
   floors: [['tiles', 0xc9a27c], ['paving', 0xbfae94], ['boards', 0xa27a50]],
-  roofs: [['concrete', 0xd2bd9c]],
+  roofs: [['tiles', 0xb5643f]],
+  trims: [['concrete', 0xe2d3b6], ['concrete', 0xcfbf9f]],
 }
 
 const STONE: Mood = {
@@ -63,6 +65,7 @@ const STONE: Mood = {
   ground: [['dirt', 0x97895f], ['dirt', 0x7f8a55]],
   floors: [['paving', 0x9c9a86], ['paving', 0x878c78]],
   roofs: [['blocks', 0x9a9c86]],
+  trims: [['concrete', 0xb4b5a0], ['concrete', 0x9d9f8b]],
 }
 
 const WORKS: Mood = {
@@ -79,6 +82,7 @@ const WORKS: Mood = {
   ground: [['concrete', 0x9b9c98], ['dirt', 0x99917f]],
   floors: [['concrete', 0xa8abaa], ['tiles', 0xb9bfc1], ['metal', 0x8a9298]],
   roofs: [['metal', 0x8d979c]],
+  trims: [['concrete', 0xc9cdcd], ['concrete', 0xaab0b2]],
 }
 
 const JUNGLE: Mood = {

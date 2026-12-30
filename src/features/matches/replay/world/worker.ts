@@ -1,6 +1,7 @@
 import { layOut, parseWalls, WorldBuilder } from './build'
 import { lighten, QUICK, shine } from './light'
-import { moodOf } from './moods'
+import { mend } from './mend'
+import { type Mood, moodOf } from './moods'
 import { type Lit, unpackWorld } from './pack'
 import { buildRays, type Point3, type RayData } from './rays'
 import { paintSurfaces, type SurfaceData } from './surfaces'
@@ -49,15 +50,17 @@ function chunked({ position, index }: Lit): Chunk[] {
   })
 }
 
-function show(lit: Lit) {
+function show(lit: Lit, mood: Mood) {
+  mend(lit, mood)
   const { position, normal, skin, light, lay } = lit
   const shape = { position, normal, skin, light, uv: layOut(position, lay), chunks: chunked(lit) }
   tell({ shape }, [position.buffer, normal.buffer, skin.buffer, light.buffer, shape.uv.buffer, ...shape.chunks.map(({ index }) => index.buffer)])
 }
 
 async function build({ map, walls, world }: Task) {
+  const mood = moodOf(map)
   const ready = world && unpackWorld(world)
-  if (ready) show(ready)
+  if (ready) show(ready, mood)
   const surfaces = paintSurfaces()
   tell({ surfaces }, [surfaces.color.buffer, surfaces.detail.buffer])
   if (ready) {
@@ -67,7 +70,6 @@ async function build({ map, walls, world }: Task) {
     tell({ rays }, [rays.nodes.buffer, rays.triangles.buffer])
     return
   }
-  const mood = moodOf(map)
   const builder = new WorldBuilder(walls, mood)
   tell({ rays: builder.rays })
   let round = 0
@@ -80,7 +82,7 @@ async function build({ map, walls, world }: Task) {
     round++
     return out
   })
-  show(lit)
+  show(lit, mood)
 }
 
 self.onmessage = ({ data }: MessageEvent<Task>) => {

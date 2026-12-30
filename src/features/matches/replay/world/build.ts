@@ -4,11 +4,11 @@ import { buildRays, type RayData, Rays } from './rays'
 const HEAD_BYTES = 16
 const MAGIC = 0x41574d48
 const WELD = 8
-const FLOOR = 0.7
+export const FLOOR = 0.7
 const SMOOTH = Math.cos((38 * Math.PI) / 180)
 const FACADE = Math.cos((22 * Math.PI) / 180)
-const DISTRICT = 990
-const HOUSE = 420
+export const DISTRICT = 990
+export const HOUSE = 420
 export const LIFT = 1.6
 const INWARD = 5
 const SKY_REACH = 6_000
@@ -105,13 +105,13 @@ function roots(count: number) {
   return { find, join }
 }
 
-const scramble = (a: number, b: number, c = 0) => {
+export const scramble = (a: number, b: number, c = 0) => {
   let value = Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77) ^ Math.imul(c, 0xc2b2ae3d)
   value = Math.imul(value ^ (value >>> 15), 0x2c1b3c6d)
   return ((value ^ (value >>> 13)) >>> 0) / 4_294_967_296
 }
 
-function district(x: number, y: number, size: number): number {
+export function district(x: number, y: number, size: number): number {
   const column = Math.floor(x / size)
   const row = Math.floor(y / size)
   let nearest = Infinity
@@ -128,7 +128,7 @@ function district(x: number, y: number, size: number): number {
   return found
 }
 
-const pick = (skins: readonly Skin[], chance: number) => skins[Math.min(skins.length - 1, Math.floor(chance * skins.length))]!
+export const pick = (skins: readonly Skin[], chance: number) => skins[Math.min(skins.length - 1, Math.floor(chance * skins.length))]!
 const edgeKey = (a: number, b: number) => (a < b ? a * SPAN + b : b * SPAN + a)
 
 interface Part {
