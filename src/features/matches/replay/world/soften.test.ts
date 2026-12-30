@@ -44,7 +44,7 @@ test('faces at a right angle and solid marks stay as they are', () => {
   expect(lit.normal[3]).toBe(5)
 })
 
-function wall(tilt: number) {
+function wall(tilt: number, isSunny = (x: number, z: number) => (x + z) % 2 > 0) {
   const position: number[] = []
   const index: number[] = []
   const light: number[] = []
@@ -55,7 +55,7 @@ function wall(tilt: number) {
       for (const [dx, dz] of [[0, 0], [10, 0], [10, 10], [0, 0], [10, 10], [0, 10]] as const) {
         index.push(position.length / 3)
         position.push(x * 10 + dx, (dx - 5) * leanX + (dz - 5) * leanZ, z * 10 + dz)
-        light.push(90, 90, 90, (x + z) % 2 ? 255 : 1)
+        light.push(90, 90, 90, isSunny(x, z) ? 255 : 1)
       }
     }
   }
@@ -72,6 +72,14 @@ test('a wall broken into zigzag pieces comes out with one facing and one sun mar
   expect(Math.max(...suns) - Math.min(...suns)).toBeLessThan(40)
   const sides = inner.map((vertex) => lit.normal[vertex * 4]!)
   expect(Math.max(...sides) - Math.min(...sides)).toBeLessThan(30)
+})
+
+test('a few sunny tips leave a broken wall in the shade', () => {
+  const lit = wall(0.92, (x, z) => (x * 5 + z) % 8 === 0)
+  soften(lit)
+  const calm = [...Array(lit.skin.length / 4).keys()].filter((vertex) => lit.skin[vertex * 4 + 3]! & CALM)
+  expect(calm.length).toBeGreaterThan(100)
+  expect(calm.filter((vertex) => lit.light[vertex * 4 + 3]! < 60).length).toBeGreaterThan(calm.length * 0.9)
 })
 
 test('a flat wall is not marked as broken', () => {

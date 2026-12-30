@@ -10,8 +10,12 @@ const UNEVEN = 0.2
 const CROWD = 20
 const LARGE = 2_500
 const BURIED = 4
+const SHADY = 0.2
+const SUNLIT = 0.5
 const SLOTS = 2 ** 19
 const PER = 7
+
+const clearly = (sun: number) => 255 * Math.min(1, Math.max(0, (sun / 255 - SHADY) / (SUNLIT - SHADY)))
 
 const slotOf = (x: number, y: number, z: number) => (Math.imul(x, 0x9e3779b1) ^ Math.imul(y, 0x85ebca77) ^ Math.imul(z, 0xc2b2ae3d)) & (SLOTS - 1)
 
@@ -147,7 +151,6 @@ export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>
     let green = 0
     let blue = 0
     let sun = 0
-    let sunSum = 0
     let sum = 0
     for (let cell = 0; cell < 27; cell++) {
       const slot = slotOf(cx + (cell % 3) - 1, cy + (((cell / 3) | 0) % 3) - 1, cz + ((cell / 9) | 0) - 1)
@@ -177,9 +180,7 @@ export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>
         red += shades[other * 4]! * lit
         green += shades[other * 4 + 1]! * lit
         blue += shades[other * 4 + 2]! * lit
-        const open = isRough[vertex] ? lit * shade : lit
-        sun += shade * open
-        sunSum += open
+        sun += shade * lit
         sum += lit
       }
     }
@@ -194,7 +195,7 @@ export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>
     light[to] = Math.round(red / sum)
     light[to + 1] = Math.round(green / sum)
     light[to + 2] = Math.round(blue / sum)
-    light[to + 3] = Math.max(1, Math.round(sun / sunSum))
+    light[to + 3] = Math.max(1, Math.round(isRough[vertex] ? clearly(sun / sum) : sun / sum))
   }
   for (let vertex = 0; skin && vertex < count; vertex++) if (isRough[vertex]) skin[vertex * 4 + 3]! |= CALM
 }

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { call } from '@/lib/api'
+import { worldFile } from './replay/world/name'
 
 export interface MapPlace {
   x: number
@@ -24,7 +25,6 @@ const NAMES: Record<string, string> = {
   cs_italy: 'Italy',
 }
 export const RADAR_SIZE = 1024
-const LIGHT_VERSION = 2
 const FOREVER = { staleTime: Infinity, gcTime: Infinity, retry: false } as const
 
 export const mapName = (map: string) => {
@@ -49,7 +49,7 @@ const asDataUrl = (blob: Blob) =>
   })
 
 export const loadWalls = async (map: string) => (await load(`${map}.mesh`)).arrayBuffer()
-export const loadWorld = async (map: string): Promise<ArrayBuffer | null> => load(`${map}.world?v=${LIGHT_VERSION}`).then((answer) => answer.arrayBuffer(), () => null)
+export const loadWorld = async (map: string): Promise<ArrayBuffer | null> => load(worldFile(map)).then((answer) => answer.arrayBuffer(), () => null)
 const loadPicture = async (name: string) => asDataUrl(await (await load(`${name}.webp`)).blob())
 
 export const useMapPlaces = () =>

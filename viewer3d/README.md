@@ -23,9 +23,9 @@ Alles landet in `viewer3d/work`. Mit `CS2_DIR=/anderer/ordner` liegt es woanders
 ## Nur die Karten für Matches
 
 1. `cd viewer3d/pipeline && node maps.mjs` lädt etwa 100 MB und schreibt Wände und Übersichtsbilder nach `delivery/maps`. Das dauert wenige Minuten und braucht nur `node` und `cwebp`.
-2. `bun light.ts ../work/delivery/maps` rechnet Farben, Flächen und Licht jeder Karte vor und schreibt `<Karte>.world`. Das dauert 1 bis 6 Minuten pro Karte. Einzelne Karten: `bun light.ts ../work/delivery/maps de_mirage de_nuke`. `WORKERS=3` begrenzt, wie viele Kerne rechnen.
+2. `bun light.ts ../work/delivery/maps` rechnet Farben, Flächen und Licht jeder Karte vor und schreibt `<Karte>.v3.world`. Das dauert 1 bis 6 Minuten pro Karte. Einzelne Karten: `bun light.ts ../work/delivery/maps de_mirage de_nuke`. `WORKERS=3` begrenzt, wie viele Kerne rechnen.
 
-Fehlt eine `.world`-Datei, baut das Gerät die Karte aus den Wänden selbst, mit gröberem Licht. Nach Änderungen an `src/features/matches/replay/world` (Flächen, Licht, Farben, Dateiformat) läuft Schritt 2 neu. Danach in `src/features/matches/maps.ts` die Zahl `LIGHT_VERSION` um eins erhöhen, sonst zeigen Geräte bis zu 30 Tage lang die alten Dateien. Texturen, Himmel und Töne der Match-Ansicht rechnet die App selbst aus, dafür gibt es keine Dateien.
+Fehlt diese Datei, baut das Gerät die Karte aus den Wänden selbst, mit gröberem Licht. Nach Änderungen an `src/features/matches/replay/world` (Flächen, Licht, Farben, Dateiformat) läuft Schritt 2 neu. Vorher in `src/features/matches/replay/world/name.ts` die Nummer im Dateinamen um eins erhöhen. So laden alle Geräte die neuen Dateien, und ältere Apps behalten ihre. Texturen, Himmel und Töne der Match-Ansicht rechnet die App selbst aus, dafür gibt es keine Dateien.
 
 ## Figuren, Waffen und Bewegungen für Matches
 
