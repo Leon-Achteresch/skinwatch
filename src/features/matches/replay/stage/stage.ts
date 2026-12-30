@@ -24,6 +24,7 @@ import { aimOf, type Doing, eyesOf, type Posture, RADIANS, smooth, standing } fr
 import { chance, Puffs } from './puffs'
 import { recoilAt } from './recoil'
 import { Screen } from './screen'
+import { Smokes } from './smoke'
 import { floorOf } from './spread'
 import { lastBefore, type Story } from './story'
 import { steelMaterial } from './steel'
@@ -88,6 +89,8 @@ const WIDE = 0.72
 const BEHIND = Math.hypot(112, 22)
 const INSIDE = 34
 const DOLLY = 12
+const SHADING = 0.8
+const CHEST = 54
 const PATIENCE = 9_000
 const STAND_IN = 1_500
 const TURNED = 0.02
@@ -206,7 +209,8 @@ export class Stage {
     this.reflect()
     canvas.addEventListener('webglcontextrestored', this.reflect)
     this.figures = report.players.map(({ name }, index) => new Figure(scene, front, air, name, index === me))
-    this.effects = new Effects(air, detail, this.story, (x, y, z, into) => this.world.around(x, y, z, into), mood.sun, this.screen.behind)
+    const { away, behind } = this.screen
+    this.effects = new Effects(air, detail, this.story, (x, y, z, into) => this.world.around(x, y, z, into), mood.sun, behind, away && new Smokes(renderer, air, away, behind))
     scene.add(this.effects.group, this.light)
     front.add(this.effects.front)
     const dyes = newDyes()
@@ -325,17 +329,23 @@ export class Stage {
       }
       if (this.world.isShown && this.world.rays !== null) {
         worker.terminate()
-        this.renderer.setRenderTarget(this.screen.world)
-        this.renderer.compile(this.scene, this.camera)
-        this.renderer.compile(this.front, this.camera)
-        this.renderer.compile(this.inner, this.close)
-        this.renderer.setRenderTarget(null)
+        this.heat()
         this.patience = performance.now() + PATIENCE
         this.ready = () => onProgress({ part: 1, isDone: true, hasFailed: false })
       }
       onProgress({ part: 'part' in data ? data.part : this.ready ? 1 : 0, isDone: false, hasFailed: false })
     }
     worker.postMessage({ map: this.report.map, walls, world } satisfies Task)
+  }
+
+  private heat() {
+    const { renderer, screen, camera } = this
+    renderer.setRenderTarget(screen.world)
+    renderer.compile(this.scene, camera)
+    renderer.compile(this.front, camera)
+    renderer.compile(this.inner, this.close)
+    renderer.setRenderTarget(null)
+    this.effects.smoke?.warm(camera)
   }
 
   private flat() {
@@ -594,8 +604,9 @@ export class Stage {
   }
 
   private burn(tick: number, isInside: boolean) {
-    const { blaze, burning, focus, hearth, poses, recording, round, story, wardrobe } = this
+    const { blaze, burning, camera, effects, focus, hearth, poses, recording, round, screen, story, wardrobe } = this
     blaze.begin(hearth, this.lit)
+    if (hearth?.ground && effects.kindle(hearth.ground, this.isSmall ? 0.5 : 1, screen.isDeep)) this.heat()
     burning.clear()
     for (const { tick: at, player } of hearth ? story.shotsIn(round, this.world.rays) : []) {
       if (at > tick) break
@@ -609,7 +620,8 @@ export class Stage {
       const grip = now.alive && tick - at <= now.drawn ? this.gripFor(player, isOwn) : null
       if (grip) burning.add(player)
       const isLeft = item === PAIR && (this.witness.deedsOf(round, player, pose, at, false).shot?.left ?? 0) % 2 === 1
-      blaze.fire({ key: `${isOwn}/${round}/${player}/${at}`, item, view: isOwn ? 'hands' : 'body', isLeft, isSilenced: pose.silenced, since, seed: at * 10 + player, floor: pose.z }, grip, (later) => {
+      const clear = isOwn ? 1 : effects.clearTo(pose.x, pose.y, pose.z + CHEST, camera.position, tick)
+      blaze.fire({ key: `${isOwn}/${round}/${player}/${at}`, item, view: isOwn ? 'hands' : 'body', isLeft, isSilenced: pose.silenced, since, seed: at * 10 + player, floor: pose.z, clear }, grip, (later) => {
         const before = this.placeAt(player, isOwn, Math.min(tick, at + later * recording.ticksPerSecond))
         return before.multiply((isOwn ? this.stand.clone() : this.placeAt(player, false, tick)).invert())
       })
@@ -851,7 +863,7 @@ export class Stage {
       this.ready = null
     }
     this.burn(tick, isInside)
-    this.effects.update({ round, tick, poses: this.poses, burning: this.burning, muzzleOf: (player) => this.muzzleOf(player, isInside), focus, eye: this.camera.position, isInside, isAbove })
+    this.effects.update({ round, tick, poses: this.poses, burning: this.burning, muzzleOf: (player) => this.muzzleOf(player, isInside), focus, eye: this.camera.position, isInside, isAbove, isDeep: this.screen.isDeep })
     this.effects.finish(this.camera)
     this.lighten(round, tick)
     this.overlay(isInside, pose, tick, end)
@@ -937,10 +949,12 @@ export class Stage {
 
   private draw(isInside: boolean, pose: Pose | null) {
     const { renderer, screen, close, camera } = this
-    screen.begin(this.mode !== 'above')
+    const isAbove = this.mode === 'above'
+    screen.begin(!isAbove || this.effects.isHazy(this.tick))
     renderer.autoClear = true
     renderer.render(this.scene, camera)
-    screen.darken(camera)
+    screen.darken(camera, isAbove ? 0 : SHADING)
+    this.effects.smoke?.draw(camera, screen.world)
     renderer.autoClear = false
     if (this.front.children.length) renderer.render(this.front, camera)
     if (isInside && (this.isLooking || !(pose!.zoom && factsOf(pose!.weapon).zooms))) {

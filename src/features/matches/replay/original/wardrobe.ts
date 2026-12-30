@@ -14,7 +14,8 @@ import { TextureSource } from 'viewer/lib/viewer/textures'
 import { skinFinder } from 'viewer/resolve'
 import type { Skin } from '../decode'
 import { copyOf } from './actor'
-import type { FireBook } from './fire'
+import type { Bed, FireBook, Sheet } from './fire'
+import type { Ground } from './ground'
 import { type Motion, readMotion } from './motion'
 import { Pictures } from './pictures'
 
@@ -44,6 +45,7 @@ export interface Hearth {
   names: string[]
   sheets: Texture[]
   casings: Map<string, Piece>
+  ground: Ground | null
 }
 
 interface Shape {
@@ -145,6 +147,7 @@ export class Wardrobe {
   private isGone = false
   private hasSmaller: boolean | null = null
   hearth: Hearth | null = null
+  private dropSheets = () => {}
 
   static async open(address: string, renderer: WebGLRenderer, studio: Studio, isSmall: boolean): Promise<Wardrobe> {
     const page = await fetch(address)
@@ -178,15 +181,27 @@ export class Wardrobe {
     const book = await readData<FireBook>('replay/fire.json')
     const names = Object.keys(book.sheets)
     const [pictures, skins] = [this.textures('near', this.sizes.fire), this.textures('far', SHELL)]
+    const known = new Map<string, Promise<Texture>>()
+    const sheetOf = ({ file }: Sheet) => {
+      let sheet = known.get(file)
+      if (!sheet) known.set(file, (sheet = pictures.load(GAME_ROOT + file, true, [ClampToEdgeWrapping, ClampToEdgeWrapping])))
+      return sheet
+    }
     const [sheets, casings] = await Promise.all([
-      Promise.all(names.map((name) => pictures.load(GAME_ROOT + book.sheets[name]!.file, true, [ClampToEdgeWrapping, ClampToEdgeWrapping]))),
+      Promise.all(names.map((name) => sheetOf(book.sheets[name]!))),
       Promise.all(Object.entries(book.casings).map(async ([name, { glb, meshes }]) => {
         const [shape] = await this.shapesOf(GAME_ROOT + glb, meshes, glb, (mesh) => mesh === 'high')
         return shape ? [[name, { geometry: shape.geometry, material: await this.plain(shape.call, skins.load, false) }] as const] : []
       })),
     ])
-    if (this.isGone) for (const texture of sheets) texture.dispose()
-    else this.hearth = { book, names, sheets, casings: new Map(casings.flat()) }
+    if (this.isGone) return pictures.drop()
+    this.dropSheets = pictures.drop
+    const hearth: Hearth = (this.hearth = { book, names, sheets, casings: new Map(casings.flat()), ground: null })
+    const plan = book.ground
+    if (!plan) return
+    const beds = Object.keys(plan.sheets) as Bed[]
+    const floors = await Promise.all(beds.map((bed) => sheetOf(plan.sheets[bed])))
+    hearth.ground = { plan, sheets: Object.fromEntries(beds.map((bed, index) => [bed, floors[index]!])) as Record<Bed, Texture> }
   }
 
   isMissing(item: string, skin: Skin | null, near: Closeness) {
@@ -428,7 +443,7 @@ export class Wardrobe {
     this.isGone = true
     this.pictures.close()
     for (const shelf of Object.values(this.shelves)) shelf.clear()
-    for (const texture of this.hearth?.sheets ?? []) texture.dispose()
+    this.dropSheets()
     for (const { material } of this.hearth?.casings.values() ?? []) material.dispose()
     for (const shapes of this.shapes.values()) shapes.then((all) => all.forEach(({ geometry }) => geometry.dispose()), () => {})
   }

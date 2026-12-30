@@ -186,6 +186,11 @@ export class Puffs {
     this.tone[at * 4 + 3] = alpha
   }
 
+  veil(clearTo: (x: number, y: number, z: number) => number) {
+    const { center, tone } = this
+    for (let at = 0; at < this.count; at++) tone[at * 4 + 3]! *= clearTo(center[at * 3]!, center[at * 3 + 1]!, center[at * 3 + 2]!)
+  }
+
   end(camera: Camera) {
     const { center, shape, tone, depths, order, sorted, count } = this
     camera.getWorldDirection(this.ahead)

@@ -50,10 +50,15 @@ export interface Shot { effect: string; hold: string; lasts: number; wait?: numb
 export interface Hold { bone: string; at: Three; turn: readonly [number, number, number, number] }
 export type View = 'hands' | 'body'
 
+export interface Sheet { file: string; rows: Cut[][] }
+export type Stop = readonly [at: number, red: number, green: number, blue: number]
+export type Bed = 'core' | 'tongue' | 'rim' | 'floor'
+
 export interface FireBook {
   guns: Record<string, Record<View, Record<string, Shot[]>> & { holds: Record<string, Hold> }>
   systems: Record<string, System>
-  sheets: Record<string, { file: string; rows: Cut[][] }>
+  sheets: Record<string, Sheet>
+  ground?: { ramps: Record<'t' | 'ct', Record<Bed, Stop[]>>; sheets: Record<Bed, Sheet> }
   casings: Record<string, { glb: string; meshes: Record<string, DrawCall[]> }>
 }
 
@@ -75,6 +80,10 @@ export interface Spark {
   isGlow: boolean
   flow: readonly [number, number]
   limits: Limits
+  ramp?: number
+  soft?: number
+  veil?: number
+  isFlat?: boolean
 }
 
 export interface Hearth {
@@ -194,13 +203,14 @@ function* chosen({ systems }: FireBook, name: string, dice: Dice): Generator<Sys
   for (const index of left) yield* chosen({ systems } as FireBook, kids[index]!, dice)
 }
 
-function pictureOf(sheets: FireBook['sheets'], { sheet }: Look, { row, frame }: Record<Field, number>) {
-  const rows = sheets[sheet]?.rows ?? []
+export function cutOf(rows: readonly Cut[][], row: number, frame: number) {
   const frames = rows[row % Math.max(1, rows.length)] ?? [FULL]
   const at = clamp(frame) * (frames.length - 1)
   const one = Math.floor(at)
-  return { sheet, cut: frames[one]!, next: frames[Math.min(one + 1, frames.length - 1)]!, blend: at - one }
+  return { cut: frames[one]!, next: frames[Math.min(one + 1, frames.length - 1)]!, blend: at - one }
 }
+
+const pictureOf = (sheets: FireBook['sheets'], { sheet }: Look, { row, frame }: Record<Field, number>) => ({ sheet, ...cutOf(sheets[sheet]?.rows ?? [], row, frame) })
 
 export function burn(book: FireBook, { effect, wait = 0, points = {} }: Shot, since: number, seed: number, now: Matrix4, then: Matrix4, hearth: Hearth) {
   const roots = diceOf(seed)

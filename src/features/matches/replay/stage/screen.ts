@@ -292,12 +292,20 @@ export class Screen {
     this.renderer.render(this.scene, this.camera)
   }
 
-  begin(hasShade: boolean) {
-    this.world.resolveDepthBuffer = this.hasExtras && hasShade && this.shade !== null
+  get isDeep() {
+    return this.hasExtras && this.shade !== null
+  }
+
+  get away() {
+    return this.shades[1] ?? null
+  }
+
+  begin(hasDepth: boolean) {
+    this.world.resolveDepthBuffer = this.isDeep && hasDepth
     this.renderer.setRenderTarget(this.world)
   }
 
-  darken({ fov, aspect, near, far, view }: PerspectiveCamera) {
+  darken({ fov, aspect, near, far, view }: PerspectiveCamera, shading: number) {
     const { uIsSoft, uLens } = this.behind
     this.look.uShading.value = uIsSoft.value = 0
     if (!this.shade || !this.soften || !this.world.resolveDepthBuffer) return
@@ -312,7 +320,7 @@ export class Screen {
     this.pass(this.shade, first)
     this.pass(this.soften, second, first)
     this.look.uShade.value = second.texture
-    this.look.uShading.value = 0.8
+    this.look.uShading.value = shading
     this.world.resolveDepthBuffer = false
     this.renderer.setRenderTarget(this.world)
   }

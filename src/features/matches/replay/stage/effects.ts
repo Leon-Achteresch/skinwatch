@@ -2,13 +2,19 @@ import { CanvasTexture, Color, type DataArrayTexture, Group, InstancedMesh, Matr
 import type { Point3, Rays } from '../world/rays'
 import { type Air, type Around, newAround, thingMaterial } from '../world/shading'
 import type { Flight, Pose } from '../decode'
+import { Carpet, type Ground } from '../original/ground'
 import { Beams } from './beams'
+import { Cloud, type Light, type Puff } from './cloud'
 import { type Facts, modelOf } from './guns'
+import { smooth } from './posture'
 import { type Behind, chance, Puffs, type Rgb } from './puffs'
-import { type Cell, floorOf, spreadCloud, spreadFire } from './spread'
+import { grownBy, type Hole, leftOf, type Smokes } from './smoke'
+import { type Cell, floorOf, spreadFire } from './spread'
 import type { Hit, Story } from './story'
 
 const MARKS = 900
+const BURNS = 720
+const BURNT = 640
 const TRACER = 150
 const LONG = 110
 const EACH = 3
@@ -17,12 +23,18 @@ const DUSTY = 24
 const CHIPS = 5
 const SKYWARD = 8_000
 const SHOWN = 6
-const GROWS = 26
-const FADES = 110
-const WISPY = 45
 const DENSE = 58
-const SPREAD = 205
+const THICK = 0.034
+const [FINE, COARSE] = [26, 38]
+const TINTS = { t: new Color(1.08, 0.98, 0.76), ct: new Color(0.79, 0.93, 1.06) } as const
+const TUNNEL = [16, 92] as const
+const CRATER = [96, 236] as const
+const NEARBY = 330
+const PELLETS = 3
 const NEVER = 1e9
+const TICKS = 64
+const READY = 32
+const SPREADS = 3.4
 const DUST: Rgb = [0.92, 0.82, 0.66]
 const BLOOD: Rgb = [0.34, 0.03, 0.02]
 const STONE: Rgb = [0.3, 0.26, 0.21]
@@ -35,6 +47,12 @@ const ORANGE: Rgb = [4.2, 1.6, 0.34]
 const NAMES: Record<Flight['kind'], string> = { smoke: 'Rauchgranate', flash: 'Blendgranate', he: 'Splittergranate', fire: 'Brandgranate', decoy: 'Köder' }
 const Z = new Vector3(0, 0, 1)
 
+interface Standing {
+  cloud: Cloud
+  reach: number
+  left: number
+}
+
 export interface Scenery {
   round: number
   tick: number
@@ -45,6 +63,23 @@ export interface Scenery {
   eye: Vector3
   isInside: boolean
   isAbove: boolean
+  isDeep: boolean
+}
+
+function soot(): CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 128
+  const paint = canvas.getContext('2d')!
+  for (let spot = 0; spot < 90; spot++) {
+    const [turn, out, size] = [chance(spot) * 6.283, chance(spot * 1.7) ** 0.7 * 40, 8 + chance(spot * 2.9) * 16]
+    const [x, y] = [64 + Math.cos(turn) * out, 64 + Math.sin(turn) * out]
+    const blot = paint.createRadialGradient(x, y, 0, x, y, size)
+    blot.addColorStop(0, 'rgba(10,8,7,0.1)')
+    blot.addColorStop(1, 'rgba(10,8,7,0)')
+    paint.fillStyle = blot
+    paint.fillRect(0, 0, 128, 128)
+  }
+  return new CanvasTexture(canvas)
 }
 
 function holeTexture(): CanvasTexture {
@@ -76,37 +111,69 @@ export class Effects {
   private readonly beams = new Beams()
   private readonly marks: InstancedMesh<PlaneGeometry, MeshBasicMaterial>
   private readonly markTicks: number[] = []
+  private readonly burns: InstancedMesh<PlaneGeometry, MeshBasicMaterial>
   private readonly around: Around = newAround()
   private readonly local: Around = newAround()
   private readonly material: MeshStandardMaterial
   private readonly throwns = new Map<Flight, Mesh>()
-  private readonly clouds = new Map<Flight, Cell[]>()
+  private readonly clouds = new Map<Flight, Cloud>()
+  private readonly fires = new Map<Flight, Cell[]>()
+  private readonly dims = new WeakMap<Puff, number>()
   private readonly bomb: Mesh
   private readonly eye = new Vector3()
   private readonly towards = new Vector3()
   private readonly middle = new Vector3()
+  private readonly turned = new Matrix4()
   private tick = 0
   private markedRound = -1
   private rays: Rays | null = null
+  private isDeep = false
+  private seen: { tick: number; known: number; list: readonly Standing[] } = { tick: NaN, known: 0, list: [] }
+  private carpet: Carpet | null = null
 
-  constructor(air: Air, detail: { value: DataArrayTexture | null }, private readonly story: Story, private readonly lightAt: (x: number, y: number, z: number, into: Around) => void, private readonly sun: Point3, behind: Behind) {
+  constructor(air: Air, detail: { value: DataArrayTexture | null }, private readonly story: Story, private readonly lightAt: (x: number, y: number, z: number, into: Around) => void, private readonly sun: Point3, private readonly behind: Behind, readonly smoke: Smokes | null) {
     this.puffs = new Puffs(air, detail, undefined, true, behind)
     this.glows = new Puffs(air, detail, 160, false)
     this.material = thingMaterial({}, air, this.around)
     this.marks = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: holeTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), MARKS)
     this.marks.frustumCulled = false
     this.marks.count = 0
+    this.burns = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: soot(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), BURNS)
+    this.burns.frustumCulled = false
+    this.burns.count = 0
     this.bomb = new Mesh(modelOf('Bombe').body, this.material)
     this.bomb.castShadow = this.bomb.receiveShadow = true
     this.bomb.visible = false
-    this.group.add(this.marks, this.bomb)
+    this.group.add(this.burns, this.marks, this.bomb)
+    if (smoke) this.front.add(smoke.sheet)
     this.front.add(this.puffs.mesh, this.glows.mesh, this.beams.mesh)
+  }
+
+  kindle(ground: Ground, share: number, isDeep: boolean): boolean {
+    const away = (isDeep && this.smoke?.depth) || null
+    if (this.carpet?.away === away) return false
+    this.quench()
+    const { mesh } = (this.carpet = new Carpet(ground, this.behind, away, share)).flames
+    if (away) this.smoke!.host(mesh)
+    else this.front.add(mesh)
+    return true
+  }
+
+  private quench() {
+    if (!this.carpet) return
+    this.smoke?.host(null)
+    this.front.remove(this.carpet.flames.mesh)
+    this.carpet.dispose()
+    this.carpet = null
   }
 
   setRays(rays: Rays | null) {
     this.rays = rays
     this.markedRound = -1
     this.clouds.clear()
+    this.seen = { tick: NaN, known: 0, list: [] }
+    this.fires.clear()
+    this.smoke?.clear()
   }
 
   private mark(round: number) {
@@ -138,10 +205,14 @@ export class Effects {
     while (count < this.markTicks.length && this.markTicks[count]! <= tick) count++
     this.marks.count = count
     this.marks.visible = count > 0 && !scenery.isAbove
+    this.burns.count = 0
     this.puffs.begin(tick)
     this.glows.begin(tick)
+    this.carpet?.begin()
     this.eye.copy(scenery.eye)
     this.tick = tick
+    this.isDeep = scenery.isDeep
+    this.smoke?.begin()
     this.lamp.power = 0
     this.beams.begin()
     this.shots(scenery)
@@ -149,48 +220,65 @@ export class Effects {
     this.charge(scenery)
   }
 
-  private *smokes(tick: number): Generator<{ middle: Vector3; cells: Cell[]; reach: number; fade: number }> {
-    for (const flight of this.story.recording.grenades) {
-      if (flight.kind !== 'smoke') continue
+  private smokesAt(tick: number): readonly Standing[] {
+    const { seen, clouds } = this
+    if (seen.tick === tick && seen.known === clouds.size) return seen.list
+    const list: Standing[] = []
+    for (const [flight, cloud] of clouds) {
       const burst = burstOf(flight)
       const until = flight.until ?? burst
-      const cells = this.clouds.get(flight)
-      if (!cells || tick < burst || tick > until) continue
-      const [, x, y, z] = flight.path.at(-1)!
-      yield { middle: this.middle.set(x, y, z), cells, reach: SPREAD * (1 - Math.exp(-(tick - burst) / GROWS)), fade: Math.min(1, (until - tick) / FADES) }
+      if (tick >= burst && tick <= until) list.push({ cloud, reach: grownBy(cloud, tick - burst), left: leftOf(until - tick) })
     }
+    this.seen = { tick, known: clouds.size, list }
+    return list
+  }
+
+  isHazy(tick: number): boolean {
+    return this.story.recording.grenades.some((flight) => (flight.kind === 'smoke' || flight.kind === 'fire') && tick >= burstOf(flight) && tick <= (flight.until ?? 0))
   }
 
   fogAt(eye: Vector3, tick: number): number {
+    if (this.isDeep) return 0
     let most = 0
-    for (const { middle, cells, reach, fade } of this.smokes(tick)) {
-      if (middle.distanceTo(eye) > reach + DENSE * 2) continue
-      for (const { x, y, z, far } of cells) {
+    for (const { cloud, reach, left } of this.smokesAt(tick)) {
+      for (const { x, y, z, far } of cloud.puffs) {
         const away = (x - eye.x) ** 2 + (y - eye.y) ** 2 + (z - eye.z) ** 2
-        if (far <= reach && away < DENSE ** 2) most = Math.max(most, Math.min(1, (DENSE - Math.sqrt(away)) / 26) * fade)
+        if (far <= reach && away < DENSE ** 2) most = Math.max(most, Math.min(1, (DENSE - Math.sqrt(away)) / 26) * left)
       }
     }
     return most
   }
 
-  private clearness(way: Vector3, long: number): number {
-    const { eye } = this
+  clearTo(x: number, y: number, z: number, eye: Vector3 = this.eye, tick = this.tick): number {
+    const smokes = this.smokesAt(tick)
+    if (!smokes.length) return 1
+    const way = this.middle.set(x, y, z).sub(eye)
+    const long = way.length()
+    way.divideScalar(long || 1)
     let thick = 0
-    for (const { middle, cells, reach, fade } of this.smokes(this.tick)) {
-      const near = Math.max(0, Math.min(long, middle.sub(eye).dot(way)))
-      if (middle.addScaledVector(way, -near).length() > reach + WISPY * 2) continue
-      for (const cell of cells) {
-        const [x, y, z] = [cell.x - eye.x, cell.y - eye.y, cell.z - eye.z]
-        const along = x * way.x + y * way.y + z * way.z
-        if (cell.far <= reach && along > 0 && along < long && x * x + y * y + z * z - along * along < WISPY ** 2) thick += fade
-      }
+    for (const { cloud, reach, left } of smokes) thick += cloud.thickness(eye, way, long, reach) * left
+    return Math.exp(-thick * THICK)
+  }
+
+  private readonly clearHere = (x: number, y: number, z: number) => this.clearTo(x, y, z)
+
+  private singe(cells: readonly Cell[], time: number, reach: number) {
+    const strong = smooth(0, 60, time) * (1 - smooth(BURNT * 0.55, BURNT, time))
+    if (strong <= 0) return
+    for (const [index, { x, y, z, far }] of cells.entries()) {
+      if (far > reach || this.burns.count >= BURNS) continue
+      const seed = chance(index * 3.7 + x)
+      this.turned.makeRotationZ(seed * 6.283).scale(this.middle.setScalar((70 + seed * 34) * (0.55 + 0.45 * strong))).setPosition(x, y, z + 0.4)
+      this.burns.setMatrixAt(this.burns.count++, this.turned)
     }
-    return Math.exp(-thick)
+    this.burns.instanceMatrix.needsUpdate = true
   }
 
   finish(camera: Parameters<Puffs['end']>[0]) {
+    if (this.isDeep && this.smokesAt(this.tick).length) this.puffs.veil(this.clearHere)
     this.puffs.end(camera)
     this.glows.end(camera)
+    this.carpet?.end()
     this.beams.end()
   }
 
@@ -200,7 +288,7 @@ export class Effects {
     const far = way.length()
     way.divideScalar(far || 1)
     if (this.rays && !this.rays.open(this.eye.x, this.eye.y, this.eye.z, way.x, way.y, way.z, far - 6)) return
-    this.glows.add('glow', x, y, z, size, 0, color, alpha * this.clearness(way, far), 0)
+    this.glows.add('glow', x, y, z, size, 0, color, alpha * this.clearTo(x, y, z), 0)
   }
 
   private shed(x: number, y: number, z: number, power: number) {
@@ -271,7 +359,8 @@ export class Effects {
         const way = target.clone().sub(muzzle).normalize()
         const head = Math.min(far, TRACER * (time + 0.35))
         const tail = Math.max(isOwn ? 40 : 10, head - LONG)
-        if (tail < far) this.beams.add(muzzle.clone().addScaledVector(way, tail), muzzle.clone().addScaledVector(way, head), 0.35, isOwn ? 0.0006 : 0.0009, STREAK, (isOwn ? 0.3 : 0.7) * (facts.quiet ? 0.5 : 1))
+        const [start, end] = [tail, head].map((at) => muzzle.clone().addScaledVector(way, at)) as [Vector3, Vector3]
+        if (tail < far) this.beams.add(start, end, 0.35, isOwn ? 0.0006 : 0.0009, STREAK, (isOwn ? 0.3 : 0.7) * (facts.quiet ? 0.5 : 1) * this.clearTo(end.x, end.y, end.z))
       }
       if (facts.hold === 'zap' && time < 8 && first) {
         for (let arc = 0; arc < 5; arc++) {
@@ -299,11 +388,14 @@ export class Effects {
     }
   }
 
+  private sideOf({ by, path }: Flight) {
+    return by === null ? 't' : (this.story.report.rounds.find(({ end }) => end + 640 > path[0]![0])?.sides[this.story.report.players[by]!.team] ?? 't')
+  }
+
   private thrown(flight: Flight): Mesh {
     let mesh = this.throwns.get(flight)
     if (!mesh) {
-      const side = flight.by === null ? 't' : (this.story.report.rounds.find(({ end }) => end + 640 > flight.path[0]![0])?.sides[this.story.report.players[flight.by]!.team] ?? 't')
-      mesh = new Mesh(modelOf(flight.kind === 'fire' && side === 't' ? 'Flasche' : NAMES[flight.kind]).body, this.material)
+      mesh = new Mesh(modelOf(flight.kind === 'fire' && this.sideOf(flight) === 't' ? 'Flasche' : NAMES[flight.kind]).body, this.material)
       mesh.castShadow = true
       this.throwns.set(flight, mesh)
       this.group.add(mesh)
@@ -312,21 +404,58 @@ export class Effects {
   }
 
   private cellsOf(flight: Flight, x: number, y: number, z: number): Cell[] {
-    let cells = this.clouds.get(flight)
-    if (!cells) {
-      cells = flight.kind === 'smoke' ? spreadCloud(x, y, z, this.rays) : spreadFire(x, y, z, this.rays)
-      this.clouds.set(flight, cells)
-    }
+    let cells = this.fires.get(flight)
+    if (!cells) this.fires.set(flight, (cells = spreadFire(x, y, z, this.rays)))
     return cells
   }
 
-  private grenades({ tick, isAbove }: Scenery) {
+  private cloudOf(flight: Flight): Cloud {
+    let cloud = this.clouds.get(flight)
+    const [, x, y, z] = flight.path.at(-1)!
+    if (!cloud) this.clouds.set(flight, (cloud = new Cloud(x, y, z, this.smoke ? FINE : COARSE, this.rays)))
+    return cloud
+  }
+
+  private readonly shineAt = (x: number, y: number, z: number): Light => {
+    this.lightAt(x, y, z, this.local)
+    const { r, g, b } = this.local.uAbove.value
+    const [sx, sy, sz] = this.sun
+    return { red: r, green: g, blue: b, sun: !this.rays || this.rays.open(x, y, z, sx, sy, sz, SKYWARD) ? 1 : 0 }
+  }
+
+  private holesIn(round: number, tick: number, x: number, y: number, z: number): Hole[] {
+    const center = new Vector3(x, y, z)
+    const holes: Hole[] = []
+    for (const { kind, burst, path } of this.story.recording.grenades) {
+      if (kind !== 'he' || burst === null || tick < burst || tick > burst + CRATER[1]) continue
+      const [, hx, hy, hz] = path.at(-1)!
+      const from = new Vector3(hx, hy, hz + 12)
+      if (from.distanceTo(center) > NEARBY) continue
+      holes.push({ from, to: from, wide: 150 * (1 - Math.exp(-(tick - burst) / 5)), open: 1 - smooth(...CRATER, tick - burst) })
+    }
+    const shots = this.story.shotsIn(round, this.rays)
+    for (let index = shots.length - 1; index >= 0; index--) {
+      const { tick: at, eyes, hits, struck, facts } = shots[index]!
+      const since = tick - at
+      if (since > TUNNEL[1]) break
+      if (since < 0 || facts.hold === 'zap') continue
+      for (const hit of hits.slice(0, PELLETS)) {
+        const to = struck ?? hit.at
+        const way = to.clone().sub(eyes)
+        const near = eyes.clone().addScaledVector(way, Math.min(1, Math.max(0, center.clone().sub(eyes).dot(way) / way.lengthSq())))
+        if (near.distanceTo(center) < NEARBY) holes.push({ from: eyes, to, wide: 7 + facts.kick * 3, open: 1 - smooth(...TUNNEL, since) })
+      }
+    }
+    return holes
+  }
+
+  private grenades({ round, tick, isAbove }: Scenery) {
     for (const flight of this.story.recording.grenades) {
       const { kind, path } = flight
       const start = path[0]?.[0]
       const burst = burstOf(flight)
       const until = Math.max(flight.until ?? burst, burst + 90)
-      const isThere = start !== undefined && tick >= start && tick <= until + 20
+      const isThere = start !== undefined && tick >= start && tick <= (kind === 'fire' ? Math.max(until, burst + BURNT) : until + 20)
       const known = this.throwns.get(flight)
       if (!isThere) {
         if (known) known.visible = false
@@ -353,9 +482,13 @@ export class Effects {
           this.beams.add(new Vector3(one[1], one[2], one[3]), new Vector3(two[1], two[2], two[3]), 1.4, 0.0012, [0.9, 0.95, 0.8], 0.4)
         }
       }
+      if (kind === 'smoke' && burst - tick < TICKS) {
+        const cloud = this.cloudOf(flight)
+        if (this.isDeep && burst - tick < READY) this.smoke?.prepare(cloud, this.shineAt, this.sun)
+      }
       if (tick < burst) continue
       const time = tick - burst
-      if (kind === 'smoke') this.cloud(flight, x, y, z, time, until - tick)
+      if (kind === 'smoke') this.cloud(flight, x, y, z, time, until - tick, round)
       else if (kind === 'fire') this.fire(flight, x, y, z, time, until - tick, tick)
       else if (kind === 'flash') this.flash(x, y, z, time)
       else if (kind === 'he') this.blast(x, y, z, time, 1, burst)
@@ -363,41 +496,61 @@ export class Effects {
     }
   }
 
-  private cloud(flight: Flight, x: number, y: number, z: number, time: number, left: number) {
-    const reach = SPREAD * (1 - Math.exp(-time / GROWS))
-    const fade = Math.min(1, Math.max(0, left / FADES))
-    const cells = this.cellsOf(flight, x, y, z)
+  private cloud(flight: Flight, x: number, y: number, z: number, time: number, left: number, round: number) {
+    const cloud = this.cloudOf(flight)
+    const { smoke } = this
+    if (this.isDeep && smoke) {
+      smoke.show(smoke.prepare(cloud, this.shineAt, this.sun), { cloud, tint: TINTS[this.sideOf(flight)], time, left, holes: this.holesIn(round, this.tick, x, y, z) }, this.tick)
+      return
+    }
+    const reach = grownBy(cloud, time)
+    const fade = leftOf(left)
+    const { side } = cloud
     const [sx, sy, sz] = this.sun
-    for (const [index, cell] of cells.entries()) {
+    const wide = cloud.size < COARSE ? 1.3 : 1
+    const { r, g, b } = TINTS[this.sideOf(flight)]
+    for (const [index, cell] of cloud.puffs.entries()) {
+      const [i, j, k] = [cell.index % side, Math.floor(cell.index / side) % side, Math.floor(cell.index / side ** 2)]
+      if (wide > 1 && ((i ^ j) & 1 || (j ^ k) & 1)) continue
       const grown = Math.min(1, Math.max(0, (reach - cell.far) / 60))
       if (!grown) continue
+      let dim = this.dims.get(cell)
+      if (dim === undefined) this.dims.set(cell, (dim = 0.36 + 0.68 * this.dimAt(cell.x, cell.y, cell.z)))
       const seed = chance(index * 1.31 + x)
       const drift = Math.sin(time * 0.012 + seed * 6) * 5
       const rim = 1 - Math.max(0, cell.far - 126) / 100
-      const bright = (0.98 + ((cell.x - x) * sx + (cell.y - y) * sy + (cell.z - z - 40) * sz) / 760) * (cell.dim ??= 0.36 + 0.68 * this.dimAt(cell.x, cell.y, cell.z))
-      this.puffs.add('smoke', cell.x + (seed - 0.5) * 16 + drift, cell.y + (chance(index * 2.7 + y) - 0.5) * 16 - drift * 0.6, cell.z + (chance(index * 3.3) - 0.5) * 12, (46 + seed * 14) * (0.55 + grown * 0.45), seed * 6.28 + time * 0.0016 * (seed - 0.5), [bright, bright, bright * 1.01], grown * 0.95 * rim * fade ** 1.5, seed)
+      const bright = (0.98 + ((cell.x - x) * sx + (cell.y - y) * sy + (cell.z - z - 40) * sz) / 760) * dim
+      this.puffs.add('smoke', cell.x + (seed - 0.5) * 16 + drift, cell.y + (chance(index * 2.7 + y) - 0.5) * 16 - drift * 0.6, cell.z + (chance(index * 3.3) - 0.5) * 12, (46 + seed * 14) * wide * (0.55 + grown * 0.45), seed * 6.28 + time * 0.0016 * (seed - 0.5), [bright * r, bright * g, bright * b], grown * 0.95 * rim * fade ** 1.5, seed)
     }
   }
 
   private fire(flight: Flight, x: number, y: number, z: number, time: number, left: number, tick: number) {
-    const reach = 40 + time * 3.4
+    const reachAt = (time: number) => 40 + time * SPREADS
+    const reach = reachAt(time)
     const strong = Math.min(1, Math.max(0, left / 60))
-    this.shed(x, y, z + 40, strong * 620 * Math.min(1, reach / 120) * (0.86 + 0.14 * Math.sin(tick * 0.4) * Math.sin(tick * 0.27)))
+    const cells = this.cellsOf(flight, x, y, z)
+    this.shed(x, y, z + 40, strong * 1_050 * Math.min(1, reach / 120) * (0.86 + 0.14 * Math.sin(tick * 0.4) * Math.sin(tick * 0.27)))
     if (time < 14) this.glow(x, y, z + 14, 150 * (1 - time / 14), ORANGE, 0.8)
-    for (const [index, cell] of this.cellsOf(flight, x, y, z).entries()) {
+    this.singe(cells, time, reach)
+    this.carpet?.burn({ cells, side: this.sideOf(flight), time: time / TICKS, left: left / TICKS, seed: chance(burstOf(flight)) * 900, reachAt: (seconds) => reachAt(seconds * TICKS), clearTo: this.clearHere })
+    for (const [index, cell] of cells.entries()) {
       if (cell.far > reach || !strong) continue
       const seed = chance(index * 1.71 + x)
       const flicker = 0.78 + 0.34 * Math.sin(tick * 0.31 + seed * 40) * Math.sin(tick * 0.13 + seed * 17)
-      const size = (26 + seed * 20) * (1.12 - cell.far / 260) * strong * flicker * Math.min(1, (reach - cell.far) / 26 + 0.3)
-      for (const side of [0, 1]) {
-        const [dx, dy] = [(chance(index + side * 7.7) - 0.5) * 28, (chance(index * 2 + side * 3.1) - 0.5) * 28]
-        this.puffs.add('flame', cell.x + dx, cell.y + dy, cell.z + size * 0.86 - 2, size * (1 - side * 0.24), 0, [1, 1, 1], 0.94, seed + side * 0.37)
-      }
+      if (!this.carpet) this.tongues(cell, index, seed, (26 + seed * 20) * (1.12 - cell.far / 260) * strong * flicker * Math.min(1, (reach - cell.far) / 26 + 0.3))
       if (index % 3 === 0) this.glow(cell.x, cell.y, cell.z + 6, 52, ORANGE, 0.12 * strong * flicker)
       if (index % 5 === 0) {
         const rise = (tick * 0.7 + seed * 90) % 90
-        this.puffs.add('smoke', cell.x, cell.y, cell.z + 26 + rise, 15 + rise * 0.24, seed * 6, [0.2, 0.19, 0.18], 0.3 * strong * (1 - rise / 90), seed)
+        const away = Math.hypot(cell.x - this.eye.x, cell.y - this.eye.y, cell.z + 40 - this.eye.z)
+        this.puffs.add('smoke', cell.x, cell.y, cell.z + 46 + rise, 15 + rise * 0.3, seed * 6, [0.2, 0.19, 0.18], 0.24 * strong * (1 - rise / 90) * smooth(90, 240, away), seed)
       }
+    }
+  }
+
+  private tongues({ x, y, z }: Cell, index: number, seed: number, size: number) {
+    for (const side of [0, 1]) {
+      const [dx, dy] = [(chance(index + side * 7.7) - 0.5) * 28, (chance(index * 2 + side * 3.1) - 0.5) * 28]
+      this.puffs.add('flame', x + dx, y + dy, z + size * 0.86 - 2, size * (1 - side * 0.24), 0, [1, 1, 1], 0.94, seed + side * 0.37)
     }
   }
 
@@ -467,12 +620,17 @@ export class Effects {
   }
 
   dispose() {
+    this.quench()
+    this.smoke?.dispose()
     this.puffs.dispose()
     this.glows.dispose()
     this.beams.dispose()
-    this.marks.material.map?.dispose()
-    this.marks.material.dispose()
+    for (const { material } of [this.marks, this.burns]) {
+      material.map?.dispose()
+      material.dispose()
+    }
     this.marks.dispose()
+    this.burns.dispose()
     this.material.dispose()
   }
 }

@@ -151,6 +151,23 @@ export function fireBook(guns, load) {
   }
 }
 
+const GROUND = { core: 'main_center', tongue: 'main_fancy', rim: 'outline', floor: 'snapshot_child_base' }
+export const GROUNDS = Object.fromEntries(Object.entries({ t: 'molotov', ct: 'incendiary' }).map(([side, name]) => [side, Object.fromEntries(Object.entries(GROUND).map(([part, file]) => [part, `particles/inferno_fx/${name}_groundfire_${file}.vpcf`]))]))
+
+function rampOf({ m_Renderers: all = [] }) {
+  const { m_Gradient: { m_Stops: stops } } = all.flatMap(({ m_vecTexturesInput: inputs = [] }) => inputs).find(({ m_bReplaceTextureWithGradient: isRamp }) => isRamp)
+  return stops.map(({ m_flPosition: at, m_Color: color }) => [neat(at), ...color.slice(0, 3)])
+}
+
+export function groundFires(load) {
+  const known = new Map(load(Object.values(GROUNDS).flatMap((parts) => Object.values(parts))))
+  const each = (parts, read) => Object.fromEntries(Object.entries(parts).map(([part, file]) => [part, read(known.get(file))]))
+  return {
+    ramps: Object.fromEntries(Object.entries(GROUNDS).map(([side, parts]) => [side, each(parts, rampOf)])),
+    sheets: { ...each(GROUNDS.t, (settings) => sheetFiles(settings)[0]), rim: sheetFiles(known.get(GROUNDS.t.tongue))[0] },
+  }
+}
+
 export const holdsOf = ({ attachments: [all = []] }) => Object.fromEntries(all.filter(({ key }) => /^(muzzle_flash|shell_eject)2?$/.test(key)).map(({ key, value }) => [
   key, { bone: value.m_influenceNames[0], at: value.m_vInfluenceOffsets[0].map(neat), turn: value.m_vInfluenceRotations[0].map(neat) },
 ]))

@@ -72,8 +72,8 @@ if (existsSync(path.join(VIEWER_DATA, 'replay/gear.json'))) {
 }
 
 if (existsSync(path.join(VIEWER_DATA, 'replay/fire.json'))) {
-  const { sheets, casings } = readJson('replay/fire.json')
-  for (const { file } of Object.values(sheets)) use(file, 'color', true, MAP)
+  const { sheets, casings, ground } = readJson('replay/fire.json')
+  for (const { file } of [...Object.values(sheets), ...Object.values(ground.sheets)]) use(file, 'color', true, MAP)
   for (const { glb, meshes } of Object.values(casings)) {
     use(glb)
     Object.values(meshes).flat().forEach((call) => useCall(call, SHELL))

@@ -90,8 +90,8 @@ describe('gripOf', () => {
 
 describe('Blaze', () => {
   const blaze = new Blaze(nothingBehind(), (material) => material)
-  const hearth = { book, names: ['soot'], sheets: [new Texture()], casings: new Map([['brass', { geometry: new BoxGeometry(2, 0.4, 0.4), material: new MeshBasicMaterial() }]]) }
-  const volley: Volley = { key: 'a', item: 'rifle', view: 'hands', isLeft: false, isSilenced: false, since: 0, seed: 5, floor: 0 }
+  const hearth = { book, names: ['soot'], sheets: [new Texture()], casings: new Map([['brass', { geometry: new BoxGeometry(2, 0.4, 0.4), material: new MeshBasicMaterial() }]]), ground: null }
+  const volley: Volley = { key: 'a', item: 'rifle', view: 'hands', isLeft: false, isSilenced: false, since: 0, seed: 5, floor: 0, clear: 1 }
   const grip = () => new Matrix4().makeTranslation(0, 0, 50)
   const shells = () => {
     const mesh = blaze.world.children[0] as InstancedMesh

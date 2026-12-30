@@ -24,6 +24,7 @@ export interface Volley {
   since: number
   seed: number
   floor: number
+  clear: number
 }
 
 export type Grip = (hold: Hold, isShell: boolean) => Matrix4 | null
@@ -44,6 +45,7 @@ export class Blaze {
   private readonly casings = new Map<string, { mesh: InstancedMesh; long: Vector3 }>()
   private readonly kept = new Map<string, Map<string, Matrix4>>()
   private floor = 0
+  private clear = 1
   private readonly sinks: Record<View, Sink>
 
   constructor(private readonly behind: Behind, private readonly light: (material: Material) => Material) {
@@ -61,7 +63,7 @@ export class Blaze {
         },
         casing,
       },
-      body: { spark: (spark) => this.flames!.body.add(spark), lamp: () => {}, casing },
+      body: { spark: (spark) => this.flames!.body.add({ ...spark, alpha: spark.alpha * this.clear }), lamp: () => {}, casing },
     }
   }
 
@@ -97,13 +99,14 @@ export class Blaze {
     if (this.kept.size > KEPT) this.kept.clear()
   }
 
-  fire({ key, item, view, isLeft, isSilenced, since, seed, floor }: Volley, grip: Grip | null, back: Back) {
+  fire({ key, item, view, isLeft, isSilenced, since, seed, floor, clear }: Volley, grip: Grip | null, back: Back) {
     const book = this.hearth?.book
     const gun = book?.guns[item]
     if (!book || !gun) return
     let kept = this.kept.get(key)
     if (!kept) this.kept.set(key, (kept = new Map()))
     this.floor = floor
+    this.clear = clear
     for (const shot of shotsOf(book, item, view, isLeft, isSilenced)) {
       const age = since - (shot.wait ?? 0)
       const hold = gun.holds[shot.hold]

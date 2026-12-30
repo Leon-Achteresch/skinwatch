@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { packClips } from './clippack.mjs'
-import { fireBook, holdsOf, lastsOf } from './fire.mjs'
+import { fireBook, groundFires, GROUNDS, holdsOf, lastsOf } from './fire.mjs'
 import { halve } from './halve.mjs'
 import { bodyClips, moveClips, sharedEnds } from './replay.mjs'
 import { stickerSpots } from './stickers.mjs'
@@ -121,4 +121,13 @@ test('macht aus Schussclip und Effektdateien ein Feuerbuch', () => {
   assert.deepEqual(book.sheets, ['materials/fire.vtex'])
   assert.equal(lastsOf({ long: { draw: [{}], wait: 1, start: [{ do: 'set', what: 'life', to: 9 }] } }, 'long'), 3)
   assert.deepEqual(holdsOf({ attachments: [[{ key: 'muzzle_flash', value: { m_influenceNames: ['tip'], m_vInfluenceOffsets: [[1, 2, 3]], m_vInfluenceRotations: [[0, 0, 0, 1]] } }, { key: 'stattrak' }]] }), { muzzle_flash: { bone: 'tip', at: [1, 2, 3], turn: [0, 0, 0, 1] } })
+})
+
+test('liest Bilder und Farbverläufe der Bodenfeuer', () => {
+  const ramp = (red) => ({ m_bReplaceTextureWithGradient: true, m_Gradient: { m_Stops: [{ m_flPosition: 0, m_Color: [0, 0, 0] }, { m_flPosition: 0.50004, m_Color: [red, 2, 3, 255] }] } })
+  const { ramps, sheets } = groundFires((files) => files.map((file) => [file, { m_Renderers: [{ m_vecTexturesInput: [{ m_hTexture: file.replace('.vpcf', '.vtex') }, ramp(file.includes('incendiary') ? 9 : 1)] }] }]))
+  assert.deepEqual(ramps.t.rim, [[0, 0, 0, 0], [0.5, 1, 2, 3]])
+  assert.deepEqual(ramps.ct.core[1], [0.5, 9, 2, 3])
+  assert.equal(sheets.core, GROUNDS.t.core.replace('.vpcf', '.vtex'))
+  assert.equal(sheets.rim, sheets.tongue)
 })
