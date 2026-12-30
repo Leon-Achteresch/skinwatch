@@ -1,5 +1,7 @@
 import { type BufferGeometry, BufferAttribute, Matrix4, Vector3 } from 'three'
 import type { Point3 } from '../world/rays'
+import type { Dyes } from '../world/shading'
+import type { GunLook } from './guns'
 import { GRASPS, sculptHand } from './hand'
 import { type Axes, joined, loft, type Lofting, orb, type Paint, type Ring, Sculpt, strung, type Tint, UPWARD } from './sculpt'
 
@@ -41,7 +43,7 @@ interface Cloth {
   vest: Paint
   pouch: Paint
   boots: Paint
-  glove: Paint
+  glove: number
   mask: Paint
   cap: Paint
   scarf: Paint
@@ -55,22 +57,28 @@ const VISOR: Paint = [0x24384f, 0.1, 0.55]
 const WHITE: Paint = [0xe9e4da, 0.35, 0]
 const HAIR: Paint = [0x3b2a1f, 0.9, 0]
 const LIME: Paint = [0xb8f03c, 0.5, 0]
+const GLOVE: Paint = [0xffffff, 2.82, 0]
+const PAD: Paint = [0xffffff, 4.88, 0]
 
 const CLOTHES: Record<Outfit['side'], Cloth> = {
   t: {
     shirt: [0xa59470, 0.92, 0], pants: [0x524d40, 0.94, 0], vest: [0x5f4d33, 0.86, 0], pouch: [0x473a28, 0.88, 0], boots: [0x3a2d22, 0.78, 0],
-    glove: [0x372f27, 0.84, 0], mask: [0x6f6a4a, 0.95, 0], cap: [0x7c3f29, 0.95, 0], scarf: [0x77714f, 0.96, 0], accent: [0xf5a524, 0.6, 0],
+    glove: 0x372f27, mask: [0x6f6a4a, 0.95, 0], cap: [0x7c3f29, 0.95, 0], scarf: [0x77714f, 0.96, 0], accent: [0xf5a524, 0.6, 0],
   },
   ct: {
-    shirt: [0x4a5463, 0.9, 0], pants: [0x3d4653, 0.92, 0], vest: [0x2a323d, 0.84, 0.02], pouch: [0x20272f, 0.88, 0], boots: [0x1c1f24, 0.72, 0],
-    glove: [0x272c34, 0.8, 0], mask: [0x272e37, 0.92, 0], cap: [0x2f3945, 0.7, 0.05], scarf: [0x4a5463, 0.9, 0], accent: [0x60a5fa, 0.6, 0],
+    shirt: [0x5b6a7f, 0.9, 0], pants: [0x495465, 0.92, 0], vest: [0x35404d, 0.84, 0.02], pouch: [0x2a323d, 0.88, 0], boots: [0x24282e, 0.72, 0],
+    glove: 0x2d343e, mask: [0x343e4a, 0.92, 0], cap: [0x3f4c5c, 0.7, 0.05], scarf: [0x5b6a7f, 0.9, 0], accent: [0x60a5fa, 0.6, 0],
   },
 }
 
-export const glovesOf = ({ side, isMe }: Pick<Outfit, 'side' | 'isMe'>) => {
-  const { glove, pouch, accent } = CLOTHES[side]
-  return { glove, pad: pouch, accent: isMe ? LIME : accent, bare: side === 't' ? SKIN : null }
+export const glovesOf = ({ side, isMe }: Pick<Outfit, 'side' | 'isMe'>) => ({ glove: GLOVE, pad: PAD, accent: isMe ? LIME : CLOTHES[side].accent, bare: side === 't' ? SKIN : null })
+
+export function dye({ uDyes }: Dyes, side: Outfit['side'], look: GunLook | null) {
+  const { glove, pouch } = CLOTHES[side]
+  const [first = glove, second = pouch[0], third = first, fourth = third] = look?.colors ?? []
+  for (const [index, color] of [first, second, third, fourth].entries()) uDyes.value[index]!.set(color).multiplyScalar(1 - (look?.wear ?? 0) * 0.35)
 }
+
 export const sleeveOf = (side: Outfit['side']) => CLOTHES[side].shirt
 
 const index = Object.fromEntries(BONES.map((bone, at) => [bone, at])) as Record<BoneName, number>
@@ -214,7 +222,7 @@ function sculptBody({ side, isMe, helmet }: Outfit): BufferGeometry[] {
   for (const [arm, fore, hand, way] of [['armR', 'foreR', 'handR', 1], ['armL', 'foreL', 'handL', -1]] as const) {
     const skin: Skin = (far) => [index[arm], index[fore], ease(ARM - 2.3, ARM + 2.3, far)]
     const pit = dim(way, 0.68)
-    const cuff: Row[] = [[20.1, 1.6, 1.6, cloth.glove, { shade: 0.6 }], [20.15, 1.95, 1.95, cloth.glove], [21.3, 1.7, 1.7, pouch], [21.8, 1.6, 1.6, cloth.glove], [22.5, 1.3, 1.4, cloth.glove]]
+    const cuff: Row[] = [[20.1, 1.6, 1.6, GLOVE, { shade: 0.6 }], [20.15, 1.95, 1.95, GLOVE], [21.3, 1.7, 1.7, PAD], [21.8, 1.6, 1.6, GLOVE], [22.5, 1.3, 1.4, GLOVE]]
     const end: Row[] = isT
       ? [[14.3, 2.3, 2.2, shirt, { wave: fold(5, 0.04) }], [14.5, 2.62, 2.5, shirt], [15.3, 2.6, 2.48, shirt], [15.4, 2.2, 2.1, SKIN, { shade: 0.7 }], [17.6, 2, 1.95, SKIN], [20, 1.62, 1.62, SKIN, { shade: 0.8 }], ...cuff]
       : [[15, 2.25, 2.1, shirt, { wave: fold(5) }], [17.6, 2.05, 1.98, shirt, { wave: fold(6) }], [19.2, 1.8, 1.8, shirt, { wave: fold(7, 0.03) }], [19.5, 1.92, 1.92, shirt], [20, 1.86, 1.86, shirt, { shade: 0.8 }], ...cuff]

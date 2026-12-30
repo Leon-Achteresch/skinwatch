@@ -1,7 +1,9 @@
 import { type BufferGeometry, Group, type Material, Matrix4, Mesh, Vector3 } from 'three'
 import type { Pose } from '../decode'
-import { ARM, FORE, glovesOf, type Outfit, sleeveOf } from './body'
-import { type Facts, factsOf, type GunLook, modelOf } from './guns'
+import { type Dyes } from '../world/shading'
+import { ARM, dye, FORE, glovesOf, type Outfit, sleeveOf } from './body'
+import type { Holding } from './figure'
+import { type Facts, factsOf, modelOf } from './guns'
 import { GRASPS, type Grasp, sculptHand } from './hand'
 import { aimOf, bend, eyesOf, RADIANS, smooth } from './posture'
 import { type Paint, Sculpt } from './sculpt'
@@ -23,6 +25,8 @@ export interface Moves {
   thrown: boolean
   swing: number | null
   planting: number | null
+  landed: number | null
+  time: number
   lagYaw: number
   lagPitch: number
   shells: { since: number; seed: number }[]
@@ -82,7 +86,7 @@ export class ViewModel {
   private readonly shells: Mesh[]
   readonly muzzle = new Vector3()
 
-  constructor(material: Material, private readonly steel: Steel) {
+  constructor(material: Material, private readonly steel: Steel, private readonly dyes: Dyes) {
     const mesh = (of: Material = material) => {
       const made = new Mesh(undefined, of)
       made.frustumCulled = false
@@ -107,8 +111,9 @@ export class ViewModel {
     this.root.add(this.gun, this.second, ...this.hands, ...this.arms, ...this.shells)
   }
 
-  private fit(name: string, { side, isMe }: Outfit, facts: Facts, look: GunLook | null) {
+  private fit({ name, look, gloves: worn }: Holding, { side, isMe }: Outfit, facts: Facts) {
     const { body, mag, slide } = modelOf(name)
+    dye(this.dyes, side, worn)
     if (!body.boundingBox) body.computeBoundingBox()
     this.steel.dress(look, body.boundingBox!.min.x, body.boundingBox!.max.x, facts.hold === 'knife')
     this.body.geometry = body
@@ -131,9 +136,9 @@ export class ViewModel {
     this.arms[1].geometry = cached(`l${key}`, () => forearm(side, isMe, true))
   }
 
-  show(pose: Pose, name: string, outfit: Outfit, moves: Moves, look: GunLook | null) {
-    const facts = factsOf(name)
-    this.fit(name, outfit, facts, look)
+  show(pose: Pose, holding: Holding, outfit: Outfit, moves: Moves) {
+    const facts = factsOf(holding.name)
+    this.fit(holding, outfit, facts)
     const { ahead, left, up } = aimOf(pose.yaw, pose.pitch)
     this.root.matrix.makeBasis(ahead, left, up).setPosition(eyesOf(pose))
     this.root.matrixWorldNeedsUpdate = true
@@ -149,17 +154,19 @@ export class ViewModel {
     const tilt = reload === null ? 0 : eased(0, 0.13, reload) * (1 - eased(0.84, 1, reload))
     const down = (1 - drawn) ** 2
     const planting = moves.planting === null ? 0 : smooth(0, 0.15, moves.planting)
+    const breath = Math.sin(moves.time * 1.6) * (1 - pace)
+    const dip = moves.landed === null ? 0 : bump(0, 5, 18, moves.landed)
 
     const home = place(...HOLES[hold])
     home.x += -kick * 1.15 - pose.duck * 0.5
     home.y += Math.sin(beat) * 0.34 * pace + moves.lagYaw * 0.05
-    home.z += -Math.abs(Math.cos(beat)) * 0.4 * pace + 0.12 * pace - pose.duck * 0.25 - down * 9 + kick * 0.16 - moves.lagPitch * 0.05 + Math.max(-1.6, Math.min(1.6, pose.vz * -0.006)) + spray * 0.2
+    home.z += -Math.abs(Math.cos(beat)) * 0.4 * pace + 0.12 * pace - pose.duck * 0.25 - down * 9 + kick * 0.16 - moves.lagPitch * 0.05 + Math.max(-1.6, Math.min(1.6, pose.vz * -0.006)) + spray * 0.2 + breath * 0.06 - dip * 0.9
     if (hold === 'bomb') home.z += -planting * 2
     if (pose.defusing) home.z -= 12
     const pistol = hold === 'pistol' || hold === 'twin' || hold === 'zap'
     home.add(place(tilt * (pistol ? -2 : 1), tilt * (pistol ? 0.6 : 0.4), tilt * (pistol ? 3 : 3.4)))
 
-    let nod = (pistol ? 0.6 : 2.4) + kick * (pistol ? 7 : 1.7) + down * -34 + tilt * (pistol ? 16 : 9) - moves.lagPitch * 0.16
+    let nod = (pistol ? 0.6 : 2.4) + kick * (pistol ? 7 : 1.7) + down * -34 + tilt * (pistol ? 16 : 9) - moves.lagPitch * 0.16 + breath * 0.14 - dip * 2.2
     let turn = (pistol ? 6.5 : 5.6) + moves.lagYaw * 0.2 + tilt * (pistol ? 14 : 10) + spray * Math.sin(moves.shots * 1.7) * 0.6
     let roll = tilt * (pistol ? 30 : 36) + Math.sin(beat) * 1.4 * pace + moves.lagYaw * 0.18
     if (hold === 'knife') {

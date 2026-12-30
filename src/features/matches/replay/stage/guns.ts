@@ -1,4 +1,5 @@
 import type { BufferGeometry } from 'three'
+import type { Pose } from '../decode'
 import type { Point3 } from '../world/rays'
 import { Forge } from './forge'
 import { KNIVES } from './knives'
@@ -124,6 +125,7 @@ const UNKNOWN: Plan = { ...PLANS['Glock-18']!, spare: 0 }
 
 export const factsOf = (name: string): Facts => PLANS[name] ?? UNKNOWN
 export const isKnown = (name: string) => name in PLANS
+export const heldOf = ({ weapon, skin }: Pick<Pose, 'weapon' | 'skin'>) => (skin && factsOf(weapon).hold === 'knife' && isKnown(skin.weapon) ? skin.weapon : weapon)
 export const GUN_NAMES = Object.keys(PLANS)
 export const isPaintable = (name: string) => name in PLANS && !(name in GEAR)
 

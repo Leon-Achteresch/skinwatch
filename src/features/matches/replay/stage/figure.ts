@@ -1,15 +1,17 @@
 import { Bone, CanvasTexture, CircleGeometry, GreaterDepth, Group, type Material, Matrix4, Mesh, MeshBasicMaterial, RingGeometry, type Scene, Skeleton, SkinnedMesh, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three'
-import { type Air, type Around, newAround, thingMaterial } from '../world/shading'
-import { bodyOf, BONES, type BoneName, FORE, type Outfit, REST } from './body'
-import { modelOf } from './guns'
+import { type Air, type Around, newAround, newDyes, thingMaterial } from '../world/shading'
+import { bodyOf, BONES, type BoneName, dye, FORE, type Outfit, REST } from './body'
+import { factsOf, type GunLook, modelOf } from './guns'
 import { dress, type Posture } from './posture'
 import { joined } from './sculpt'
+import { type Steel, steelMaterial } from './steel'
 
 export const SIDE_COLORS = { t: '#f5a524', ct: '#60a5fa' } as const
 export const ME = '#b8f03c'
 const ORDER = { ghost: 1, body: 2 } as const
 const LABEL = 30
 const RING = 11
+const LIFT = [1.2, 0.07] as const
 const wrist = new Vector3()
 
 const whole = new Map<string, ReturnType<typeof joined>>()
@@ -19,6 +21,7 @@ function gunOf(name: string) {
   if (!geometry) {
     const { body, mag, slide } = modelOf(name)
     geometry = joined([body, mag, slide].filter((part) => part !== null))
+    geometry.computeBoundingBox()
     whole.set(name, geometry)
   }
   return geometry
@@ -45,8 +48,15 @@ function nameSprite(name: string, color: string): Sprite {
   return sprite
 }
 
+export interface Holding {
+  name: string
+  look: GunLook | null
+  gloves: GunLook | null
+}
+
 export interface Showing {
   isAlive: boolean
+  isOwn: boolean
   hasLabel: boolean
   hasRing: boolean
   isFocused: boolean
@@ -58,9 +68,13 @@ export interface Showing {
 
 export class Figure {
   readonly root = new Group()
-  readonly around: Around = newAround()
+  readonly near: Around = newAround()
+  private readonly around: Around = newAround()
   readonly label: Sprite
-  readonly gun: Mesh
+  private readonly gun: Mesh
+  private readonly second: Mesh
+  private readonly steel: Steel
+  private readonly dyes = newDyes()
   private readonly body: SkinnedMesh
   private readonly ghost: SkinnedMesh
   private readonly ring = new Group()
@@ -68,14 +82,15 @@ export class Figure {
   private readonly paints: MeshBasicMaterial[]
   private readonly bones: Record<BoneName, Bone>
   private readonly tint: MeshBasicMaterial
-  readonly material: Material
+  private readonly material: Material
 
   constructor(scene: Scene, front: Scene, air: Air, name: string, private readonly isMe: boolean) {
     const bones = BONES.map(() => new Bone())
     for (const bone of bones) bone.matrixAutoUpdate = bone.matrixWorldAutoUpdate = false
     this.bones = Object.fromEntries(BONES.map((bone, index) => [bone, bones[index]!])) as Record<BoneName, Bone>
     const skeleton = new Skeleton(bones, BONES.map((bone) => REST[bone].clone().invert()))
-    this.material = thingMaterial({}, air, this.around)
+    this.material = thingMaterial({}, air, this.around, this.dyes)
+    this.steel = steelMaterial(air, this.around, false)
     this.tint = new MeshBasicMaterial({ depthFunc: GreaterDepth, depthWrite: false, toneMapped: false })
     const skinned = (material: Material) => {
       const mesh = new SkinnedMesh(bodyOf({ side: 't', isMe, helmet: true }), material)
@@ -90,11 +105,16 @@ export class Figure {
     this.ghost = skinned(this.tint)
     this.ghost.renderOrder = ORDER.ghost
     this.ghost.visible = false
-    this.gun = new Mesh(undefined, this.material)
-    this.gun.castShadow = this.gun.receiveShadow = true
-    this.gun.matrixAutoUpdate = false
-    this.gun.frustumCulled = false
-    this.body.renderOrder = this.gun.renderOrder = ORDER.body
+    const held = () => {
+      const mesh = new Mesh(undefined, this.steel.material)
+      mesh.castShadow = mesh.receiveShadow = true
+      mesh.matrixAutoUpdate = mesh.frustumCulled = false
+      mesh.renderOrder = ORDER.body
+      return mesh
+    }
+    this.gun = held()
+    this.second = held()
+    this.body.renderOrder = ORDER.body
     this.label = nameSprite(name, isMe ? ME : '#f5f5f5')
     const flat = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false }
     this.paints = [new MeshBasicMaterial({ ...flat, opacity: 0.95 }), new MeshBasicMaterial({ ...flat, opacity: 0.22 })]
@@ -102,21 +122,31 @@ export class Figure {
     line.renderOrder = 4
     sight.renderOrder = 3
     this.ring.add(line, sight)
-    this.root.add(this.body, this.ghost, this.gun)
+    this.root.add(this.body, this.ghost, this.gun, this.second)
     this.signs.add(this.label, this.ring)
     scene.add(this.root)
     front.add(this.signs)
   }
 
-  show(posture: Posture, outfit: Omit<Outfit, 'isMe'>, weapon: string, { isAlive, hasLabel, hasRing, isFocused, isGhost, unit, away, yaw }: Showing) {
+  show(posture: Posture, outfit: Omit<Outfit, 'isMe'>, { name, look, gloves }: Holding, { isAlive, isOwn, hasLabel, hasRing, isFocused, isGhost, unit, away, yaw }: Showing) {
     this.root.visible = this.signs.visible = true
     const geometry = bodyOf({ ...outfit, isMe: this.isMe })
     this.body.geometry = this.ghost.geometry = geometry
     dress(this.bones, posture)
     for (const side of ['R', 'L'] as const) this.bones[`hand${side}`].matrixWorld.setPosition(wrist.set(FORE, 0, 0).applyMatrix4(this.bones[`fore${side}`].matrixWorld))
-    this.gun.geometry = gunOf(weapon)
+    for (const side of ['uAbove', 'uBelow'] as const) this.around[side].value.copy(this.near[side].value).multiplyScalar(LIFT[0]).addScalar(LIFT[1])
+    this.around.uSunny.value = this.near.uSunny.value
+    dye(this.dyes, outfit.side, gloves)
+    const { hold } = factsOf(name)
+    const gun = gunOf(name)
+    const { min, max } = gun.boundingBox!
+    this.steel.dress(look, min.x, max.x, hold === 'knife')
+    this.gun.geometry = this.second.geometry = gun
     this.gun.matrix.copy(posture.gun)
-    this.gun.matrixWorldNeedsUpdate = true
+    this.second.visible = hold === 'twin'
+    if (this.second.visible) this.second.matrix.copy(posture.gun).setPosition(wrist.set(3, 0.2, 1.05).applyMatrix4(posture.hands[1]))
+    this.gun.matrixWorldNeedsUpdate = this.second.matrixWorldNeedsUpdate = true
+    for (const material of [this.material, this.steel.material]) material.colorWrite = material.depthWrite = !(isOwn && isAlive)
     const color = this.isMe ? ME : SIDE_COLORS[outfit.side]
     this.tint.color.set(color)
     this.ghost.visible = isGhost && isAlive
@@ -140,6 +170,7 @@ export class Figure {
     this.label.material.dispose()
     for (const paint of this.paints) paint.dispose()
     this.material.dispose()
+    this.steel.material.dispose()
     this.tint.dispose()
     this.body.skeleton.dispose()
   }

@@ -1,12 +1,6 @@
-import { Color, CustomBlending, MeshStandardMaterial, OneFactor, ShaderChunk, Vector2, ZeroFactor } from 'three'
-import { AIR, type Air, type Around } from '../world/shading'
-
-export interface SkinLook {
-  name: string
-  colors: readonly string[]
-  wear: number
-  seed: number
-}
+import { Color, MeshStandardMaterial, type MeshStandardMaterialParameters, ShaderChunk, Vector2 } from 'three'
+import { AIR, type Air, type Around, FILL, inject, NOISE, SHADOWS, SUN_LINE } from '../world/shading'
+import type { GunLook } from './guns'
 
 export const FAMILIES = ['stripes', 'bands', 'camo', 'fade', 'panels', 'swirl'] as const
 export type Family = (typeof FAMILIES)[number]
@@ -29,31 +23,7 @@ export function familyOf(name: string, seed: number, isBlade: boolean): Family {
 const GLOSS: Record<Family, readonly [rough: number, metal: number]> = { stripes: [0.3, 0.7], bands: [0.42, 0.25], camo: [0.6, 0.05], fade: [0.24, 0.85], panels: [0.36, 0.3], swirl: [0.26, 0.8] }
 const SLOTS = 6
 
-const inject = (source: string, from: string, to: string) => {
-  if (!source.includes(from)) throw new Error(`shader part missing: ${from}`)
-  return source.replace(from, to)
-}
-
-const FILL = '1.42'
-const SUN_LINE = 'getSunLightInfo( sunLight, directLight );'
 const LAST_LIGHT = '#if defined( RE_IndirectDiffuse )'
-
-const NOISE = /* glsl */ `
-float hashed(vec3 at) {
-  at = fract(at * vec3(0.1031, 0.103, 0.0973));
-  at += dot(at, at.yxz + 33.33);
-  return fract((at.x + at.y) * at.z);
-}
-float noised(vec3 at) {
-  vec3 cell = floor(at);
-  vec3 part = fract(at);
-  part = part * part * (3.0 - 2.0 * part);
-  return mix(
-    mix(mix(hashed(cell), hashed(cell + vec3(1, 0, 0)), part.x), mix(hashed(cell + vec3(0, 1, 0)), hashed(cell + vec3(1, 1, 0)), part.x), part.y),
-    mix(mix(hashed(cell + vec3(0, 0, 1)), hashed(cell + vec3(1, 0, 1)), part.x), mix(hashed(cell + vec3(0, 1, 1)), hashed(cell + vec3(1, 1, 1)), part.x), part.y),
-    part.z);
-}
-`
 
 const SKIN = /* glsl */ `
 vec3 tintAt(float slot) {
@@ -104,10 +74,10 @@ vec3 skinAt(vec3 own, float zone) {
 
 export interface Steel {
   material: MeshStandardMaterial
-  dress: (look: SkinLook | null, from: number, to: number, isBlade: boolean) => void
+  dress: (look: GunLook | null, from: number, to: number, isBlade: boolean) => void
 }
 
-export function steelMaterial(air: Air, around: Around): Steel {
+export function steelMaterial(air: Air, around: Around, isClose: boolean, parameters: MeshStandardMaterialParameters = {}): Steel {
   const skin = {
     uSkin: { value: 0 },
     uTint: { value: Array.from({ length: SLOTS }, () => new Color(0.5, 0.5, 0.5)) },
@@ -118,8 +88,8 @@ export function steelMaterial(air: Air, around: Around): Steel {
     uSpan: { value: new Vector2(0, 1) },
     uGloss: { value: new Vector2(0.4, 0.3) },
   }
-  const material = new MeshStandardMaterial({ vertexColors: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: ZeroFactor })
-  material.customProgramCacheKey = () => 'steel'
+  const material = new MeshStandardMaterial({ vertexColors: true, ...parameters })
+  material.customProgramCacheKey = () => `steel-${isClose}`
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, air, around, skin)
     shader.vertexShader = `
@@ -180,7 +150,9 @@ export function steelMaterial(air: Air, around: Around): Steel {
       vec3 lean = sign(area) * (dFdx(relief) * crossX + dFdy(relief) * crossY);
       normal = normalize(abs(area) * normal + lean);
     `)
-    fragment = inject(fragment, '#include <lights_fragment_begin>', inject(inject(ShaderChunk.lights_fragment_begin, SUN_LINE, `${SUN_LINE} directLight.color *= uSunny;`), LAST_LIGHT, `
+    fragment = inject(fragment, '#include <shadowmap_pars_fragment>', SHADOWS)
+    const lights = inject(ShaderChunk.lights_fragment_begin, SUN_LINE, `${SUN_LINE} directLight.color *= uSunny;`)
+    fragment = inject(fragment, '#include <lights_fragment_begin>', !isClose ? lights : inject(lights, LAST_LIGHT, `
       IncidentLight keyLight;
       keyLight.direction = normalize(vec3(-0.52, 0.66, 0.54));
       keyLight.color = (mix(uBelow, uAbove, 0.7) * 2.5 + 0.045) * (1.0 - 0.45 * uSunny * step(0.5, float(NUM_SUN_LIGHTS)));
@@ -218,7 +190,7 @@ export function steelMaterial(air: Air, around: Around): Steel {
       ${SKIN}
       ${fragment}`
   }
-  let worn: SkinLook | null = null
+  let worn: GunLook | null = null
   return {
     material,
     dress(look, from, to, isBlade) {

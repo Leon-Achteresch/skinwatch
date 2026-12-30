@@ -12,7 +12,7 @@ import { splitName } from '@/lib/format'
 import type { Verdict } from '../../highlights'
 import { clock, ENDS, SIDE_FILL, SIDE_NAMES, SIDE_TEXT, sideOf, TICKS } from '../../model'
 import { type Pose, UNKNOWN_RESERVE } from '../decode'
-import { factsOf } from '../stage/guns'
+import { factsOf, heldOf } from '../stage/guns'
 import { bagOf, iconOf } from './icons'
 
 const ROUND_SECONDS = 115
@@ -64,7 +64,7 @@ export function Squad({ report, team, poses, side, me, focus, isBuying, onChoose
                 {alive ? (
                   <>
                     <span className="relative flex w-full justify-center px-1.5 pb-1.5 max-lg:hidden">
-                      <WeaponIcon weapon={pose.weapon} className="h-3.5 w-full" />
+                      <WeaponIcon weapon={heldOf(pose)} className="h-3.5 w-full" />
                     </span>
                     <span aria-hidden className="relative text-xs font-semibold lg:hidden">
                       {name.trim().charAt(0).toUpperCase()}
@@ -221,7 +221,7 @@ export function Arms({ pose, skin, onOpen }: { pose: Pose; skin: ShownSkin | nul
       )}
       <div className="flex min-w-22 flex-col items-end gap-1.5 max-md:min-w-14">
         <span className={cx('flex', skin && 'md:hidden')}>
-          <WeaponIcon weapon={pose.weapon} className="h-5 w-auto max-md:h-3.5" />
+          <WeaponIcon weapon={heldOf(pose)} className="h-5 w-auto max-md:h-3.5" />
         </span>
         {hasAmmo ? (
           <p role="img" className="money leading-none font-semibold whitespace-nowrap" aria-label={`${pose.ammo} Schuss${reserve === null ? '' : `, ${reserve} in Reserve`}`}>

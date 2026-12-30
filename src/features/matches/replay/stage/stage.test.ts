@@ -5,11 +5,12 @@ import type { MatchReport } from '@/bindings/MatchReport'
 import type { MatchRound } from '@/bindings/MatchRound'
 import { type Flight, poseAt, type Recording } from '../decode'
 import { ALIVE, recordingOf, type Sketch } from '../testing'
-import { bodyOf, BONES } from './body'
+import { newDyes } from '../world/shading'
+import { ARM, bodyOf, BONES, dye, FORE } from './body'
 import { bouncesOf, Cues } from './cues'
 import { beepAt, beepSince } from './effects'
 import { fallen, simulate } from './fall'
-import { factsOf, GUN_NAMES, isKnown, isPaintable, modelOf } from './guns'
+import { factsOf, GUN_NAMES, heldOf, isKnown, isPaintable, modelOf } from './guns'
 import { Pace } from './pace'
 import { standing } from './posture'
 import { loft } from './sculpt'
@@ -145,6 +146,27 @@ describe('a player', () => {
     const edge = simulate(upright, 700, new Vector3(), new Vector3(1, 0, 0), true, fall.gun.from.z - 0.4, null)
     expect(fallen(edge, 900).gun.elements.every(Number.isFinite)).toBe(true)
   })
+
+  it('keeps the head on the neck and the gun within reach however steep the look is', () => {
+    const recording = recordingOf({ frameAt: () => ({ z: 100 }) })
+    const pose = poseAt(recording, 0, 0, 700)!
+    for (const weapon of ['AK-47', 'Desert Eagle', 'Messer', 'Rauchgranate']) for (const pitch of [-89, -45, 0, 45, 89]) for (const throwing of [null, 0.5, 1]) {
+      const { at } = standing({ ...pose, pitch, weapon }, { facts: factsOf(weapon), sinceShot: 0, reload: null, throwing, stab: null }, null)
+      expect(at.head.distanceTo(at.neck)).toBeCloseTo(Math.hypot(2, 5.8))
+      expect(at.head.z).toBeGreaterThan(at.neck.z)
+      expect(at.wristR.distanceTo(at.shoulderR)).toBeLessThan(ARM + FORE)
+    }
+  })
+
+  it('wears the colours of the real gloves and else those of the side', () => {
+    const dyes = newDyes()
+    const seen = () => dyes.uDyes.value.map((color) => `#${color.getHexString()}`)
+    dye(dyes, 'ct', { name: 'Sport Gloves', colors: ['#b9615d', '#be927a'], wear: 0, seed: 1 })
+    expect(seen()).toEqual(['#b9615d', '#be927a', '#b9615d', '#b9615d'])
+    dye(dyes, 't', null)
+    const [glove, , patch] = seen()
+    expect([glove, patch]).toEqual(['#372f27', '#372f27'])
+  })
 })
 
 describe('the picture', () => {
@@ -214,6 +236,14 @@ describe('weapons', () => {
 
   it('know every kind of knife and hold it like one', () => {
     for (const name of [...KNIVES, 'Messer']) expect([name, isKnown(name), factsOf(name).hold]).toEqual([name, true, 'knife'])
+  })
+
+  it('show the real knife of a player but never change a gun', () => {
+    const skin = { weapon: 'Karambit', item: 507, paint: 38, seed: 1, wear: 0.1 }
+    expect(heldOf({ weapon: 'Messer', skin })).toBe('Karambit')
+    expect(heldOf({ weapon: 'Messer', skin: { ...skin, weapon: 'Neues Messer' } })).toBe('Messer')
+    expect(heldOf({ weapon: 'Messer', skin: null })).toBe('Messer')
+    expect(heldOf({ weapon: 'AK-47', skin })).toBe('AK-47')
   })
 
   it('stay small enough to draw and are built the same way in every part', () => {

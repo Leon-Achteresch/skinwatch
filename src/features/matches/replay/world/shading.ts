@@ -38,16 +38,16 @@ vec3 hazed(vec3 light, vec3 away) {
 }
 `
 
-const inject = (source: string, from: string, to: string) => {
+export const inject = (source: string, from: string, to: string) => {
   if (!source.includes(from)) throw new Error(`shader part missing: ${from}`)
   return source.replace(from, to)
 }
 
-const FILL = '1.42'
-const SUN_LINE = 'getSunLightInfo( sunLight, directLight );'
+export const FILL = '1.42'
+export const SUN_LINE = 'getSunLightInfo( sunLight, directLight );'
 const TAPS = [[0.316, 0], [-0.404, 0.37], [0.062, -0.704], [0.509, 0.664], [-0.934, -0.165]] as const
 const PCF = /shadow = \(\s*texture\( shadowMap, vec3\( shadowCoord\.xy \+ vogelDiskSample[^;]+\* 0\.2;/
-const SHADOWS = ShaderChunk.shadowmap_pars_fragment.replace(PCF, `
+export const SHADOWS = ShaderChunk.shadowmap_pars_fragment.replace(PCF, `
   vec2 turn = vec2(cos(phi), sin(phi));
   mat2 spin = mat2(turn.x, turn.y, -turn.y, turn.x);
   shadow = (${TAPS.map(([x, y]) => `texture(shadowMap, vec3(shadowCoord.xy + spin * vec2(${x.toFixed(3)}, ${y.toFixed(3)}) * radius, shadowCoord.z))`).join(' + ')}) * 0.2;`)
@@ -164,7 +164,7 @@ export interface Around {
 
 export const newAround = (): Around => ({ uAbove: { value: new Color(0.8, 0.8, 0.8) }, uBelow: { value: new Color(0.3, 0.3, 0.3) }, uSunny: { value: 1 } })
 
-const NOISE = /* glsl */ `
+export const NOISE = /* glsl */ `
 float hashed(vec3 at) {
   at = fract(at * vec3(0.1031, 0.103, 0.0973));
   at += dot(at, at.yxz + 33.33);
@@ -181,11 +181,17 @@ float noised(vec3 at) {
 }
 `
 
-export function thingMaterial(parameters: MeshStandardMaterialParameters, air: Air, around: Around): MeshStandardMaterial {
+export interface Dyes {
+  uDyes: { value: Color[] }
+}
+
+export const newDyes = (): Dyes => ({ uDyes: { value: Array.from({ length: 4 }, () => new Color(1, 1, 1)) } })
+
+export function thingMaterial(parameters: MeshStandardMaterialParameters, air: Air, around: Around, dyes = newDyes()): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ vertexColors: true, ...parameters })
   material.customProgramCacheKey = () => 'thing'
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, air, around)
+    Object.assign(shader.uniforms, air, around, dyes)
     shader.vertexShader = `
       in vec2 finish;
       out vec2 vFinish;
@@ -197,15 +203,20 @@ export function thingMaterial(parameters: MeshStandardMaterialParameters, air: A
         vFinish = finish;`)}`
     let fragment = shader.fragmentShader
     fragment = inject(fragment, '#include <color_fragment>', `#include <color_fragment>
+      float slot = floor(vFinish.x * 0.5);
+      float rough = vFinish.x - slot * 2.0;
       float blot = noised(vOwn * 1.7) * 0.6 + noised(vOwn * 6.3) * 0.4;
       float fibre = noised(vOwn * vec3(0.7, 11.0, 11.0));
-      float isWood = (1.0 - step(0.06, vFinish.y)) * (1.0 - step(0.47, vFinish.x)) * step(vColor.b * 1.6, vColor.r);
-      diffuseColor.rgb *= mix(0.86 + 0.24 * blot, 0.62 + 0.62 * fibre, isWood);`)
-    fragment = inject(fragment, '#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vFinish.x + (blot - 0.5) * 0.22, 0.04, 1.0);')
+      float isWood = (1.0 - step(0.06, vFinish.y)) * (1.0 - step(0.47, rough)) * step(vColor.b * 1.6, vColor.r);
+      float isCloth = step(0.8, rough);
+      float weave = isCloth * noised(vOwn * vec3(26.0, 26.0, 5.0)) * (1.0 - smoothstep(0.35, 1.1, length(fwidth(vOwn)) * 26.0));
+      if (slot > 1.5) diffuseColor.rgb *= uDyes[1];
+      else if (slot > 0.5) diffuseColor.rgb *= mix(mix(uDyes[0], uDyes[2], smoothstep(0.5, 0.56, noised(vOwn * 0.9 + 3.0))), uDyes[3], smoothstep(0.6, 0.65, noised(vOwn * 1.4 + 11.0)));
+      diffuseColor.rgb *= mix(0.86 + 0.24 * blot, 0.62 + 0.62 * fibre, isWood) * (1.0 + (weave - 0.5 * isCloth) * 0.12);`)
+    fragment = inject(fragment, '#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(rough + (blot - 0.5) * 0.22, 0.04, 1.0);')
     fragment = inject(fragment, '#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.y;')
     fragment = inject(fragment, '#include <normal_fragment_maps>', `
-      float isCloth = step(0.8, vFinish.x);
-      float folds = isCloth * (noised(vOwn * vec3(0.5, 0.85, 0.85) + 3.1) * 0.44 + noised(vOwn * vec3(1.1, 1.9, 1.9)) * 0.09) + (1.0 - isCloth) * step(0.2, vFinish.x) * blot * 0.008;
+      float folds = isCloth * (noised(vOwn * vec3(0.5, 0.85, 0.85) + 3.1) * 0.44 + noised(vOwn * vec3(1.1, 1.9, 1.9)) * 0.09) + weave * 0.008 + (1.0 - isCloth) * step(0.2, rough) * blot * 0.008;
       vec3 sideX = dFdx(vViewPosition);
       vec3 sideY = dFdy(vViewPosition);
       vec3 crossX = cross(sideY, normal);
@@ -220,13 +231,15 @@ export function thingMaterial(parameters: MeshStandardMaterialParameters, air: A
       float upright = inverseTransformDirection(normal, viewMatrix).z * 0.5 + 0.5;
       vec3 around = mix(uBelow, uAbove, upright) * ${FILL};
       reflectedLight.indirectDiffuse = around * material.diffuseContribution;
-      reflectedLight.indirectSpecular *= clamp(dot(around, vec3(0.6)), 0.08, 1.0);
+      float rim = 1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0);
+      reflectedLight.indirectSpecular = reflectedLight.indirectSpecular * clamp(dot(around, vec3(0.6)), 0.08, 1.0) + around * rim * rim * rim * mix(0.05, 0.1, isCloth);
     `)
     fragment = inject(fragment, '#include <opaque_fragment>', 'outgoingLight = hazed(outgoingLight, vSpot - cameraPosition);\n#include <opaque_fragment>')
     shader.fragmentShader = `
       uniform vec3 uAbove;
       uniform vec3 uBelow;
       uniform float uSunny;
+      uniform vec3 uDyes[4];
       in vec2 vFinish;
       in vec3 vSpot;
       in vec3 vOwn;

@@ -3,15 +3,15 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { SunLight } from 'three/addons/lights/SunLight.js'
 import type { MatchReport } from '@/bindings/MatchReport'
 import { markOf, PLAIN, readCrosshair } from '../crosshair'
-import { crosshairAt, type Pose, poseAt, type Recording, type Skin } from '../decode'
-import { newAround, thingMaterial } from '../world/shading'
+import { crosshairAt, glovesAt, type Pose, poseAt, type Recording, type Skin } from '../decode'
+import { newAround, newDyes, thingMaterial } from '../world/shading'
 import { newSky } from '../world/sky'
 import type { News, Task } from '../world/worker'
 import { World } from '../world/world'
 import { Effects } from './effects'
 import { type Fall, fallen, simulate } from './fall'
-import { Figure } from './figure'
-import { factsOf, type GunLook } from './guns'
+import { Figure, type Holding } from './figure'
+import { factsOf, type GunLook, heldOf } from './guns'
 import { Pace } from './pace'
 import { aimOf, type Doing, eyesOf, type Posture, RADIANS, smooth, standing } from './posture'
 import { chance, Puffs } from './puffs'
@@ -54,6 +54,8 @@ const FLASH_LIGHT = 2.6
 const FLASH_POWER = 720
 const NEVER = Infinity
 const WISP = 26
+const TICKS = 64
+const LANDING = 18
 const OVERVIEW = 3_800
 const BACK = new Vector3(0, -1_900, 3_300).normalize()
 const UPWARD = new Vector3(0, 3_300, 1_900).normalize()
@@ -144,7 +146,9 @@ export class Stage {
     this.effects = new Effects(air, detail, this.story, (x, y, z, into) => this.world.around(x, y, z, into), mood.sun, this.screen.behind)
     scene.add(this.effects.group, this.light)
     front.add(this.effects.front)
-    this.view = new ViewModel(thingMaterial({ blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: ZeroFactor }, air, this.lit), steelMaterial(air, this.lit))
+    const solid = { blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: ZeroFactor } as const
+    const dyes = newDyes()
+    this.view = new ViewModel(thingMaterial(solid, air, this.lit, dyes), steelMaterial(air, this.lit, true, solid), dyes)
     this.flash = new Puffs(air, detail, 24)
     const sun = new SunLight(new Color(...mood.sunlight), Math.PI)
     sun.position.set(...mood.sun)
@@ -254,6 +258,15 @@ export class Stage {
     return { side: this.sideOf(player), helmet, isMe: player === this.me }
   }
 
+  private holdingOf(player: number, pose: Pose, tick: number): Holding {
+    const gloves = glovesAt(this.recording, player, tick)
+    return {
+      name: heldOf(pose),
+      look: (pose.skin && this.looks.get(pose.skin)) ?? null,
+      gloves: (gloves && this.looks.get(gloves)) ?? null,
+    }
+  }
+
   private throwOf(player: number, tick: number): number | null {
     for (const { path } of this.story.throws[player]!) {
       const since = tick - path[0]![0]
@@ -306,14 +319,22 @@ export class Stage {
     const posture = fall ? fallen(fall, tick) : standing(pose, this.doingOf(player, pose, tick), this.world.rays)
     this.postures[player] = posture
     const { x, y, z } = posture.at.chest
-    this.world.around(x, y, z, figure.around, pace)
+    this.world.around(x, y, z, figure.near, pace)
     const isOwn = mode === 'eyes' && player === focus
-    const weapon = fall ? (poseAt(this.recording, this.round, player, end)?.weapon ?? '') : pose.weapon
-    figure.show(posture, { side: this.sideOf(player), helmet: pose.helmet }, weapon, {
-      isAlive, hasLabel: isAbove || mode !== 'eyes', hasRing: isAbove, isFocused: player === focus, isGhost: (seesThrough || isAbove) && !isOwn,
+    const last = fall ? (poseAt(this.recording, this.round, player, end) ?? pose) : pose
+    figure.show(posture, { side: this.sideOf(player), helmet: pose.helmet }, this.holdingOf(player, last, tick), {
+      isAlive, isOwn, hasLabel: isAbove || mode !== 'eyes', hasRing: isAbove, isFocused: player === focus, isGhost: (seesThrough || isAbove) && !isOwn,
       unit: this.unit, away: this.camera.position.distanceTo(posture.at.pelvis), yaw: pose.yaw * RADIANS,
     })
-    figure.material.colorWrite = figure.material.depthWrite = !(isOwn && isAlive)
+  }
+
+  private landedOf(player: number, tick: number): number | null {
+    const { frameTicks, rounds } = this.recording
+    const since = tick - rounds[this.round]!.from
+    for (let end = Math.floor(since / frameTicks) * frameTicks; since - end < LANDING && end > 0; end -= frameTicks) {
+      if (poseAt(this.recording, this.round, player, tick - since + end - frameTicks)?.airborne) return since - end
+    }
+    return null
   }
 
   private movesOf(player: number, pose: Pose, tick: number, doing: Doing): Moves {
@@ -332,6 +353,8 @@ export class Stage {
       shots: sinceShot === NEVER ? 0 : story.spray(player, tick, facts.gap) + 1,
       thrown: throwing !== null && throwing >= -THROW[0] / (THROW[1] - THROW[0]),
       planting: planting < 1 && facts.hold === 'bomb' ? planting : null,
+      landed: pose.airborne ? null : this.landedOf(player, tick),
+      time: tick / TICKS,
       lagYaw: held(-turn[0]!), lagPitch: held(turn[1]!),
       shells: Array.from({ length: 5 }, (_, back) => shots[index - back]).filter((at) => at !== undefined && tick - at <= pose.drawn).map((at) => ({ since: tick - at!, seed: chance(at!) })),
     }
@@ -342,7 +365,7 @@ export class Stage {
     const { facts, sinceShot } = doing
     const moves = this.movesOf(player, pose, tick, doing)
     const { shells } = moves
-    this.view.show(pose, pose.weapon, this.outfitOf(player, pose.helmet), moves, (pose.skin && this.looks.get(pose.skin)) ?? null)
+    this.view.show(pose, this.holdingOf(player, pose, tick), this.outfitOf(player, pose.helmet), moves)
     this.flash.begin(tick)
     if (facts.hold === 'zap' || !facts.spare) return
     const [at, ahead] = [this.view.muzzle.clone().applyMatrix4(this.view.root.matrix), aimOf(pose.yaw, pose.pitch).ahead]
