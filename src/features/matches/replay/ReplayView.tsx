@@ -765,7 +765,11 @@ const Remark = ({ clip }: { clip: Clip }) => (
     <h2 className="flex items-center gap-2 font-semibold">
       {clip.fromAi ? <Sparkles className="text-accent size-4" aria-hidden /> : clip.good ? <ThumbsUp className="text-accent size-4" aria-hidden /> : <CircleX className="text-warn size-4" aria-hidden />}
       <span className="flex-1">{clip.title}</span>
-      {clip.change !== null && <span className={cx('money', clip.good ? 'text-accent' : 'text-warn')}>{percent(clip.change, clip.good)}</span>}
+      {clip.change !== null && (
+        <span className={cx('money', clip.good ? 'text-accent' : 'text-warn')}>
+          {percent(clip.change, clip.good)} <span className="text-dim text-xs font-normal max-md:sr-only">Siegchance</span>
+        </span>
+      )}
     </h2>
     <p className="text-soft mt-1">{clip.text ?? clip.fact}</p>
     {clip.better && (
