@@ -132,7 +132,7 @@ const SURFACE = /* glsl */ `
   vec4 micro = texture(uDetail, vec3(vPlace / ${GRAIN_UNITS}.0 * (isWood ? vec2(0.2, 1.0) : ${isLayer('metal')} ? vec2(1.0, 0.2) : vec2(1.0)), ${layer('grain')}));
   surface *= 1.0 + (micro.b - 0.5) * 0.55 * fineness;
   surface *= 1.0 - micro.a * 0.4 * fineness * smoothstep(0.45, 0.62, marks.g) * (isPlaster || ${isLayer('concrete', 'asphalt')} ? 1.0 : 0.0);
-  diffuseColor.rgb = surface;
+  diffuseColor.rgb = max(mix(vec3(dot(surface, vec3(0.3, 0.5, 0.2))), surface, 1.16), 0.0);
 `
 
 export function mapMaterial({ color, detail, air, reach, cut }: MapLook, isCut: boolean, hasShadows: boolean): MeshStandardMaterial {
@@ -186,11 +186,11 @@ export function mapMaterial({ color, detail, air, reach, cut }: MapLook, isCut: 
       vec3 baked = ${isCut ? 'mix(vLit.rgb, vec3(0.72, 0.74, 0.8), 0.45)' : 'vLit.rgb'};
       float glow = dot(baked, vec3(0.3, 0.5, 0.2));
       float dim = 1.0 - smoothstep(0.04, 0.5, glow);
-      baked = mix(baked, glow * vec3(0.9, 1.0, 1.13), dim * 0.6) * clamp(1.0 + (bump.y * 0.5 + bump.x * 0.22) * (0.5 + dim), 0.55, 1.45);
+      baked = mix(baked, glow * mix(vec3(1.0), uZenith / max(dot(uZenith, vec3(0.3, 0.5, 0.2)), 0.02), 0.34), dim * 0.5) * clamp(1.0 + (bump.y * 0.5 + bump.x * 0.22) * (0.5 + dim), 0.55, 1.45);
       vec3 seen = normalize(vSpot - cameraPosition);
       float edge = 1.0 - clamp(-dot(seen, leaning), 0.0, 1.0);
       float smoothness = 1.0 - roughnessFactor;
-      vec3 plain = mix(material.diffuseColor, vec3(dot(material.diffuseColor, vec3(0.3, 0.5, 0.2))), dim * 0.22);
+      vec3 plain = material.diffuseColor;
       reflectedLight.indirectDiffuse = baked * plain * ${FILL};
       reflectedLight.indirectSpecular = skyAt(reflect(seen, leaning)) * (0.032 + smoothness * (0.02 + edge * edge * edge * edge * 0.6)) * min(1.0, dot(vLit.rgb, vec3(0.6)));
     `)

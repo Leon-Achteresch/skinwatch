@@ -7,6 +7,7 @@ import { FINE, type Lamp, lighten, shine } from '../../src/features/matches/repl
 import { type Mood, moodOf } from '../../src/features/matches/replay/world/moods'
 import { packWorld } from '../../src/features/matches/replay/world/pack'
 import { type RayData, Rays } from '../../src/features/matches/replay/world/rays'
+import { soften } from '../../src/features/matches/replay/world/soften'
 
 const PART = 1_500
 
@@ -31,8 +32,10 @@ if (Bun.isMainThread) {
     const mood = moodOf(map)
     const builder = new WorldBuilder(await Bun.file(join(folder, `${map}.mesh`)).arrayBuffer(), mood)
     const { lamp, stop } = crew({ rays: builder.rays, mood, passes: FINE.passes })
-    const packed = packWorld(await lighten(builder, FINE, lamp))
+    const lit = await lighten(builder, FINE, lamp)
     stop()
+    soften(lit)
+    const packed = packWorld(lit)
     await Bun.write(join(folder, `${map}.world`), packed)
     const small = brotliCompressSync(packed, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: packed.length } })
     await Bun.write(join(folder, `${map}.world.br`), small)
