@@ -35,14 +35,22 @@ function wave(out: Float32Array, a: number, b: number, strength: number, random:
     alongs[each] = Math.cos(turn) * strength
     ups[each] = Math.sin(turn) * strength
   }
+  const reach = Math.abs(a) + Math.abs(b) + 2
+  const [columns, rows] = [new Int32Array(reach * 2), new Int32Array(reach * 2)]
+  for (let each = -reach; each < reach; each++) {
+    columns[each + reach] = ((each % count) + count) % count
+    rows[each + reach] = (((step * each) % count) + count) % count
+  }
   for (let y = 0, index = 0; y < SIZE; y++) {
     for (let x = 0; x < SIZE; x++, index++) {
       const p = (a * x - b * y) / SIZE
       const q = (b * x + a * y) / SIZE
-      const [i, j] = [Math.floor(p), Math.floor(q)]
-      const [u, v] = [p - i, q - j]
-      let k = (i + step * j) % count
-      if (k < 0) k += count
+      const i = Math.floor(p)
+      const j = Math.floor(q)
+      const u = p - i
+      const v = q - j
+      let k = columns[i + reach]! + rows[j + reach]!
+      if (k >= count) k -= count
       const right = k + 1 === count ? 0 : k + 1
       const below = k + step >= count ? k + step - count : k + step
       const last = below + 1 === count ? 0 : below + 1
@@ -100,8 +108,15 @@ function cells(count: number, jitter: number, seed: number, bend: Float32Array, 
     for (let x = 0; x < SIZE; x++, index++) {
       const px = x + (bend[index]! - 0.5) * reach
       const py = y + (at(bend, x + 197, y + 89) - 0.5) * reach
-      const [cx, cy] = [Math.floor(px / size), Math.floor(py / size)]
-      let [near, next, nearX, nearY, nextX, nextY, found] = [Infinity, Infinity, 0, 0, 0, 0, 0]
+      const cx = Math.floor(px / size)
+      const cy = Math.floor(py / size)
+      let near = Infinity
+      let next = Infinity
+      let nearX = 0
+      let nearY = 0
+      let nextX = 0
+      let nextY = 0
+      let found = 0
       for (let down = -1; down <= 1; down++) {
         const gy = cy + down
         const wy = ((gy % count) + count) % count
@@ -113,9 +128,18 @@ function cells(count: number, jitter: number, seed: number, bend: Float32Array, 
           const dy = ys[each]! + (gy - wy) * size - py
           const far = dx * dx + dy * dy
           if (far < near) {
-            ;[next, nextX, nextY] = [near, nearX, nearY]
-            ;[near, nearX, nearY, found] = [far, dx, dy, each]
-          } else if (far < next) [next, nextX, nextY] = [far, dx, dy]
+            next = near
+            nextX = nearX
+            nextY = nearY
+            near = far
+            nearX = dx
+            nearY = dy
+            found = each
+          } else if (far < next) {
+            next = far
+            nextX = dx
+            nextY = dy
+          }
         }
       }
       rim[index] = (next - near) / (2 * Math.hypot(nextX - nearX, nextY - nearY) + 0.001)
@@ -167,8 +191,12 @@ function courses(rows: number, uneven: number, least: number, most: number, shif
     const row = rowAt[down | 0]!
     const along = wrap(x - moves[row]!)
     const id = pieceAt[row * SIZE + (along | 0)]!
-    const [inX, inY, wide, tall] = [along - lefts[id]!, down - tops[row]!, wides[id]!, talls[row]!]
-    const [sideX, sideY] = [Math.min(inX, wide - inX), Math.min(inY, tall - inY)]
+    const inX = along - lefts[id]!
+    const inY = down - tops[row]!
+    const wide = wides[id]!
+    const tall = talls[row]!
+    const sideX = Math.min(inX, wide - inX)
+    const sideY = Math.min(inY, tall - inY)
     piece.rim = sideX < corner && sideY < corner ? corner - Math.hypot(corner - sideX, corner - sideY) : Math.min(sideX, sideY)
     piece.tone = tones[id]!
     piece.hue = hues[id]!
@@ -195,12 +223,12 @@ export function paintSurfaces(): SurfaceData {
   const cracks = cells(5, 0.9, 67, mid, 30).rim
   const setts = cells(26, 0.42, 71, lumps, 4)
 
-  const stones = courses(11, 0.5, 52, 104, 0, 7, 5)
+  const stones = courses(14, 0.5, 40, 84, 0, 6, 5)
   const bricks = courses(40, 0, SIZE / 12, SIZE / 12, 0.5, 1.5, 6)
   const slabs = courses(6, 0.25, 70, 130, 0, 5, 7)
   const squares = courses(10, 0, SIZE / 10, SIZE / 10, 0, 1.5, 9)
   const planks = courses(20, 0, 230, 420, 0, 0, 8)
-  const pans = Float32Array.from({ length: 16 * 8 * 2 }, numbers(13))
+  const pans = Float32Array.from({ length: 24 * 12 * 2 }, numbers(13))
 
   const pebbles = Array.from({ length: 420 }, ((random) => () => ({ x: random() * SIZE, y: random() * SIZE, size: 1.6 + random() ** 4 * 8, tone: random() }))(numbers(71)))
   const gravel = new Float32Array(COUNT)
@@ -239,10 +267,10 @@ export function paintSurfaces(): SurfaceData {
     blocks: (x, y, index) => {
       const { rim, tone: own, hue } = stones(x + (mid[index]! - 0.5) * 5, y + (at(mid, x + 99, y + 41) - 0.5) * 5)
       const edge = rim + (lumps[index]! - 0.5) * 5
-      const stone = ramp(1.2, 4.5, edge)
+      const stone = ramp(1, 3.6, edge)
       const pit = ramp(0.76, 0.84, at(lumps, y + 61, x + 7) * 0.5 + grain[index]! * 0.5)
-      const face = 0.76 + (own - 0.5) * 0.2 + (at(mid, y + 7, x + 301) - 0.5) * 0.14 + (grain[index]! - 0.5) * 0.05 - pit * 0.1
-      set(mix(0.6 + (grain[index]! - 0.5) * 0.1 + (lumps[index]! - 0.5) * 0.08, face, stone), stone * (0.42 + own * 0.1 + (mid[index]! - 0.5) * 0.18 + ramp(1.2, 9, edge) * 0.14 - pit * 0.1) + (fine[index]! - 0.5) * 0.05 + 0.08, 0.9, (hue - 0.5) * 0.1 * stone)
+      const face = 0.78 + (own - 0.5) * 0.15 + (at(mid, y + 7, x + 301) - 0.5) * 0.12 + (grain[index]! - 0.5) * 0.05 - pit * 0.1
+      set(mix(0.66 + (grain[index]! - 0.5) * 0.1 + (lumps[index]! - 0.5) * 0.08, face, stone), stone * (0.3 + own * 0.1 + (mid[index]! - 0.5) * 0.18 + ramp(1, 8, edge) * 0.12 - pit * 0.1) + (fine[index]! - 0.5) * 0.05 + 0.16, 0.9, (hue - 0.5) * 0.08 * stone)
     },
     bricks: (x, y, index) => {
       const { rim, tone: own, hue } = bricks(x + (mid[index]! - 0.5) * 2.5, y + (at(mid, x + 99, y + 41) - 0.5) * 2)
@@ -301,20 +329,22 @@ export function paintSurfaces(): SurfaceData {
       set(mix(0.56 + (grain[index]! - 0.5) * 0.1, 0.86 + (own - 0.5) * 0.08 + (soft[index]! - 0.5) * 0.06, tile), tile * 0.7 + (fine[index]! - 0.5) * 0.01, mix(0.9, 0.38 + soft[index]! * 0.2, tile), (hue - 0.5) * 0.04 * tile)
     },
     rooftiles: (x, y, index) => {
-      const down = wrap(y + (at(mid, x * 2, 0) - 0.5) * 6)
-      const [row, column] = [Math.floor(down / 64), x >> 5]
-      const inY = down / 64 - row
-      const barrel = Math.sin(((x & 31) / 32) * Math.PI)
-      const own = pans[(row * 16 + column) * 2]!
-      const lip = ramp(0, 0.1, inY)
+      const down = (wrap(y + (at(mid, x * 2, 0) - 0.5) * 5) * 12) / SIZE
+      const across = (x * 24) / SIZE
+      const row = Math.floor(down)
+      const column = Math.floor(across)
+      const inY = down - row
+      const barrel = Math.sin((across - column) * Math.PI)
+      const own = pans[(row * 24 + column) * 2]!
+      const lip = ramp(0, 0.14, inY)
       const lichen = ramp(0.68, 0.76, soft[index]! * 0.5 + lumps[index]! * 0.5)
-      set(0.72 + (own - 0.5) * 0.28 + barrel * 0.1 - (1 - lip) * 0.3 - (1 - ramp(0, 0.2, barrel)) * 0.22 + lichen * 0.06 + (grain[index]! - 0.5) * 0.05, 0.16 + barrel * 0.42 + inY * 0.3 - (1 - lip) * 0.16 + (fine[index]! - 0.5) * 0.03, 0.9, (pans[(row * 16 + column) * 2 + 1]! - 0.5) * 0.14 - lichen * 0.07)
+      set(0.72 + (own - 0.5) * 0.28 + barrel * 0.1 - (1 - lip) * 0.3 - (1 - ramp(0, 0.2, barrel)) * 0.22 + lichen * 0.06 + (grain[index]! - 0.5) * 0.05, 0.16 + barrel * 0.42 + inY * 0.3 - (1 - lip) * 0.16 + (fine[index]! - 0.5) * 0.03, 0.9, (pans[(row * 24 + column) * 2 + 1]! - 0.5) * 0.14 - lichen * 0.07)
     },
     steel: (x, y, index) => {
       const worn = at(lumps, y + 9, x + 120) * 0.5 + grain[index]! * 0.25 + soft[index]! * 0.25
-      const chip = ramp(0.74, 0.77, worn)
+      const chip = ramp(0.77, 0.8, worn)
       const scratch = ramp(0.74, 0.8, at(calm, x * 3, y * 40) * 0.75 + at(grain, y, x) * 0.25)
-      set(mix(0.84 + (soft[index]! - 0.5) * 0.05 + (at(calm, x * 20, y + 31) - 0.5) * 0.04 + scratch * 0.07, 0.4 + grain[index]! * 0.2, chip) + (ramp(0.71, 0.74, worn) - chip) * 0.06, 0.6 - chip * 0.12 + (fine[index]! - 0.5) * 0.015, mix(0.42 + soft[index]! * 0.15, 0.9, chip), chip * 0.16)
+      set(mix(0.84 + (soft[index]! - 0.5) * 0.05 + (at(calm, x * 20, y + 31) - 0.5) * 0.04 + scratch * 0.07, 0.4 + grain[index]! * 0.2, chip) + (ramp(0.74, 0.77, worn) - chip) * 0.06, 0.6 - chip * 0.12 + (fine[index]! - 0.5) * 0.015, mix(0.42 + soft[index]! * 0.15, 0.9, chip), chip * 0.1)
     },
     asphalt: (x, y, index) => {
       const line = (1 - ramp(0.3, 1.3, at(cracks, y + 40, x + 300))) * ramp(0.52, 0.64, at(soft, x + 300, y + 200))
@@ -357,8 +387,8 @@ export function paintSurfaces(): SurfaceData {
   }
 
   const start = LAYERS.indexOf('grain') * COUNT * 4
-  const patches = noise(1, 5, 83)
-  const mottle = noise(0, 5, 89)
+  const patches = noise(1, 4, 83)
+  const mottle = noise(0, 4, 89)
   const choice = noise(1, 2, 97)
   const sand = noise(4, 3, 101)
   const pits = cells(40, 1, 103, lumps, 0)
@@ -366,14 +396,14 @@ export function paintSurfaces(): SurfaceData {
   for (let y = 0, index = 0; y < SIZE; y++) {
     for (let x = 0; x < SIZE; x++, index++) {
       const to = start + index * 4
-      const size = 1.5 + pits.tone[index]! * 40
-      const pit = pits.tone[index]! < 0.14 ? 1 - ramp(size * 0.4, size, pits.core[index]!) : 0
+      const size = 1.5 + pits.tone[index]! * 60
+      const pit = pits.tone[index]! < 0.08 ? 1 - ramp(size * 0.4, size, pits.core[index]!) : 0
       color[to] = coded(patches[index]!) * 255
       color[to + 1] = coded(clamp(0.5 + (at(calm, x * 12, y) - 0.5) * 0.7 + (at(calm, x * 20 + 91, y + 200) - 0.5) * 0.5)) * 255
       color[to + 2] = coded(mottle[index]!) * 255
       color[to + 3] = choice[index]! * 255
-      heights[index] = 0.5 + (sand[index]! - 0.5) * 0.5 - pit * 0.22
-      detail[to + 2] = clamp(0.5 + (sand[index]! - 0.5) * 0.6 - pit * 0.22) * 255
+      heights[index] = 0.5 + (sand[index]! - 0.5) * 0.5 - pit * 0.16
+      detail[to + 2] = clamp(0.5 + (sand[index]! - 0.5) * 0.6 - pit * 0.18) * 255
       detail[to + 3] = (1 - ramp(0.5, 1.7, crazing[index]!)) * ramp(0.42, 0.56, soft[index]!) * 255
     }
   }

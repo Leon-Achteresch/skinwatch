@@ -75,6 +75,8 @@ const SURFACE = /* glsl */ `
     spanY = spanY.yx;
   }
   float isWall = 1.0 - smoothstep(0.45, 0.75, abs(vFacing.z));
+  float climb = length(vec2(dFdx(vAbove), dFdy(vAbove))) / max(length(vec2(dFdx(vSpot.z), dFdy(vSpot.z))), 0.0001);
+  float height = mix(127.0, vAbove, isWall * smoothstep(0.6, 0.85, climb) * (1.0 - smoothstep(1.2, 1.6, climb)));
   vec4 marks = texture(uColor, vec3(vPlace / ${MARK_UNITS}.0, ${layer('grain')}));
   float wide = clamp(0.5 + (texture(uDetail, vec3(vPlace / 3900.0, 0.0)).a - ${CLOUD}) * 1.7, 0.0, 1.0);
   bool isPlaster = ${isLayer('plaster')};
@@ -103,13 +105,13 @@ const SURFACE = /* glsl */ `
   float relief = 1.0;
   if (isPlaster) {
     relief += isRough * 1.3;
-    float band = isBased * isWall * (1.0 - smoothstep(39.0, 40.4, vAbove + (marks.b - 0.5) * 3.0));
-    tint = mix(tint, tint * vec3(0.5, 0.52, 0.56) + 0.012, band * 0.85);
-    tint *= 1.0 - 0.3 * isBased * isWall * smoothstep(38.0, 39.4, vAbove) * (1.0 - smoothstep(40.6, 42.0, vAbove));
+    float band = isBased * isWall * (1.0 - smoothstep(39.0, 40.4, height + (marks.b - 0.5) * 3.0));
+    tint = mix(tint, tint * vec3(0.68, 0.69, 0.73) + 0.006, band);
+    tint *= 1.0 - 0.18 * isBased * isWall * smoothstep(38.0, 39.4, height) * (1.0 - smoothstep(40.6, 42.0, height));
   }
   vec3 surface = tint * paint.rgb;
   if (isPlaster) {
-    float low = 1.0 - smoothstep(0.0, 60.0, vAbove);
+    float low = 1.0 - smoothstep(0.0, 60.0, height);
     float gone = isWall * smoothstep(0.0, 0.03, marks.r + low * 0.07 + (paint.a - 0.6) * 0.3 - mix(0.86, 0.72, isWorn));
     if (gone > 0.0) {
       float under = mix(${layer('bricks')}, ${layer('blocks')}, isRough);
@@ -121,7 +123,7 @@ const SURFACE = /* glsl */ `
     }
   }
   surface *= (1.0 + (wide - 0.5) * 0.6 + (marks.b - 0.5) * 0.3) * mix(vec3(1.035, 1.0, 0.95), vec3(0.965, 1.0, 1.05), wide);
-  float foot = isWall * (1.0 - smoothstep(0.0, 6.0 + 46.0 * marks.b, vAbove)) * (isSheet || ${isLayer('tiles')} ? 0.4 : 1.0);
+  float foot = isWall * (1.0 - smoothstep(0.0, 6.0 + 46.0 * marks.b, height)) * (isSheet || ${isLayer('tiles')} ? 0.4 : 1.0);
   surface *= mix(vec3(1.0), vec3(0.6, 0.55, 0.49), foot * 0.72);
   float streak = isWall * smoothstep(0.58, 0.8, marks.g) * smoothstep(0.42, 0.6, wide) * (isWood ? 0.4 : 1.0);
   surface *= mix(vec3(1.0), vec3(0.78, 0.8, 0.82), streak);

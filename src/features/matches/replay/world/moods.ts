@@ -56,13 +56,13 @@ const WARM: Mood = {
   clouds: 0.38,
   bounce: [0.56, 0.45, 0.33],
   walls: [
-    plaster(0xe4d9bf, BASED), plaster(0xd9b97c, WORN), plaster(0xe6cf9c), plaster(0xd3a98c, WORN), plaster(0xece6d8, BASED), plaster(0xc9b79a, WORN),
-    plaster(0xc68f6e), plaster(0xdcc3a0), blocks(0xbdb19c), bricks(0xa68170), plaster(0xb9a98c, BASED | WORN),
+    plaster(0xe4d9bf), plaster(0xd9b97c, WORN), plaster(0xe6cf9c), plaster(0xd3a98c, WORN), plaster(0xece6d8, BASED), plaster(0xc9b79a, WORN),
+    plaster(0xc68f6e), plaster(0xdcc3a0), blocks(0xbdb19c), bricks(0xa68170), plaster(0xb9a98c, WORN),
   ],
-  inner: [plaster(0xe3dccb), plaster(0xcfd3c0, BASED), plaster(0xd9c9a6, BASED), blocks(0xb4a892), plaster(0xdad2c4)],
+  inner: [plaster(0xe3dccb), plaster(0xcfd3c0, BASED), plaster(0xd9c9a6), blocks(0xb4a892), plaster(0xdad2c4)],
   ground: [cobbles(0xc2b8a6), paving(0xc4b9a5), cobbles(0xb3a999), cobbles(0xcbc0ac)],
   floors: [tiles(0xb98a6a), paving(0xb5a995), boards(0x9a7650), tiles(0xc9c0ad)],
-  roofs: [rooftiles(0xb0694a), rooftiles(0xa87355)],
+  roofs: [rooftiles(0xb07c60), rooftiles(0xa37a64)],
   trims: [plaster(0xddd3bf), plaster(0xc9bda6), plaster(0xb5a892)],
 }
 
@@ -70,12 +70,12 @@ const MEDINA: Mood = {
   ...WARM,
   walls: [
     plaster(0xdcc59a, ROUGH | WORN), plaster(0xe6d7b4, ROUGH), plaster(0xcfae7e, ROUGH | WORN), plaster(0xeee5d0, ROUGH | BASED), plaster(0xd8b594, ROUGH),
-    plaster(0xc4a67a, ROUGH | WORN), blocks(0xc9b490), plaster(0xe0cba6, ROUGH), plaster(0xa9c0c4, ROUGH | BASED), plaster(0xd3bd96, ROUGH),
+    plaster(0xc4a67a, ROUGH | WORN), blocks(0xc9b490), plaster(0xe0cba6, ROUGH), plaster(0xa9c0c4, ROUGH), plaster(0xd3bd96, ROUGH),
   ],
-  inner: [plaster(0xe8dfcc, ROUGH), plaster(0xc5d2cc, BASED), plaster(0xd9c39c, ROUGH), plaster(0xe2d2b8, BASED)],
+  inner: [plaster(0xe8dfcc, ROUGH), plaster(0xc5d2cc, BASED), plaster(0xd9c39c, ROUGH), plaster(0xe2d2b8)],
   ground: [paving(0xcbb994), dirt(0xd2b98c), paving(0xbfae90)],
   floors: [tiles(0xc4a384), tiles(0xd6cdb8), paving(0xbdae93), boards(0x9b7950)],
-  roofs: [plaster(0xd4c09a, ROUGH), rooftiles(0xb07a56)],
+  roofs: [plaster(0xd4c09a, ROUGH), rooftiles(0xb08462)],
   trims: [plaster(0xe6dcc4), plaster(0xd0bf9f), boards(0x8f6f4a)],
 }
 
@@ -83,7 +83,7 @@ const DESERT: Mood = {
   ...WARM,
   walls: [
     plaster(0xdcc698, ROUGH | WORN), plaster(0xe8d8b0, ROUGH), plaster(0xcdb07c, ROUGH | WORN), blocks(0xd2bd92), plaster(0xd9c08a, ROUGH),
-    plaster(0xc2a878, ROUGH), blocks(0xc0a880), plaster(0xefe3c6, ROUGH | BASED),
+    plaster(0xc2a878, ROUGH), plaster(0xd3bb8e, ROUGH | WORN), plaster(0xefe3c6, ROUGH), plaster(0xe2cfa4, ROUGH),
   ],
   inner: [plaster(0xdccfae, ROUGH), blocks(0xbfab86), plaster(0xcbb893, ROUGH | WORN)],
   ground: [dirt(0xd8bf90), dirt(0xcdb284), paving(0xc9b68f)],
@@ -101,8 +101,8 @@ const STONE: Mood = {
   haze: 0.00012,
   clouds: 0.55,
   bounce: [0.38, 0.41, 0.31],
-  walls: [blocks(0xa9ab95), blocks(0x8f977e), blocks(0xbab19a), blocks(0x9c9f8c), plaster(0xb9a57c, ROUGH | WORN), blocks(0x858c76), blocks(0xc0b8a2)],
-  inner: [blocks(0x8f9280), blocks(0xa39c86), plaster(0xa88f6a, ROUGH | WORN), blocks(0x7e8472)],
+  walls: [blocks(0xb0ad9b), blocks(0x98a088), blocks(0xbfb5a0), blocks(0xa5a493), plaster(0xb9a57c, ROUGH | WORN), blocks(0x8b917c), blocks(0xc6bca8)],
+  inner: [blocks(0x96978a), blocks(0xa8a08c), plaster(0xa88f6a, ROUGH | WORN), blocks(0x86897a)],
   ground: [dirt(0x8f8259), dirt(0x7c8652), paving(0x9a9a84)],
   floors: [paving(0x9c9a86), paving(0x878c78), dirt(0x857a58)],
   roofs: [blocks(0x9a9c86)],
@@ -162,7 +162,7 @@ const KINDS: Record<string, Mood> = {
   anubis: {
     ...WARM,
     sun: aim(142, 44),
-    walls: [blocks(0xd6bf94), plaster(0xe3d2aa, ROUGH), blocks(0xc5a97c), plaster(0xd2b98a, ROUGH | WORN), blocks(0xdccaa2), plaster(0x9db8b4, ROUGH | BASED), plaster(0xead9b8, ROUGH | BASED), blocks(0xb99c72)],
+    walls: [blocks(0xd6bf94), plaster(0xe3d2aa, ROUGH), blocks(0xc5a97c), plaster(0xd2b98a, ROUGH | WORN), blocks(0xdccaa2), plaster(0x9db8b4, ROUGH), plaster(0xead9b8, ROUGH), blocks(0xb99c72)],
     inner: [plaster(0xdccba6, ROUGH), blocks(0xc4ae86), plaster(0xc9b68e, ROUGH | WORN)],
     ground: [paving(0xcbb690), cobbles(0xb8a686), dirt(0xcfb588)],
     floors: [paving(0xbfab88), tiles(0xc9b494), boards(0x97744a)],
@@ -203,11 +203,11 @@ const KINDS: Record<string, Mood> = {
     ...WORKS,
     sun: aim(-120, 43),
     walls: [concrete(0xb9bab4), bricks(0xa2705a), plaster(0xdcd6c6, BASED), concrete(0xa5a8a3), bricks(0xb89a72), plaster(0xc9c4b2, WORN), concrete(0xcac8bf), blocks(0xa9a698)],
-    inner: [concrete(0xb6b8b3), tiles(0xd9dedb), plaster(0xd2d0c4, BASED), bricks(0x9a7462)],
+    inner: [concrete(0xb6b8b3), tiles(0xd9dedb), plaster(0xd2d0c4), bricks(0x9a7462)],
     ground: [asphalt(0x7b7c7c), paving(0xa9a89e), dirt(0x7f8558), asphalt(0x858480)],
     floors: [concrete(0xa3a5a1), tiles(0xbfc5c4), paving(0x9c9a90)],
     roofs: [metal(0x8b9296), rooftiles(0x8a5d4c)],
-    trims: [concrete(0xc2c3bd), steel(0x6f8a78), concrete(0xa9aba6)],
+    trims: [concrete(0xc2c3bd), steel(0x7d8a82), concrete(0xa9aba6), concrete(0xb5b6b0)],
   },
   office: { ...WORKS, sun: aim(-30, 28), walls: [plaster(0xdcdcd4, BASED), bricks(0x9c6a58), concrete(0xc9cccb), plaster(0xc9c6b8, WORN), concrete(0xb4b9ba)], ground: [plaster(0xeef3f7), concrete(0xc6ccd1)] },
 }

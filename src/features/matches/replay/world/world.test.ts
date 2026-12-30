@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { layOut, parseWalls, WorldBuilder } from './build'
 import { lighten, QUICK, shine } from './light'
 import { mend } from './mend'
-import { moodOf } from './moods'
+import { BAKED_OUTER, LAYERS, moodOf } from './moods'
 import { packWorld, unpackWorld } from './pack'
 import { buildRays, type Point3, Rays } from './rays'
+import { paintSurfaces, SURFACE_PIXELS } from './surfaces'
 
 type Box = readonly [low: Point3, high: Point3, isRoom?: boolean]
 
@@ -43,6 +44,32 @@ it.each(['de_ancient', 'ar_shoots'])('%s keeps its walls at night and gets darke
   for (const part of ['sunlight', 'zenith', 'horizon'] as const) {
     for (const axis of [0, 1, 2] as const) expect(night[part][axis]).toBeLessThan(day[part][axis])
   }
+})
+
+it('paints every layer without a seam at the tile edge', () => {
+  const { color, detail } = paintSurfaces()
+  expect(detail.length).toBe(color.length)
+  const size = SURFACE_PIXELS
+  expect(color.length).toBe(size * size * 4 * LAYERS.length)
+  for (const [layer, name] of LAYERS.entries()) {
+    const at = (data: Uint8Array, x: number, y: number, part: number) => data[((layer * size + y) * size + x) * 4 + part]!
+    const jump = (from: number, isRow: boolean) => {
+      let sum = 0
+      for (let step = 0; step < size; step++) for (const part of [0, 1, 2]) sum += Math.abs(isRow ? at(color, step, from, part) - at(color, step, (from + 1) % size, part) : at(color, from, step, part) - at(color, (from + 1) % size, step, part))
+      return sum
+    }
+    for (const isRow of [true, false]) {
+      let most = 0
+      for (let from = 0; from < size - 1; from++) most = Math.max(most, jump(from, isRow))
+      expect(jump(size - 1, isRow), name).toBeLessThanOrEqual(most * 1.1 + size)
+    }
+  }
+})
+
+it.each(['de_inferno', 'de_mirage', 'de_dust2', 'de_nuke', 'de_overpass', 'de_ancient', 'de_anubis', 'de_train', 'de_vertigo', 'de_cache'])('%s keeps inside colours apart from the outside colours of the baked files', (map) => {
+  const mood = moodOf(map)
+  for (const [, tint] of [...mood.inner, ...mood.floors]) expect(BAKED_OUTER.has(tint)).toBe(false)
+  expect(new Set(mood.walls.map(([, tint]) => tint)).size).toBeGreaterThan(5)
 })
 
 describe('rays', () => {
