@@ -18,7 +18,7 @@ const HALVE = fileURLToPath(new URL('./lib/halve.mjs', import.meta.url))
 const PAINT = ['-q', '90', '-m', '2', '-alpha_q', '100', '-exact']
 const DATA = ['-lossless', '-near_lossless', '60', '-q', '50', '-m', '2', '-exact']
 const SHARP = /color|pattern|mask|overlay/i
-const FULL = 4096, MAP = 2048, BODY = 1024
+const FULL = 4096, MAP = 2048, BODY = 1024, SHELL = 256
 const FIRST_PAINTED_STYLE = 6
 
 const readJson = (file) => JSON.parse(readFileSync(path.join(VIEWER_DATA, file), 'utf8'))
@@ -66,6 +66,15 @@ if (existsSync(path.join(VIEWER_DATA, 'replay/gear.json'))) {
     use(glb)
     use(body)
     for (const [group, calls] of Object.entries(drawCalls)) calls.forEach((call) => useCall(call, group.startsWith('firstperson') ? undefined : BODY))
+  }
+}
+
+if (existsSync(path.join(VIEWER_DATA, 'replay/fire.json'))) {
+  const { sheets, casings } = readJson('replay/fire.json')
+  for (const { file } of Object.values(sheets)) use(file, 'color', true, MAP)
+  for (const { glb, meshes } of Object.values(casings)) {
+    use(glb)
+    Object.values(meshes).flat().forEach((call) => useCall(call, SHELL))
   }
 }
 

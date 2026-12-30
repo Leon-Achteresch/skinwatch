@@ -1,4 +1,4 @@
-import { type BufferGeometry, DefaultLoadingManager, type Material, Mesh, type MeshPhysicalMaterial, type WebGLRenderer } from 'three'
+import { type BufferGeometry, ClampToEdgeWrapping, DefaultLoadingManager, type Material, Mesh, type MeshPhysicalMaterial, type Texture, type WebGLRenderer } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { addressOf, dataPath, GAME_ROOT, readFrom } from 'viewer/lib/asset-layout'
 import type { AgentModel } from 'viewer/lib/data/agents'
@@ -13,6 +13,7 @@ import { adoptAncestors, anchorTorsoToArms, type ArmsSkeleton, CM_INV } from 'vi
 import { TextureSource } from 'viewer/lib/viewer/textures'
 import { skinFinder } from 'viewer/resolve'
 import type { Skin } from '../decode'
+import type { FireBook } from './fire'
 import { type Motion, readMotion } from './motion'
 
 export interface Piece {
@@ -29,6 +30,13 @@ export interface Dressed {
   layers: Layer[]
   isOld: boolean
   dispose: () => void
+}
+
+export interface Hearth {
+  book: FireBook
+  names: string[]
+  sheets: Texture[]
+  casings: Map<string, Piece>
 }
 
 interface Shape {
@@ -51,8 +59,9 @@ export type Closeness = 'near' | 'far'
 
 const NAMED: Record<string, string> = { Splittergranate: 'weapon_hegrenade', Blendgranate: 'weapon_flashbang', Rauchgranate: 'weapon_smokegrenade', Köder: 'weapon_decoy', Bombe: 'weapon_c4' }
 const [T_KNIFE, MOLOTOV] = [59, 46]
-const LARGE = { near: { paint: 2048, glove: 1024, picture: 2048 }, far: { paint: 512, glove: 256, picture: 512 }, body: 1024 } as const
-const SMALL = { near: { paint: 1024, glove: 512, picture: 1024 }, far: { paint: 256, glove: 256, picture: 256 }, body: 512 } as const
+const LARGE = { near: { paint: 2048, glove: 1024, picture: 2048 }, far: { paint: 512, glove: 256, picture: 512 }, body: 1024, fire: 2048 } as const
+const SMALL = { near: { paint: 1024, glove: 512, picture: 1024 }, far: { paint: 256, glove: 256, picture: 256 }, body: 512, fire: 1024 } as const
+const SHELL = 256
 const KEPT = { near: 14, far: 40 } as const
 const FRESH = 60
 
@@ -120,6 +129,7 @@ export class Wardrobe {
   private readonly byName: ReadonlyMap<string, string>
   private readonly shelves = { near: new Shelf<Dressed>(KEPT.near), far: new Shelf<Dressed>(KEPT.far) }
   private isGone = false
+  hearth: Hearth | null = null
 
   static async open(address: string, renderer: WebGLRenderer, light: (material: MeshPhysicalMaterial, isClose: boolean) => Material, isSmall: boolean): Promise<Wardrobe> {
     const page = await fetch(address)
@@ -145,6 +155,22 @@ export class Wardrobe {
   ) {
     this.find = skinFinder(index)
     this.byName = new Map(Object.entries(index.items).map(([item, { displayName }]) => [displayName, item]))
+    this.kindle().catch(() => {})
+  }
+
+  private async kindle() {
+    const book = await readData<FireBook>('replay/fire.json')
+    const names = Object.keys(book.sheets)
+    const [pictures, skins] = [this.textures('near', this.sizes.fire), this.textures('far', SHELL)]
+    const [sheets, casings] = await Promise.all([
+      Promise.all(names.map((name) => pictures.load(GAME_ROOT + book.sheets[name]!.file, true, [ClampToEdgeWrapping, ClampToEdgeWrapping]))),
+      Promise.all(Object.entries(book.casings).map(async ([name, { glb, meshes }]) => {
+        const [shape] = await this.shapesOf(GAME_ROOT + glb, meshes, glb, (mesh) => mesh === 'high')
+        return shape ? [[name, { geometry: shape.geometry, material: await this.plain(shape.call, skins.load, false) }] as const] : []
+      })),
+    ])
+    if (this.isGone) for (const texture of sheets) texture.dispose()
+    else this.hearth = { book, names, sheets, casings: new Map(casings.flat()) }
   }
 
   isMissing(item: string, skin: Skin | null, near: Closeness) {
@@ -354,6 +380,8 @@ export class Wardrobe {
     this.isGone = true
     this.shelves.near.clear()
     this.shelves.far.clear()
+    for (const texture of this.hearth?.sheets ?? []) texture.dispose()
+    for (const { material } of this.hearth?.casings.values() ?? []) material.dispose()
     for (const shapes of this.shapes.values()) shapes.then((all) => all.forEach(({ geometry }) => geometry.dispose()), () => {})
   }
 }

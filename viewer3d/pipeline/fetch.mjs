@@ -15,6 +15,7 @@ const FIRST = [
   /^resource\/csgo_english\.txt$/,
   /\.vcompmat_c$|stat_?trak/i,
   /^(weapons|gloves|agents|characters|workshop|items\/assets\/paintkits|materials\/models\/weapons)\/.*(\.(vmat|vmdl|vmesh|vmorf|vphys|vseq|vanim|vagrp|vdata)|_vmorf\.vtex)_c$/,
+  /^particles\/(unified_weapon_fx|weapons\/cs_weapon_fx)\/.*\.vpcf_c$/,
   /^animation\/(anims\/viewmodel|anims\/world|anims\/ui_anims\/main_menu|graphs\/viewmodel|graphs\/worldmodel|skeletons)\//,
 ]
 

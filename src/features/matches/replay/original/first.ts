@@ -1,7 +1,7 @@
-import { type BufferGeometry, Euler, Group, type Material, Matrix4, Mesh, type MeshPhysicalMaterial, SkinnedMesh, Vector3 } from 'three'
+import { type BufferGeometry, Euler, Group, type Material, Matrix4, type MeshPhysicalMaterial, SkinnedMesh, Vector3 } from 'three'
 import type { Pose as Standing, Seat } from '../decode'
 import { RADIANS, smooth } from '../stage/posture'
-import { chance } from '../stage/puffs'
+import { gripOf, type Hold } from './fire'
 import { type Motion, newPose, type Pose, STRIDE, toWorld } from './motion'
 import { Binding } from './rig'
 import { type Deeds, perform, playsOf } from './script'
@@ -11,8 +11,6 @@ const SAME = new Matrix4()
 const KEPT = 14
 const STEP = 70
 const LAG = 1.6
-const FALL = 400
-const FLYING = 0.5
 
 export interface Worn {
   gun: Dressed
@@ -73,21 +71,13 @@ export function leanOf({ vx, vy, way, airborne, yaw, pitch }: Standing, before: 
 export class FirstPerson {
   readonly root = new Group()
   readonly muzzle = new Vector3()
-  private readonly port = new Vector3()
   private readonly seat = new Matrix4()
   private readonly rigged = new Map<Dressed, Rigged>()
   private readonly stands = new WeakMap<Motion, Stand>()
-  private readonly shells: Mesh[]
+  private stand: Stand | null = null
 
-  constructor(shell: BufferGeometry, brass: Material) {
+  constructor() {
     this.root.matrixAutoUpdate = false
-    this.shells = Array.from({ length: 5 }, () => {
-      const mesh = new Mesh(shell, brass)
-      mesh.frustumCulled = false
-      mesh.matrixAutoUpdate = false
-      return mesh
-    })
-    this.root.add(...this.shells)
   }
 
   private rig(dressed: Dressed, names: readonly string[]): Rigged {
@@ -107,6 +97,10 @@ export class FirstPerson {
     }
     known.used = performance.now()
     return known
+  }
+
+  grip(hold: Hold): Matrix4 | null {
+    return this.stand ? (gripOf(this.stand.names, this.stand.world, hold)?.premultiply(this.seat) ?? null) : null
   }
 
   private sweep() {
@@ -132,8 +126,8 @@ export class FirstPerson {
     return stand
   }
 
-  show({ gun, hands, motion }: Worn, eyes: Matrix4, { right, ahead, up, isLeft }: Seat, lean: Lean, deeds: Deeds, shells: readonly { since: number; seed: number }[] = []) {
-    const { rigs, spare, world, names, hold } = this.standOf(motion)
+  show({ gun, hands, motion }: Worn, eyes: Matrix4, { right, ahead, up, isLeft }: Seat, lean: Lean, deeds: Deeds) {
+    const { rigs, spare, world, names, hold } = (this.stand = this.standOf(motion))
     const [body, piece] = motion.rigs as [Motion['rigs'][0], Motion['rigs'][0]]
     const plays = playsOf(motion, deeds)
     perform(motion, plays, rigs[0], spare[0], 0)
@@ -150,31 +144,8 @@ export class FirstPerson {
     this.seat.makeScale(1, side, 1).multiply(new Matrix4().makeRotationFromEuler(new Euler(lean.roll * RADIANS, 0, 0)).setPosition(ahead + lean.ahead, lean.left * side - right, up + lean.up))
     this.root.matrix.multiplyMatrices(eyes, this.seat)
     this.root.matrixWorldNeedsUpdate = true
-    const spot = (out: Vector3, ...wanted: string[]) => {
-      const bone = wanted.map((name) => names.indexOf(name)).find((index) => index >= 0) ?? hold
-      return out.fromArray(world, bone * STRIDE)
-    }
-    spot(this.muzzle, ...(deeds.isSilenced ? ['muzzle2'] : []), 'muzzle').applyMatrix4(this.seat)
-    spot(this.port, 'bolt', 'slide', 'pump')
-    this.eject(motion, shells)
-  }
-
-  private eject({ clips }: Motion, shells: readonly { since: number; seed: number }[]) {
-    const clip = clips.get('shoot1') ?? clips.get('shoot_right1')
-    const wait = (clip?.cues.findLast(([, kind]) => kind === 'Particle')?.[0] ?? 0) * (clip?.duration ?? 0)
-    for (const [index, mesh] of this.shells.entries()) {
-      const shell = shells[index]
-      const since = (shell?.since ?? -1) - wait
-      mesh.visible = !!shell && since >= 0 && since < FLYING
-      if (!mesh.visible) continue
-      const { seed } = shell!
-      const speed = 85 + seed * 30
-      const [ahead, up] = [-0.1 + chance(seed * 7) * 0.24, 0.4 + seed * 0.35]
-      mesh.matrix
-        .makeRotationFromEuler(new Euler(since * 9 * seed, since * 46 + seed * 3, since * (30 + seed * 40)))
-        .setPosition(this.port.x + ahead * speed * since, this.port.y - speed * since, this.port.z + up * speed * since - (FALL * since * since))
-      mesh.matrixWorldNeedsUpdate = true
-    }
+    const end = [...(deeds.isSilenced ? ['muzzle2'] : []), 'muzzle'].map((name) => names.indexOf(name)).find((index) => index >= 0) ?? hold
+    this.muzzle.fromArray(world, end * STRIDE).applyMatrix4(this.seat)
   }
 
   dispose() {

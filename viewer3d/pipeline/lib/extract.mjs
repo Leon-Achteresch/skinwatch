@@ -12,7 +12,7 @@ export const DOTNET_ROOT = process.env.DOTNET_ROOT ?? path.join(TOOLS, 'dotnet')
 const CACHE_VERSION = 1
 const PARALLEL = Math.max(1, Number(process.env.EXTRACT_JOBS ?? 3))
 const BATCH = 150 * PARALLEL
-const NAMES = { model: 'Modelle', material: 'Materialien', texture: 'Texturen', kv: 'Einstellungen', clip: 'Bewegungen', attachments: 'Haltepunkte' }
+const NAMES = { model: 'Modelle', material: 'Materialien', texture: 'Texturen', kv: 'Einstellungen', clip: 'Bewegungen', attachments: 'Haltepunkte', sheet: 'Effektbilder' }
 
 const options = {
   env: { ...process.env, DOTNET_ROOT, DOTNET_CLI_TELEMETRY_OPTOUT: '1', CS2_SOURCE: SOURCE, CS2_EXTRACTED: EXTRACTED },

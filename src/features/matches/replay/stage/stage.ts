@@ -5,7 +5,9 @@ import type { MatchReport } from '@/bindings/MatchReport'
 import { markOf, PLAIN, readCrosshair } from '../crosshair'
 import { agentAt, crosshairAt, glovesAt, type Pose, poseAt, type Recording, seatAt, type Skin } from '../decode'
 import { Witness } from '../original/deeds'
-import { Cast } from '../original/cast'
+import { Blaze, type Grip } from '../original/blaze'
+import { Cast, type Outside } from '../original/cast'
+import { gripOf } from '../original/fire'
 import { FirstPerson, leanOf } from '../original/first'
 import { Wardrobe } from '../original/wardrobe'
 import { inWorld, newAround, newDyes, thingMaterial } from '../world/shading'
@@ -25,7 +27,7 @@ import { Screen } from './screen'
 import { floorOf } from './spread'
 import { lastBefore, type Story } from './story'
 import { steelMaterial } from './steel'
-import { type Moves, shellShape, ViewModel } from './view'
+import { type Moves, ViewModel } from './view'
 
 export type CameraMode = 'eyes' | 'follow' | 'fly' | 'above'
 
@@ -86,6 +88,7 @@ const INSIDE = 34
 const DOLLY = 12
 const PATIENCE = 9_000
 const LAGGING = 6
+const BURNING = 4
 const AGENTS = { t: 5036, ct: 5037 } as const
 const HARD = { blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: ZeroFactor } as const
 const CLEAR = { ...HARD, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor } as const
@@ -102,6 +105,12 @@ export function overview(seen: readonly Pose[], fov: number, aspect: number) {
     return from.dot(BACK) + Math.max(Math.abs(from.x) / (ROOM.side * tall * aspect), up / (ROOM.top * tall), -up / (ROOM.bottom * tall))
   })
   return { middle, eye: middle.clone().addScaledVector(BACK, Math.max(OVERVIEW, ...needs)) }
+}
+
+function standAt(pitch: number, yaw: number, roll: number, eyes: Vector3) {
+  const { ahead, left, up } = aimOf(yaw, pitch)
+  const tilt = new Matrix4().makeRotationAxis(ahead, -roll * RADIANS)
+  return new Matrix4().makeBasis(ahead, left.applyMatrix4(tilt), up.applyMatrix4(tilt)).setPosition(eyes)
 }
 
 export class Stage {
@@ -124,6 +133,9 @@ export class Stage {
   private readonly first: FirstPerson
   private readonly witness: Witness
   private readonly cast: Cast
+  private readonly blaze: Blaze
+  private readonly outsides: (Outside | null)[] = []
+  private readonly burning = new Set<number>()
   private readonly eyes = new Matrix4()
   private readonly stand = new Matrix4()
   private readonly lift = new Matrix4()
@@ -191,13 +203,16 @@ export class Stage {
     const dyes = newDyes()
     const things = thingMaterial(HARD, air, this.lit, dyes)
     this.view = new ViewModel(things, steelMaterial(air, this.lit, true, HARD), dyes)
-    this.first = new FirstPerson(shellShape(), things)
+    this.first = new FirstPerson()
     this.witness = new Witness(story)
     this.cast = new Cast(story, this.witness)
+    this.blaze = new Blaze(this.screen.behind, (material) => inWorld(material, air, this.lit, false))
+    scene.add(this.blaze.world)
+    front.add(this.blaze.front)
     this.flash = new Puffs(air, detail, 24)
     const sun = new SunLight(new Color(...mood.sunlight), Math.PI)
     sun.position.set(...mood.sun)
-    inner.add(this.view.root, this.first.root, this.flash.mesh, sun)
+    inner.add(this.view.root, this.first.root, this.blaze.close, this.flash.mesh, sun)
     this.glass = new Lens(canvas, (factor, x, y) => this.zoom(factor, x, y), this.isStill)
     this.above = new OrbitControls(this.camera, canvas)
     Object.assign(this.above, { enableDamping: true, dampingFactor: 0.12, maxPolarAngle: 1.45, minDistance: 160, maxDistance: 9_000, zoomToCursor: true })
@@ -384,12 +399,13 @@ export class Stage {
   private figure(player: number, tick: number, { mode, focus, seesThrough }: Wish, isAbove: boolean, pace: number) {
     const figure = this.figures[player]!
     const pose = this.poses[player] ?? null
-    this.postures[player] = null
+    this.postures[player] = this.outsides[player] = null
     const [first, end] = this.story.spanOf(this.round, player)
     if (!pose || tick < first) return figure.hide()
     const isAlive = pose.alive || tick <= end
     const last = isAlive ? pose : (poseAt(this.recording, this.round, player, end) ?? pose)
     const outside = this.wardrobe instanceof Wardrobe ? this.cast.show(this.wardrobe, this.round, player, last, tick, isAlive ? null : end, this.sideOf(player), this.world.rays) : null
+    this.outsides[player] = outside
     const fall = isAlive || outside ? null : this.fallOf(player, end)
     if (!isAlive && !fall && !outside) return figure.hide()
     const posture = outside?.posture ?? (fall ? fallen(fall, tick) : standing(pose, this.doingOf(player, pose, tick), this.world.rays))
@@ -458,9 +474,7 @@ export class Stage {
     if (!motion || !gun || !hands) return true
     const seat = seatAt(recording, player, tick)
     const before = poseAt(recording, this.round, player, tick - LAGGING) ?? pose
-    const seconds = recording.ticksPerSecond
-    first.show({ motion, gun, hands }, eyes, seat, leanOf(pose, before, this.isStill ? null : moves.landed), this.witness.deedsOf(this.round, player, pose, tick, factsOf(pose.weapon).hold === 'throw'),
-      moves.shells.map(({ since, seed }) => ({ since: since / seconds, seed })))
+    first.show({ motion, gun, hands }, eyes, seat, leanOf(pose, before, this.isStill ? null : moves.landed), this.witness.deedsOf(this.round, player, pose, tick, factsOf(pose.weapon).hold === 'throw'))
     first.root.visible = this.isArmed = true
     this.muzzle.copy(first.muzzle)
     this.focal((2 * Math.atan(Math.tan((seat.fov / 2) * RADIANS) * 0.75)) / RADIANS)
@@ -501,7 +515,7 @@ export class Stage {
       this.isArmed = true
     }
     this.flash.begin(tick)
-    if (facts.hold === 'zap' || !facts.spare) return
+    if (facts.hold === 'zap' || !facts.spare || (this.hearth && !this.view.root.visible)) return
     const at = this.muzzle.clone().applyMatrix4(this.eyes)
     for (const [index, { since, seed }] of shells.entries()) {
       if (since < 1 || since > WISP || index > 2) continue
@@ -518,6 +532,58 @@ export class Stage {
     }
     this.flash.add('glow', at.x, at.y, at.z, size * 2.5, 0, [4.2, 1.6, 0.34], bright * 0.2, 0)
     for (const side of ['uAbove', 'uBelow'] as const) this.lit[side].value.add(new Color(0.62, 0.4, 0.14).multiplyScalar(bright))
+  }
+
+  private get hearth() {
+    return this.wardrobe instanceof Wardrobe ? this.wardrobe.hearth : null
+  }
+
+  private gripFor(player: number, isOwn: boolean): Grip | null {
+    if (!isOwn) {
+      const outside = this.outsides[player]
+      return outside?.gun ? (hold) => gripOf(outside.names, outside.world, hold)?.premultiply(outside.at) ?? null : null
+    }
+    if (!this.first.root.visible) return null
+    const wider = Math.tan((this.camera.fov / 2) * RADIANS) / Math.tan((this.close.fov / 2) * RADIANS)
+    return (hold, isShell) => {
+      const grip = this.first.grip(hold)
+      if (!grip || !isShell) return grip && grip.premultiply(this.eyes)
+      grip.premultiply(this.lift)
+      grip.elements[13] *= wider
+      grip.elements[14] *= wider
+      return grip.premultiply(this.stand)
+    }
+  }
+
+  private placeAt(player: number, isOwn: boolean, tick: number): Matrix4 {
+    const pose = poseAt(this.recording, this.round, player, tick)!
+    if (!isOwn) return new Matrix4().makeRotationZ(pose.yaw * RADIANS).setPosition(pose.x, pose.y, pose.z)
+    const eyes = eyesOf(pose)
+    const { pitch, yaw, roll } = this.isStill ? STILL : this.jolt(player, pose, eyes, tick)
+    return standAt(pose.pitch + pitch, pose.yaw + yaw, roll, eyes)
+  }
+
+  private burn(tick: number, isInside: boolean) {
+    const { blaze, burning, focus, hearth, poses, recording, round, story, wardrobe } = this
+    blaze.begin(hearth, this.lit)
+    burning.clear()
+    for (const { tick: at, player } of hearth ? story.shotsIn(round, this.world.rays) : []) {
+      if (at > tick) break
+      const since = (tick - at) / recording.ticksPerSecond
+      const [pose, now] = [poseAt(recording, round, player, at), poses[player]]
+      if (since > BURNING || !pose || !now) continue
+      const item = (wardrobe as Wardrobe).itemOf(heldOf(pose), pose.skin, pose.load)
+      if (!item || !blaze.has(item)) continue
+      const isOwn = isInside && player === focus
+      const grip = now.alive && tick - at <= now.drawn ? this.gripFor(player, isOwn) : null
+      if (grip) burning.add(player)
+      const left = this.witness.deedsOf(round, player, pose, at, false).shot?.left ?? 0
+      blaze.fire({ key: `${isOwn}/${round}/${player}/${at}`, item, view: isOwn ? 'hands' : 'body', isLeft: left % 2 === 1, isSilenced: pose.silenced, since, seed: at * 10 + player, floor: pose.z }, grip, (later) => {
+        const before = this.placeAt(player, isOwn, Math.min(tick, at + later * recording.ticksPerSecond))
+        return before.multiply((isOwn ? this.stand.clone() : this.placeAt(player, false, tick)).invert())
+      })
+    }
+    blaze.end()
   }
 
   private aim(at: Vector3, yaw: number, pitch: number, roll = 0) {
@@ -576,9 +642,7 @@ export class Stage {
   }
 
   private raise({ pitch, yaw, roll, gun: [down, aside] }: Jolt, eyes: Vector3) {
-    const { ahead, left, up } = aimOf(yaw, pitch)
-    const tilt = new Matrix4().makeRotationAxis(ahead, -roll * RADIANS)
-    this.stand.makeBasis(ahead, left.applyMatrix4(tilt), up.applyMatrix4(tilt)).setPosition(eyes)
+    this.stand.copy(standAt(pitch, yaw, roll, eyes))
     const share = Math.tan((this.handsFov / 2) * RADIANS) / Math.tan((this.fov / 2) * RADIANS)
     this.lift.identity()
     this.lift.elements[1] = Math.tan(aside * RADIANS) * share
@@ -752,7 +816,8 @@ export class Stage {
       this.ready()
       this.ready = null
     }
-    this.effects.update({ round, tick, poses: this.poses, muzzleOf: (player) => this.muzzleOf(player, isInside), focus, eye: this.camera.position, isInside, isAbove })
+    this.burn(tick, isInside)
+    this.effects.update({ round, tick, poses: this.poses, burning: this.burning, muzzleOf: (player) => this.muzzleOf(player, isInside), focus, eye: this.camera.position, isInside, isAbove })
     this.effects.finish(this.camera)
     this.lighten(round, tick)
     this.overlay(isInside, pose, tick, end)
@@ -873,6 +938,7 @@ export class Stage {
     this.isGone = true
     if (this.wardrobe && this.wardrobe !== 'opening') this.wardrobe.close()
     this.first.dispose()
+    this.blaze.dispose()
     this.worker?.terminate()
     this.resize.disconnect()
     this.canvas.ownerDocument.removeEventListener('keydown', this.press)

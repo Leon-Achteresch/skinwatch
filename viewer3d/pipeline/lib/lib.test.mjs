@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { packClips } from './clippack.mjs'
+import { fireBook, holdsOf, lastsOf } from './fire.mjs'
 import { halve } from './halve.mjs'
 import { bodyClips, moveClips, sharedEnds } from './replay.mjs'
 import { stickerSpots } from './stickers.mjs'
@@ -87,4 +88,37 @@ test('wählt die Bewegungen des Körpers und kürzt ihre Namen', () => {
   assert.deepEqual(short(bodyClips(files, 'weapon_ak47', 'weapons/models/ak47/weapon_rif_ak47.vmdl')), ['idle', 'reload_crouch', 'shoot'])
   assert.deepEqual(short(bodyClips(files, 'weapon_c4', 'weapons/models/c4/weapon_c4.vmdl')), ['planting', 'idle', 'draw'])
   assert.deepEqual(moveClips(files).map(([name, clips]) => [name, short(clips)]), [['rifle', ['run_ne']], ['pistol', []], ['knife', ['frontstab_crouching']], ['shared', ['death_chest_a', 'defuse_enter_rifle']]])
+})
+
+test('macht aus Schussclip und Effektdateien ein Feuerbuch', () => {
+  const literal = (value) => ({ m_nType: 'PF_TYPE_LITERAL', m_flLiteralValue: value })
+  const files = {
+    'anims/shoot1.vnmclip': { m_events: [
+      { _class: 'CNmParticleEvent', m_hParticleSystem: 'particles/flash.vpcf', m_config: 'fps', m_tags: 'unsilenced', m_flStartTime: { m_flValue: 0.125 } },
+      { _class: 'CNmSoundEvent' },
+    ] },
+    'particles/flash.vpcf': {
+      m_controlPointConfigurations: [{ m_name: 'fps', m_drivers: [{ m_attachmentName: 'muzzle_flash' }, { m_iControlPoint: 3, m_vecOffset: [1, 0, 0] }] }],
+      m_Children: [{ m_ChildRef: 'particles/spark.vpcf' }, { m_ChildRef: 'particles/off.vpcf', m_bDisableChild: true }],
+      m_PreEmissionOperators: [{ _class: 'C_OP_ChooseRandomChildrenInGroup', m_flNumberOfChildren: literal(2) }],
+    },
+    'particles/spark.vpcf': {
+      m_nMaxParticles: 8, m_flConstantRadius: 2, m_nGroupID: 1,
+      m_Emitters: [{ m_nParticlesToEmit: literal(6), m_nMaxEmittedPerFrame: 2 }],
+      m_Initializers: [{ _class: 'C_INIT_InitFloat', m_nOutputField: 1, m_InputValue: { m_nType: 'PF_TYPE_RANDOM_UNIFORM', m_flRandomMin: 0.1, m_flRandomMax: 0.4 } }, { _class: 'C_INIT_Unknown' }],
+      m_Operators: [{ _class: 'C_OP_BasicMovement', m_Gravity: [0, 0, -600] }],
+      m_Renderers: [{ _class: 'C_OP_RenderSprites', m_vecTexturesInput: [{ m_hTexture: 'materials/fire.vtex' }], m_nOutputBlendMode: 'PARTICLE_OUTPUT_BLEND_MODE_ADD' }],
+    },
+    'particles/off.vpcf': {},
+  }
+  const book = fireBook([['gun', { hands: [['shoot1', 'anims/shoot1.vnmclip'], ['reload', 'anims/reload.vnmclip']] }]], (wanted) => wanted.map((file) => [file, files[file]]))
+  assert.deepEqual(book.guns, { gun: { hands: { shoot1: [{ effect: 'flash', hold: 'muzzle_flash', wait: 0.125, tag: 'unsilenced', points: { 3: [1, 0, 0] }, lasts: 0.4 }] } } })
+  assert.deepEqual(book.systems.flash, { pick: [[1, 2]], kids: ['spark'] })
+  assert.deepEqual(book.systems.spark, {
+    group: 1, most: 8, count: 6, pace: [2, 0.0167], radius: 2, start: [{ do: 'set', what: 'life', to: { from: 0.1, to: 0.4 } }],
+    run: [{ do: 'move', drag: 0, fall: [0, 0, -600] }], draw: [{ draw: 'sprite', sheet: 'fire', isAdded: true, power: 1 }],
+  })
+  assert.deepEqual(book.sheets, ['materials/fire.vtex'])
+  assert.equal(lastsOf({ long: { draw: [{}], wait: 1, start: [{ do: 'set', what: 'life', to: 9 }] } }, 'long'), 3)
+  assert.deepEqual(holdsOf({ attachments: [[{ key: 'muzzle_flash', value: { m_influenceNames: ['tip'], m_vInfluenceOffsets: [[1, 2, 3]], m_vInfluenceRotations: [[0, 0, 0, 1]] } }, { key: 'stattrak' }]] }), { muzzle_flash: { bone: 'tip', at: [1, 2, 3], turn: [0, 0, 0, 1] } })
 })

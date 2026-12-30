@@ -41,10 +41,11 @@ static class Extract
                     {
                         "texture" => Picture(resource, output),
                         "material" => WriteJson(output, MaterialJson(resource)),
-                        "kv" => WriteJson(output, Kv(((BinaryKV3)resource.DataBlock!).Data)),
+                        "kv" => WriteJson(output, Kv(resource.DataBlock is KeyValuesOrNTRO other ? other.Data : ((BinaryKV3)resource.DataBlock!).Data)),
                         "model" => ModelFiles(resource, loader, output),
                         "attachments" => WriteJson(output, Attachments(resource, loader)),
                         "clip" => WriteJson(output, Clip(resource, loader)),
+                        "sheet" => Sheet((Texture)resource.DataBlock!, output),
                         _ => throw new ArgumentException("unknown kind " + kind),
                     };
                 }
@@ -83,6 +84,25 @@ static class Extract
         var path = Path.ChangeExtension(output, isExr ? ".exr" : ".png");
         File.WriteAllBytes(path, data);
         return path;
+    }
+
+    static string Sheet(Texture texture, string output)
+    {
+        var frames = new JsonArray();
+        foreach (var sequence in texture.GetSpriteSheetData()?.Sequences ?? [])
+        {
+            var row = new JsonArray();
+            foreach (var frame in sequence.Frames)
+            {
+                var image = frame.Images[0];
+                row.Add(new JsonArray(image.UncroppedMin.X, image.UncroppedMin.Y, image.UncroppedMax.X, image.UncroppedMax.Y, image.CroppedMin.X, image.CroppedMin.Y, image.CroppedMax.X, image.CroppedMax.Y, frame.DisplayTime));
+            }
+            frames.Add(new JsonObject { ["frames"] = row });
+        }
+        using var bitmap = texture.GenerateBitmap();
+        using var file = File.Create(Path.ChangeExtension(output, ".png"));
+        bitmap.Encode(file, SkiaSharp.SKEncodedImageFormat.Png, 100);
+        return WriteJson(output, new JsonObject { ["width"] = texture.Width, ["height"] = texture.Height, ["format"] = texture.Format.ToString(), ["flags"] = texture.Flags.ToString(), ["sequences"] = frames });
     }
 
     static JsonObject MaterialJson(Resource resource)
