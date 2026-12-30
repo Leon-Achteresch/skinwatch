@@ -96,17 +96,20 @@ test('without a look there are ideas to ask the AI for', async () => {
 test('a new look is announced and opens from there', async () => {
   const user = userEvent.setup()
   const { mock } = renderWithBackend(<App />)
+  const openFrom = async (text: string) => {
+    const note = (await screen.findByText(text)).closest<HTMLElement>('[role=status]')!
+    expect(note).toBeVisible()
+    await user.click(within(note).getByRole('button', { name: 'Ansehen' }))
+  }
   expect(await screen.findByRole('img', { name: '1 noch nicht bewertet' })).toBeInTheDocument()
   const skins = [{ name: 'AWP | Neo-Noir (Field-Tested)', floatValue: null, paintSeed: null, stickers: [] }]
   await act(async () => void (await mock.call('save_look', { look: { id: null, name: 'Ganz neu', note: null, author: 'Claude', skins } })))
-  expect(await screen.findByText('Claude schlägt vor: Ganz neu')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Ansehen' }))
+  await openFrom('Claude schlägt vor: Ganz neu')
   expect(await screen.findByRole('heading', { name: 'Ganz neu' })).toBeVisible()
   await user.click(screen.getByRole('radio', { name: /Pink und Schwarz/ }))
   const { id } = (await mock.call('list_looks')).find(({ name }) => name === 'Ganz neu')!
   await act(async () => void (await mock.call('save_look', { look: { id, name: 'Noch besser', note: null, author: 'Claude', skins } })))
-  expect(await screen.findByText('Claude schlägt vor: Noch besser')).toBeVisible()
-  await user.click(screen.getAllByRole('button', { name: 'Ansehen' }).at(-1)!)
+  await openFrom('Claude schlägt vor: Noch besser')
   expect(await screen.findByRole('heading', { name: 'Noch besser' })).toBeVisible()
   history.replaceState(null, '', '/')
 })
