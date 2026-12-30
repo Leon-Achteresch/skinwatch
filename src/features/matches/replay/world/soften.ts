@@ -14,6 +14,7 @@ const SHADY = 0.2
 const SUNLIT = 0.5
 const SLOTS = 2 ** 19
 const PER = 7
+const MOST = 400
 
 const clearly = (sun: number) => 255 * Math.min(1, Math.max(0, (sun / 255 - SHADY) / (SUNLIT - SHADY)))
 
@@ -106,7 +107,8 @@ export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>
     for (let cell = 0; cell < 27; cell++) {
       const slot = slotOf(cx + (cell % 3) - 1, cy + (((cell / 3) | 0) % 3) - 1, cz + ((cell / 9) | 0) - 1)
       const end = starts[slot + 1]!
-      for (let other = starts[slot]!; other < end; other++) {
+      const step = Math.ceil((end - starts[slot]!) / MOST) || 1
+      for (let other = starts[slot]!; other < end; other += step) {
         const from = other * PER
         const px = packed[from]! - x
         const py = packed[from + 1]! - y
@@ -116,12 +118,12 @@ export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>
         const oy = packed[from + 4]!
         const oz = packed[from + 5]!
         if (ox * fx + oy * fy + oz * fz < WIDE) continue
-        const share = packed[from + 6]!
+        const share = packed[from + 6]! * step
         nx += ox * share
         ny += oy * share
         nz += oz * share
         sum += share
-        crowd++
+        crowd += step
       }
     }
     const length = Math.sqrt(nx * nx + ny * ny + nz * nz)
@@ -155,7 +157,8 @@ export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>
     for (let cell = 0; cell < 27; cell++) {
       const slot = slotOf(cx + (cell % 3) - 1, cy + (((cell / 3) | 0) % 3) - 1, cz + ((cell / 9) | 0) - 1)
       const end = starts[slot + 1]!
-      for (let other = starts[slot]!; other < end; other++) {
+      const step = Math.ceil((end - starts[slot]!) / MOST) || 1
+      for (let other = starts[slot]!; other < end; other += step) {
         const from = other * PER
         const px = packed[from]! - x
         const py = packed[from + 1]! - y
@@ -168,7 +171,7 @@ export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>
         const same = ox * fx + oy * fy + oz * fz
         if (same < alike) continue
         const near = 1 - far * fade
-        const share = packed[from + 6]! * near * near
+        const share = packed[from + 6]! * step * near * near
         if (same >= level) {
           nx += ox * share
           ny += oy * share

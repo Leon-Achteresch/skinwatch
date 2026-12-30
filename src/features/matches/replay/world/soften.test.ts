@@ -87,3 +87,22 @@ test('a flat wall is not marked as broken', () => {
   soften(lit)
   expect(lit.skin.some((value, at) => at % 4 === 3 && value & CALM)).toBe(false)
 })
+
+test('very dense spots come out like sparse ones', () => {
+  const [sparse, dense] = [wall(0.5), wall(0.5)]
+  const { length } = dense.index
+  const repeated = <T extends Float32Array | Int8Array | Uint8Array>(all: T, Kind: new (size: number) => T) => {
+    const out = new Kind(all.length * 30)
+    for (let copy = 0; copy < 30; copy++) out.set(all, copy * all.length)
+    return out
+  }
+  const crowded = {
+    position: repeated(dense.position, Float32Array),
+    normal: repeated(dense.normal, Int8Array),
+    light: repeated(dense.light, Uint8Array),
+    index: Uint32Array.from({ length: length * 30 }, (_, at) => at),
+  }
+  soften(sparse)
+  soften(crowded)
+  for (let at = 0; at < sparse.light.length; at++) expect(Math.abs(sparse.light[at]! - crowded.light[at]!)).toBeLessThan(26)
+})
