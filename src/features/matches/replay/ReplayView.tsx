@@ -11,7 +11,7 @@ import { cx } from '@/lib/cx'
 import { usePlatform } from '@/lib/platform'
 import { useReplay, useWornSkins } from '@/lib/queries'
 import { type Clip, highlightsOf, mistakesOf, notesOf, percent, verdictOf } from '../highlights'
-import { mapName, useMapPicture, useMapPlaces, useWalls, useWorld } from '../maps'
+import { mapName, useMapPicture, useMapPlaces, useWalls, useWorld, viewerPage } from '../maps'
 import { type Scene, scenesOf, SIDE_FILL, sideOf, TICKS } from '../model'
 import { decode, type Pose, type Recording, type Skin, wornBy } from './decode'
 import { Arms, Banner, Chance, Defusing, Feed, NamePlate, PLACES, Scoreboard, Squad, squadOf, Vitals } from './hud/Hud'
@@ -174,6 +174,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     let next: Stage | null = null
     try {
       next = new Stage(canvas.current!, story, card.me, isSmall)
+      void next.furnish(viewerPage())
     } catch {
       setFailed(true)
     }

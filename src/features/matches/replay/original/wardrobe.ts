@@ -51,9 +51,12 @@ export type Closeness = 'near' | 'far'
 
 const NAMED: Record<string, string> = { Splittergranate: 'weapon_hegrenade', Blendgranate: 'weapon_flashbang', Rauchgranate: 'weapon_smokegrenade', Köder: 'weapon_decoy', Bombe: 'weapon_c4' }
 const [T_KNIFE, MOLOTOV] = [59, 46]
-const SIZES = { near: { paint: 2048, glove: 1024, picture: 2048 }, far: { paint: 512, glove: 256, picture: 512 } } as const
-const KEPT = { near: 6, far: 40 } as const
+const LARGE = { near: { paint: 2048, glove: 1024, picture: 2048 }, far: { paint: 512, glove: 256, picture: 512 } } as const
+const SMALL = { near: { paint: 1024, glove: 512, picture: 1024 }, far: { paint: 256, glove: 256, picture: 256 } } as const
+const KEPT = { near: 14, far: 40 } as const
 const FRESH = 60
+
+const keyOf = (item: string, skin: Skin | null) => `${item}/${skin ? `${skin.paint}/${skin.seed}/${skin.wear}` : ''}`
 
 class Shelf<T extends { dispose: () => void }> {
   private readonly all = new Map<string, { value: T | null; used: number }>()
@@ -86,8 +89,12 @@ class Shelf<T extends { dispose: () => void }> {
     return null
   }
 
-  has(key: string) {
+  misses(key: string) {
     return this.lost.has(key)
+  }
+
+  get isBusy() {
+    return [...this.all.values()].some(({ value }) => !value)
   }
 
   private sweep() {
@@ -114,7 +121,7 @@ export class Wardrobe {
   private readonly shelves = { near: new Shelf<Dressed>(KEPT.near), far: new Shelf<Dressed>(KEPT.far) }
   private isGone = false
 
-  static async open(address: string, renderer: WebGLRenderer, light: (material: MeshPhysicalMaterial, isClose: boolean) => Material): Promise<Wardrobe> {
+  static async open(address: string, renderer: WebGLRenderer, light: (material: MeshPhysicalMaterial, isClose: boolean) => Material, isSmall: boolean): Promise<Wardrobe> {
     const page = await fetch(address)
     const version = /data-version="(\w*)"/.exec(page.ok ? await page.text() : '')?.[1]
     readFrom(new URL('.', address).href, version || undefined)
@@ -123,12 +130,13 @@ export class Wardrobe {
       loadIndex(), readData<Gear>('replay/gear.json'), readData<Agents>('agents.json'),
       readData<Record<string, ArmsSkeleton>>('firstperson/weapon_skeletons.json'), readData<Record<string, ArmsSkeleton>>('firstperson/arms_models.json'),
     ])
-    return new Wardrobe(renderer, light, index, gear, agents, skeletons, arms)
+    return new Wardrobe(renderer, light, isSmall ? SMALL : LARGE, index, gear, agents, skeletons, arms)
   }
 
   private constructor(
     private readonly renderer: WebGLRenderer,
     private readonly light: (material: MeshPhysicalMaterial, isClose: boolean) => Material,
+    private readonly sizes: typeof LARGE | typeof SMALL,
     private readonly index: CatalogIndex,
     private readonly gear: Gear,
     private readonly agents: Agents,
@@ -139,10 +147,23 @@ export class Wardrobe {
     this.byName = new Map(Object.entries(index.items).map(([item, { displayName }]) => [displayName, item]))
   }
 
+  isMissing(item: string, skin: Skin | null, near: Closeness) {
+    return this.motions.get(item) === 'missing' || this.shelves[near].misses(keyOf(item, skin))
+  }
+
+  get isBusy() {
+    return this.shelves.near.isBusy
+  }
+
+  itemBy(index: number): string | null {
+    const has = <T extends { index?: number; defindex?: number }>(all: Record<string, T>) => Object.entries(all).find(([, { index: one, defindex: two }]) => (one ?? two) === index)?.[0]
+    return has(this.gear.items) ?? has(this.index.items) ?? null
+  }
+
   itemOf(name: string, skin: Skin | null, load: readonly number[]): string | null {
     const found = skin && this.find.byIndex(skin.item, skin.paint)
     if (found) return found.item
-    if (skin) return Object.entries(this.index.items).find(([, { defindex }]) => defindex === skin.item)?.[0] ?? null
+    if (skin) return this.itemBy(skin.item)
     if (name === 'Messer') return load.includes(T_KNIFE) ? 'weapon_knife_t' : 'weapon_knife'
     if (name === 'Brandgranate') return load.includes(MOLOTOV) ? 'weapon_molotov' : 'weapon_incgrenade'
     return NAMED[name] ?? this.byName.get(name) ?? null
@@ -160,8 +181,7 @@ export class Wardrobe {
   }
 
   weapon(item: string, skin: Skin | null, near: Closeness): Dressed | null {
-    const key = `${item}/${skin ? `${skin.paint}/${skin.seed}/${skin.wear}` : ''}`
-    return this.shelves[near].take(key, () => this.dressWeapon(item, skin, near))
+    return this.shelves[near].take(keyOf(item, skin), () => this.dressWeapon(item, skin, near))
   }
 
   hands(agent: number, gloves: Skin | null): Dressed | null {
@@ -179,7 +199,7 @@ export class Wardrobe {
 
   private textures(near: Closeness) {
     const kept: (() => void)[] = []
-    const source = new TextureSource(this.renderer, kept, () => this.isGone, SIZES[near].picture)
+    const source = new TextureSource(this.renderer, kept, () => this.isGone, this.sizes[near].picture)
     const load: LoadTexture = (path, srgb, wrap) => (path.endsWith('.exr') ? source.exr(path) : source.load(path, srgb, wrap))
     return { load, drop: () => kept.splice(0).forEach((dispose) => dispose()) }
   }
@@ -193,7 +213,7 @@ export class Wardrobe {
   private async paint(paint: Paint, item: WeaponItem, skin: Skin, near: Closeness, kept: LoadTexture): Promise<WeaponFinish> {
     const inputs = this.textures(near)
     const [composite, normal, glitter] = await Promise.all([
-      WeaponComposite.create(this.renderer, paint.passes, inputs.load, { size: SIZES[near].paint, compact: true }),
+      WeaponComposite.create(this.renderer, paint.passes, inputs.load, { size: this.sizes[near].paint, compact: true }),
       paint.normal ? kept(paint.normal, false) : null,
       paint.glitter ? kept(paint.glitter, false) : null,
     ])
@@ -248,11 +268,12 @@ export class Wardrobe {
       const own = this.arms[dataPath(worn.model).replace(/\.glb$/, '.vmdl')] ?? (await readData<ArmsSkeleton>('firstperson/arms.json'))
       const inputs = this.textures('near')
       const [finishes, shapes] = await Promise.all([
-        gloveFinishes(this.renderer, worn, inputs.load, SIZES.near.glove),
+        gloveFinishes(this.renderer, worn, inputs.load, this.sizes.near.glove),
         this.shapesOf(worn.model, worn.drawCalls, worn.model, (mesh, call) => mesh.includes('viewmodel') && /glove_\w+_(left|right)\.vmat$|bare_arm/.test(call.material)),
       ])
-      for (const finish of [finishes.left, finishes.right]) {
-        finish.update(this.renderer, gloves.wear, gloves.seed)
+      const pair = [finishes.left, finishes.right]
+      for (const finish of pair) finish.update(this.renderer, gloves.wear, gloves.seed)
+      for (const finish of pair) {
         finish.settle()
         this.light(finish.material, true)
         ends.push(() => finish.dispose())
@@ -293,7 +314,7 @@ export class Wardrobe {
           if (!(node instanceof Mesh) || /holster/.test(node.name + (node.parent?.name ?? ''))) return
           const { mesh, call } = (node.userData.drawCall ?? {}) as { mesh?: string; call?: DrawCall }
           if (!mesh || !call || !wants(mesh, call)) return
-          const geometry = node.geometry as BufferGeometry
+          const geometry = (node.geometry as BufferGeometry).clone()
           if (mesh === 'body_hd' && LOOSE_PIECES.test(`${key.split('/')[0]}|`)) removeDetachedIslands(geometry)
           geometry.applyMatrix4(node.matrixWorld)
           mend?.(geometry)

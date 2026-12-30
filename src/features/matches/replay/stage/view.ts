@@ -74,6 +74,8 @@ function basis(ahead: Vector3, thumbward: Vector3, at: Vector3): Matrix4 {
 const eased = (from: number, to: number, value: number) => smooth(from, to, value)
 const bump = (from: number, top: number, to: number, value: number) => smooth(from, top, value) * (1 - smooth(top, to, value))
 
+export const shellShape = () => new Sculpt().rod([-0.55, 0, 0], [0.35, 0, 0], 0.19, BRASS, 0.19, 10).rod([0.35, 0, 0], [0.6, 0, 0], 0.19, BRASS, 0.12, 10).build()
+
 export class ViewModel {
   readonly root = new Group()
   private readonly gun = new Group()
@@ -99,7 +101,7 @@ export class ViewModel {
     this.second = mesh(steel.material)
     this.hands = [mesh(), mesh()]
     this.arms = [mesh(), mesh()]
-    const shell = new Sculpt().rod([-0.55, 0, 0], [0.35, 0, 0], 0.19, BRASS, 0.19, 10).rod([0.35, 0, 0], [0.6, 0, 0], 0.19, BRASS, 0.12, 10).build()
+    const shell = shellShape()
     this.shells = Array.from({ length: 5 }, () => {
       const made = mesh()
       made.geometry = shell

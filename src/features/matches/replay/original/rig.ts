@@ -105,8 +105,9 @@ export class Binding {
     return over < 0 ? out : out.premultiply(turnOf(pose, over, two).conjugate())
   }
 
-  place(world: Pose) {
-    const { posed, rest, bind, back, order, sources, twists, aims, palette, skeleton: { parents } } = this
+  place(world: Pose, without?: string) {
+    const { posed, rest, bind, back, order, sources, twists, aims, palette, skeleton: { parents, bones } } = this
+    const gone = without ? bones.indexOf(without) : -1
     const matrices = palette.boneMatrices!
     for (const bone of order) {
       const at = bone * STRIDE
@@ -138,6 +139,10 @@ export class Binding {
       attach(lone, 0, posed, bone * STRIDE, back, bone * STRIDE)
       const [px, py, pz, x, y, z, w] = lone as unknown as [number, number, number, number, number, number, number]
       const at = bone * 16
+      if (bone === gone) {
+        matrices.fill(0, at, at + 16)
+        continue
+      }
       matrices[at] = 1 - 2 * (y * y + z * z)
       matrices[at + 1] = 2 * (x * y + z * w)
       matrices[at + 2] = 2 * (x * z - y * w)

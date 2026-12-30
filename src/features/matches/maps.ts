@@ -32,9 +32,10 @@ export const mapName = (map: string) => {
   return NAMES[map] ?? bare.charAt(0).toUpperCase() + bare.slice(1).replaceAll('_', ' ')
 }
 
+export const viewerPage = async () => new URL((await call('viewer_link')).url, location.href).href
+
 async function load(file: string): Promise<Response> {
-  const { url } = await call('viewer_link')
-  const response = await fetch(new URL(`maps/${file}`, new URL(url, location.href)))
+  const response = await fetch(new URL(`maps/${file}`, await viewerPage()))
   if (!response.ok) throw new Error(file)
   return response
 }

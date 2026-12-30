@@ -1,10 +1,13 @@
-import { ACESFilmicToneMapping, Color, CustomBlending, GridHelper, Matrix4, OneFactor, PCFShadowMap, PerspectiveCamera, PMREMGenerator, PointLight, Scene, type Texture, Vector3, WebGLRenderer, ZeroFactor } from 'three'
+import { ACESFilmicToneMapping, Color, CustomBlending, GridHelper, Matrix4, type MeshPhysicalMaterial, OneFactor, OneMinusSrcAlphaFactor, PCFShadowMap, PerspectiveCamera, PMREMGenerator, PointLight, Scene, SrcAlphaFactor, type Texture, Vector3, WebGLRenderer, ZeroFactor } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { SunLight } from 'three/addons/lights/SunLight.js'
 import type { MatchReport } from '@/bindings/MatchReport'
 import { markOf, PLAIN, readCrosshair } from '../crosshair'
-import { crosshairAt, glovesAt, type Pose, poseAt, type Recording, type Skin } from '../decode'
-import { newAround, newDyes, thingMaterial } from '../world/shading'
+import { agentAt, crosshairAt, glovesAt, type Pose, poseAt, type Recording, seatAt, type Skin } from '../decode'
+import { Witness } from '../original/deeds'
+import { FirstPerson, leanOf } from '../original/first'
+import { Wardrobe } from '../original/wardrobe'
+import { inWorld, newAround, newDyes, thingMaterial } from '../world/shading'
 import { newSky } from '../world/sky'
 import type { News, Task } from '../world/worker'
 import { World } from '../world/world'
@@ -20,7 +23,7 @@ import { Screen } from './screen'
 import { floorOf } from './spread'
 import { lastBefore, type Story } from './story'
 import { steelMaterial } from './steel'
-import { type Moves, ViewModel } from './view'
+import { type Moves, shellShape, ViewModel } from './view'
 
 export type CameraMode = 'eyes' | 'follow' | 'fly' | 'above'
 
@@ -70,6 +73,11 @@ const WIDE = 0.72
 const BEHIND = Math.hypot(112, 22)
 const INSIDE = 34
 const DOLLY = 12
+const PATIENCE = 9_000
+const LAGGING = 6
+const AGENTS = { t: 5036, ct: 5037 } as const
+const HARD = { blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: ZeroFactor } as const
+const CLEAR = { ...HARD, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor } as const
 const FLIGHT = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight'])
 
 const nearest = (from: number, to: number, share: number) => from + (to - from) * share
@@ -102,6 +110,16 @@ export class Stage {
   private readonly figures: Figure[]
   private readonly effects: Effects
   private readonly view: ViewModel
+  private readonly first: FirstPerson
+  private readonly witness: Witness
+  private readonly eyes = new Matrix4()
+  private readonly muzzle = new Vector3()
+  private wardrobe: Wardrobe | 'opening' | null = null
+  private ready: (() => void) | null = null
+  private isArmed = false
+  private isGone = false
+  private patience = 0
+  private handsFov = FOV_HANDS
   private readonly flash: Puffs
   private readonly light = new PointLight(0xffc27a, 0, 420, 1.6)
   private readonly lit = newAround()
@@ -156,13 +174,15 @@ export class Stage {
     this.effects = new Effects(air, detail, this.story, (x, y, z, into) => this.world.around(x, y, z, into), mood.sun, this.screen.behind)
     scene.add(this.effects.group, this.light)
     front.add(this.effects.front)
-    const solid = { blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: ZeroFactor } as const
     const dyes = newDyes()
-    this.view = new ViewModel(thingMaterial(solid, air, this.lit, dyes), steelMaterial(air, this.lit, true, solid), dyes)
+    const things = thingMaterial(HARD, air, this.lit, dyes)
+    this.view = new ViewModel(things, steelMaterial(air, this.lit, true, HARD), dyes)
+    this.first = new FirstPerson(shellShape(), things)
+    this.witness = new Witness(story)
     this.flash = new Puffs(air, detail, 24)
     const sun = new SunLight(new Color(...mood.sunlight), Math.PI)
     sun.position.set(...mood.sun)
-    inner.add(this.view.root, this.flash.mesh, sun)
+    inner.add(this.view.root, this.first.root, this.flash.mesh, sun)
     this.glass = new Lens(canvas, (factor, x, y) => this.zoom(factor, x, y), this.isStill)
     this.above = new OrbitControls(this.camera, canvas)
     Object.assign(this.above, { enableDamping: true, dampingFactor: 0.12, maxPolarAngle: 1.45, minDistance: 160, maxDistance: 9_000, zoomToCursor: true })
@@ -238,7 +258,7 @@ export class Stage {
     screen.resize(clientWidth * sharp, clientHeight * sharp)
     screen.hasExtras = pace.look.hasExtras
     this.camera.aspect = this.close.aspect = clientWidth / clientHeight
-    this.close.fov = this.widened(FOV_HANDS)
+    this.close.fov = this.widened(this.handsFov)
     this.close.updateProjectionMatrix()
     this.camera.updateProjectionMatrix()
   }
@@ -264,16 +284,17 @@ export class Stage {
         this.falls.clear()
         this.effects.setRays(this.world.rays)
       }
-      const isDone = this.world.isShown && this.world.rays !== null
-      if (isDone) {
+      if (this.world.isShown && this.world.rays !== null) {
         worker.terminate()
         this.renderer.setRenderTarget(this.screen.world)
         this.renderer.compile(this.scene, this.camera)
         this.renderer.compile(this.front, this.camera)
         this.renderer.compile(this.inner, this.close)
         this.renderer.setRenderTarget(null)
+        this.patience = performance.now() + PATIENCE
+        this.ready = () => onProgress({ part: 1, isDone: true, hasFailed: false })
       }
-      onProgress({ part: 'part' in data ? data.part : isDone ? 1 : 0, isDone, hasFailed: false })
+      onProgress({ part: 'part' in data ? data.part : this.ready ? 1 : 0, isDone: false, hasFailed: false })
     }
     worker.postMessage({ map: this.report.map, walls, world } satisfies Task)
   }
@@ -398,15 +419,75 @@ export class Stage {
     }
   }
 
+  async furnish(page: Promise<string>) {
+    this.wardrobe = 'opening'
+    const light = (material: MeshPhysicalMaterial, isClose: boolean) => {
+      if (isClose) Object.assign(material, material.transparent ? CLEAR : HARD)
+      return inWorld(material, this.world.air, this.lit, isClose)
+    }
+    const opened = await page.then((address) => Wardrobe.open(address, this.renderer, light, this.isSmall)).catch(() => null)
+    if (this.isGone) opened?.close()
+    else this.wardrobe = opened
+  }
+
+  private original(player: number, pose: Pose, tick: number, moves: Moves): boolean {
+    const { wardrobe, first, recording, eyes } = this
+    first.root.visible = false
+    if (!wardrobe) return false
+    if (wardrobe === 'opening') return true
+    const item = wardrobe.itemOf(heldOf(pose), pose.skin, pose.load)
+    if (!item || wardrobe.isMissing(item, pose.skin, 'near')) return false
+    const agent = agentAt(recording, player, tick) ?? AGENTS[this.sideOf(player)]
+    const [motion, gun, hands] = [wardrobe.motion(item), wardrobe.weapon(item, pose.skin, 'near'), wardrobe.hands(agent, glovesAt(recording, player, tick))]
+    if (!motion || !gun || !hands) return true
+    const seat = seatAt(recording, player, tick)
+    const before = poseAt(recording, this.round, player, tick - LAGGING) ?? pose
+    const seconds = recording.ticksPerSecond
+    first.show({ motion, gun, hands }, eyes, seat, leanOf(pose, before, this.isStill ? null : moves.landed), this.witness.deedsOf(this.round, player, pose, tick, factsOf(pose.weapon).hold === 'throw'),
+      moves.shells.map(({ since, seed }) => ({ since: since / seconds, seed })))
+    first.root.visible = this.isArmed = true
+    this.muzzle.copy(first.muzzle)
+    this.focal((2 * Math.atan(Math.tan((seat.fov / 2) * RADIANS) * 0.75)) / RADIANS)
+    this.stockUp(wardrobe, player, pose, tick)
+    return true
+  }
+
+  private focal(fov: number) {
+    if (Math.abs(fov - this.handsFov) < 0.01) return
+    this.handsFov = fov
+    this.close.fov = this.widened(fov)
+    this.close.updateProjectionMatrix()
+  }
+
+  private stockUp(wardrobe: Wardrobe, player: number, { load }: Pose, tick: number) {
+    if (wardrobe.isBusy) return
+    const { worn = [], skins = [] } = this.recording
+    for (const index of load) {
+      const skin = worn.findLast(([at, by, , each]) => by === player && at <= tick && each !== null && skins[each]?.item === index)?.[3]
+      const item = wardrobe.itemBy(index)
+      if (!item) continue
+      wardrobe.motion(item)
+      if (!wardrobe.weapon(item, skins[skin ?? -1] ?? null, 'near')) return
+    }
+  }
+
   private hands(player: number, pose: Pose, tick: number) {
     const doing = this.doingOf(player, pose, tick)
     const { facts, sinceShot } = doing
     const moves = this.movesOf(player, pose, tick, doing)
     const { shells } = moves
-    this.view.show(pose, this.holdingOf(player, pose, tick), this.outfitOf(player, pose.helmet), moves)
+    const { ahead, left, up } = aimOf(pose.yaw, pose.pitch)
+    this.eyes.makeBasis(ahead, left, up).setPosition(eyesOf(pose))
+    this.view.root.visible = !this.original(player, pose, tick, moves)
+    if (this.view.root.visible) {
+      this.view.show(pose, this.holdingOf(player, pose, tick), this.outfitOf(player, pose.helmet), moves)
+      this.muzzle.copy(this.view.muzzle)
+      this.focal(FOV_HANDS)
+      this.isArmed = true
+    }
     this.flash.begin(tick)
     if (facts.hold === 'zap' || !facts.spare) return
-    const [at, ahead] = [this.view.muzzle.clone().applyMatrix4(this.view.root.matrix), aimOf(pose.yaw, pose.pitch).ahead]
+    const at = this.muzzle.clone().applyMatrix4(this.eyes)
     for (const [index, { since, seed }] of shells.entries()) {
       if (since < 1 || since > WISP || index > 2) continue
       const drift = at.clone().addScaledVector(ahead, 1 + since * 0.06)
@@ -636,6 +717,10 @@ export class Stage {
 
     this.expose(pace(2.2), isAbove)
     if (isInside) this.hands(focus!, pose!, tick)
+    if (this.ready && (this.isArmed || !isInside || now > this.patience)) {
+      this.ready()
+      this.ready = null
+    }
     this.effects.update({ round, tick, poses: this.poses, muzzleOf: (player) => this.muzzleOf(player, isInside), focus, eye: this.camera.position, isInside, isAbove })
     this.effects.finish(this.camera)
     this.lighten(round, tick)
@@ -648,9 +733,9 @@ export class Stage {
   private muzzleOf(player: number, isInside: boolean): Vector3 | null {
     const pose = this.poses[player]
     if (isInside && player === this.focus) {
-      const { x, y, z } = this.view.muzzle
+      const { x, y, z } = this.muzzle
       const wider = Math.tan((this.camera.fov / 2) * RADIANS) / Math.tan((this.close.fov / 2) * RADIANS)
-      return new Vector3(x, y * wider, z * wider).applyMatrix4(this.view.root.matrix)
+      return new Vector3(x, y * wider, z * wider).applyMatrix4(this.eyes)
     }
     const posture = this.postures[player]
     return pose && posture ? new Vector3(...factsOf(pose.weapon).muzzle).applyMatrix4(posture.gun) : null
@@ -754,6 +839,9 @@ export class Stage {
   }
 
   dispose() {
+    this.isGone = true
+    if (this.wardrobe && this.wardrobe !== 'opening') this.wardrobe.close()
+    this.first.dispose()
     this.worker?.terminate()
     this.resize.disconnect()
     this.canvas.ownerDocument.removeEventListener('keydown', this.press)

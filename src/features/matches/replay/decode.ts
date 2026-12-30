@@ -64,6 +64,7 @@ interface Motion {
   pitch: Float32Array
   duck: Float32Array
   steps: Float32Array
+  way: Float32Array
   taken: Int32Array
 }
 
@@ -101,6 +102,7 @@ export interface Pose {
   vy: number
   vz: number
   steps: number
+  way: number
   drawn: number
 }
 
@@ -268,16 +270,18 @@ function motionOf(track: Track, perSecond: number): Motion {
   const [x, y, z] = [smoothed(track.x, part), smoothed(track.y, part), smoothed(track.z, part)]
   const duck = new Float32Array(frames)
   const steps = new Float32Array(frames)
+  const walked = new Float32Array(frames)
   const taken = new Int32Array(frames)
   for (let frame = 0; frame < frames; frame++) {
     const isDown = (track.flags[frame]! & 2) > 0 ? 1 : 0
     duck[frame] = track.stance ? (track.stance[frame]! >> 4) / 15 : frame ? duck[frame - 1]! + (isDown - duck[frame - 1]!) * 0.45 : isDown
     if (!frame) continue
     const way = part[frame] === part[frame - 1] ? Math.hypot(x[frame]! - x[frame - 1]!, y[frame]! - y[frame - 1]!) : 0
+    walked[frame] = walked[frame - 1]! + way
     steps[frame] = steps[frame - 1]! + way / mix(STRIDES[0], STRIDES[1], Math.min(1, (way * perSecond) / RUN))
     taken[frame] = track.weapon[frame] === track.weapon[frame - 1] ? taken[frame - 1]! : frame
   }
-  track.motion = { x, y, z, yaw: unwound(track.yaw), pitch: unwound(track.pitch), duck, steps, taken }
+  track.motion = { x, y, z, yaw: unwound(track.yaw), pitch: unwound(track.pitch), duck, steps, way: walked, taken }
   return track.motion
 }
 
@@ -343,6 +347,7 @@ export function poseAt({ rounds, frameTicks, weapons, loads, looks, views, ticks
     vy: pace(motion.y),
     vz,
     steps: mix(motion.steps[index]!, motion.steps[next]!, part),
+    way: mix(motion.way[index]!, motion.way[next]!, part),
     drawn: tick - from - motion.taken[index]! * frameTicks,
   }
 }
