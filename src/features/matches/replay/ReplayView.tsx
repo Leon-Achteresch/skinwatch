@@ -10,6 +10,7 @@ import { errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
 import { usePlatform } from '@/lib/platform'
 import { useReplay } from '@/lib/queries'
+import type { Clip } from '../highlights'
 import { mapName, useMapPicture, useMapPlaces, useWalls, useWorld } from '../maps'
 import { type Scene, scenesOf, SIDE_FILL, sideOf, TICKS } from '../model'
 import { decode, type Pose, type Recording } from './decode'
@@ -46,11 +47,18 @@ const isQuiet = () => {
   }
 }
 
+export interface Playlist {
+  kind: 'good' | 'bad'
+  clips: readonly Clip[]
+  at: number
+}
+
 export interface Start {
   round: number
   tick?: number
   player?: number
   quiz?: boolean
+  list?: Playlist
 }
 
 interface Shown {

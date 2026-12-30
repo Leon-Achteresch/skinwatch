@@ -42,6 +42,10 @@ export function clock(seconds: number): string {
 
 const NUMBERS = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 })
 export const decimal = (value: number | null | undefined) => (value == null ? '–' : NUMBERS.format(value))
+export function signed(value: number) {
+  const text = decimal(Math.abs(value))
+  return text === '0' ? text : `${value < 0 ? '−' : '+'}${text}`
+}
 export const measured = (value: number | null | undefined, unit: string) => (value == null ? '–' : `${NUMBERS.format(value)}${unit === '°' ? '' : unit && ' '}${unit}`)
 
 export const toneOf = (score: number | null) => (score === null ? 'text-dim' : score >= 60 ? 'text-accent' : score >= 40 ? 'text-ink' : 'text-warn')

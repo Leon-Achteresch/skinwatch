@@ -7,7 +7,6 @@ import { Card } from '@/components/ui/Display'
 import { cx } from '@/lib/cx'
 import { useMapPlace } from './maps'
 import { clock, GRENADES, secondOf, sideOf } from './model'
-import { PlayerPicker } from './PlayerPicker'
 import { Radar } from './Radar'
 import type { Start } from './replay/ReplayView'
 
@@ -26,7 +25,7 @@ interface Dot {
   tone: string
 }
 
-export function MapTab({ details, player, onShow, onWatch }: { details: MatchDetails; player: number | null; onShow: (player: number | null) => void; onWatch: (start: Start) => void }) {
+export function MapTab({ details, player, onWatch }: { details: MatchDetails; player: number | null; onWatch: (start: Start) => void }) {
   const { report } = details
   const below = useMapPlace(report.map)?.below ?? null
   const [layer, setLayer] = useState<Layer>('deaths')
@@ -102,7 +101,6 @@ export function MapTab({ details, player, onShow, onWatch }: { details: MatchDet
         </Radar>
       </Card>
       <Card className="space-y-4 p-4 max-lg:order-first">
-        <PlayerPicker details={details} value={player} onChange={onShow} all />
         <span className="border-line flex w-fit rounded-full border">
           <Segmented
             label="Was zeigen"

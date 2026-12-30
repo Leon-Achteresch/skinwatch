@@ -17,6 +17,9 @@ const PLACES = ['', 'Mid', 'BombsiteA', 'BombsiteB', 'Palace', 'Connector']
 const ROUNDS = 20
 const ROUND_TICKS = 6_000
 const DAY = 86_400_000
+const DUELS = 4
+const BEST_ROUND = 4
+const SWING = 0.12
 const WEAPONS = ['AK-47', 'M4A1-S', 'AWP', 'Desert Eagle']
 const KINDS: GrenadeKind[] = ['smoke', 'flash', 'he', 'fire']
 
@@ -25,6 +28,24 @@ const LESSONS: Lesson[] = [
   { kind: 'movingShots', good: false, title: 'Im Laufen geschossen', why: 'Im Laufen streuen die Kugeln stark.', better: 'Tipp kurz die Gegentaste und schieß erst im Stehen.', wrong: ['Weiterlaufen und länger schießen.', 'Beim Schießen springen.'] },
   { kind: 'multiKill', good: true, title: 'Drei Kills in einer Runde', why: 'Du hast die Runde fast allein entschieden.', better: 'Merk dir die Stellung.', wrong: [] },
 ]
+
+const duelsOf = (round: number) =>
+  Array.from({ length: DUELS }, (_, order) => {
+    const seed = round * 7 + order
+    const killer = round === BEST_ROUND ? 0 : seed % 10
+    return { seed, killer, victim: round === BEST_ROUND ? 5 + order : killer < 5 ? 5 + (seed % 5) : seed % 5, tick: 600 + order * 400 }
+  })
+
+const chancesOf = (sides: [MatchSide, MatchSide], index: number): [number, number][] => {
+  let chance = 0.5
+  return [
+    [index * ROUND_TICKS + 1_000, chance],
+    ...duelsOf(index + 1).map(({ killer, tick }): [number, number] => {
+      chance += sides[killer < 5 ? 0 : 1] === 't' ? SWING : -SWING
+      return [index * ROUND_TICKS + 1_000 + tick, chance]
+    }),
+  ]
+}
 
 const spot = (seed: number): [number, number, number] => [((seed * 733) % 3_000) - 2_100, ((seed * 419) % 2_600) - 2_000, -160]
 
@@ -46,18 +67,15 @@ function reportOf(id: string, map: string, lostFrom: number): MatchReport {
     const live = index * ROUND_TICKS + 1_000
     return {
       number: index + 1, start: index * ROUND_TICKS, live, end: live + 4_500, winner: sidesOf(index)[team], reason: 'kills' as const, sides: sidesOf(index), score: [...score] as [number, number],
-      planted: null, site: null, chances: [],
-      players: NAMES.map((_, player) => ({ player, equipment: 3_000 + ((player * 700 + index * 300) % 2_500), buy: 'full' as const, kills: 0, damage: 60, survived: player % 3 === 0, kast: true, impact: 0, clutch: null, clutchWon: false, path: [] })),
+      planted: null, site: null, chances: chancesOf(sidesOf(index), index),
+      players: NAMES.map((_, player) => ({ player, equipment: 3_000 + ((player * 700 + index * 300) % 2_500), buy: 'full' as const, kills: duelsOf(index + 1).filter(({ killer }) => killer === player).length, damage: 60, survived: player % 3 === 0, kast: true, impact: duelsOf(index + 1).reduce((sum, { killer, victim }) => sum + (killer === player ? SWING : victim === player ? -SWING : 0), 0), clutch: null, clutchWon: false, path: [] })),
     }
   })
   const kills = rounds.flatMap(({ number, live }) =>
-    [0, 1, 2, 3].map((order) => {
-      const seed = number * 7 + order
-      const killer = seed % 10
-      const victim = killer < 5 ? 5 + (seed % 5) : seed % 5
+    duelsOf(number).map(({ seed, killer, victim, tick }, order) => {
       return {
-        round: number, tick: live + 600 + order * 700, killer, victim, assister: null, flashAssist: false, weapon: WEAPONS[seed % 4]!, headshot: seed % 2 === 0, wallbang: false, smoke: false, blind: false, noScope: false,
-        opening: order === 0, trade: false, traded: false, swing: 12, place: PLACES[1 + (seed % 5)]!, from: spot(seed), at: spot(seed + 40),
+        round: number, tick: live + tick, killer, victim, assister: null, flashAssist: false, weapon: WEAPONS[seed % 4]!, headshot: seed % 2 === 0, wallbang: false, smoke: false, blind: false, noScope: false,
+        opening: order === 0, trade: false, traded: false, swing: SWING, place: PLACES[1 + (seed % 5)]!, from: spot(seed), at: spot(seed + 40),
       }
     }),
   )
@@ -69,7 +87,7 @@ function reportOf(id: string, map: string, lostFrom: number): MatchReport {
       const half = { rounds: 10, kills: Math.floor(stats.kills / 2), deaths: Math.floor(stats.deaths / 2), adr: stats.adr, impact: stats.impact }
       return { steamId: String(player + 1), name, team: player < 5 ? 0 : 1, rank: null, rankChange: null, stats, sides: [half, half], weapons: [{ name: 'AK-47', kills: stats.kills, headshots: 2, shots: 200, hits: 40, damage: stats.damage }] }
     }),
-    moments: rounds.filter(({ number }) => number % 3 === 0).map(({ number, live }) => ({ kind: LESSONS[number % LESSONS.length]!.kind, player: 0, round: number, tick: live + 1_900, place: 'Mid', value: null, other: null })),
+    moments: kills.filter(({ killer, victim, round }) => victim === 0 || (killer === 0 && round === BEST_ROUND)).map(({ round, tick, victim }) => ({ kind: LESSONS[victim ? 2 : round % 3 ? 0 : 1]!.kind, player: 0, round, tick, place: 'Mid', value: null, other: null })),
     grenades: rounds.flatMap(({ number, live }) =>
       KINDS.map((kind, order) => ({ round: number, tick: live + 400 + order * 200, player: (number + order) % 10, kind, from: spot(number + order), yaw: 40, pitch: -20, jumps: false, runs: false, to: spot(number + order + 60), fromPlace: 1, toPlace: 2, enemies: 0, mates: 0, damage: 0 })),
     ),

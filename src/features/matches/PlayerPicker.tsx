@@ -6,7 +6,7 @@ export function PlayerPicker({ details: { report, card }, value, onChange, all =
       aria-label="Spieler"
       value={value ?? ''}
       onChange={(event) => onChange(event.target.value === '' ? null : Number(event.target.value))}
-      className="border-line bg-surface h-8 rounded-full border px-3 touch:h-11"
+      className="border-line bg-surface h-8 max-w-48 rounded-full border px-3 max-md:max-w-34 touch:h-11"
     >
       {(all || value === null) && <option value="">Alle Spieler</option>}
       {report.players.map(({ name, steamId }, index) => (
