@@ -2,8 +2,8 @@ import type { Coat, Forge, Spot } from './forge'
 import type { Facts, Plan } from './guns'
 import { arc, BRASS, BRIGHT, curve, DARK, GREEN, LIME, pins, POLY, RUBBER, skin, STEEL, WOOD } from './parts'
 
-const FLAT = skin([0x9aa0a6, 0.3, 1])
-const EDGE: Coat = [0xd9dde1, 0.16, 1]
+const FLAT = skin([0x8d9399, 0.36, 1])
+const EDGE: Coat = [0xe6e9ec, 0.12, 1]
 const BONE: Coat = [0xd9d2bd, 0.5, 0]
 const CORD: Coat = [0x59663d, 0.92, 0]
 const HORN: Coat = [0x3a2a20, 0.4, 0]

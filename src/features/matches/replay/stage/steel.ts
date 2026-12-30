@@ -73,7 +73,7 @@ vec3 skinAt(vec3 own, float zone) {
     vec3 paint = mix(uTint[0], tintAt(1.0) * 0.55, second * 0.85);
     paint = mix(paint, tintAt(1.0), (1.0 - second) * smoothstep(0.0, 0.03, row - 0.42) * (1.0 - smoothstep(0.0, 0.03, row - 0.56)));
     paint = mix(paint, tintAt(2.0), smoothstep(0.0, 0.02, row - 0.64) * (1.0 - smoothstep(0.0, 0.02, row - 0.69)));
-    return paint * (0.9 + 0.2 * noised(vec3(own.x * 0.4, own.yz * 14.0)));
+    return paint;
   }
   if (uKind < 1.5) {
     float lanes = (own.x * 0.34 + own.z * 0.5 + own.y * 0.1) + uSeed * 0.13;
@@ -149,7 +149,7 @@ export function steelMaterial(air: Air, around: Around): Steel {
       float ridge = smoothstep(2.2, 9.0, bend);
       float scuff = noised(vOwn * 4.3) * 0.6 + noised(vOwn * 19.0) * 0.4;
       diffuseColor.rgb *= mix(mix(0.86 + 0.24 * blot, 0.95 + 0.08 * blot, isMetal), 0.5 + 0.8 * fibre, isWood);
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + 0.01, isMetal * (1.0 - smoothstep(0.08, 0.3, dot(diffuseColor.rgb, vec3(0.333)))));
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.05 + 0.006, isMetal * (1.0 - smoothstep(0.08, 0.3, dot(diffuseColor.rgb, vec3(0.333)))));
       diffuseColor.rgb *= 1.0 + isMetal * (brushed - 0.5) * 0.14 - isPolymer * stipple * 0.05;
       float rubbed = ridge * (0.3 + 0.7 * scuff);
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * 1.7 + 0.035, vec3(0.6, 0.61, 0.63), isMetal * 0.6), rubbed * (isMetal * 0.75 + isPolymer * 0.4 + isWood * 0.25));
@@ -157,8 +157,8 @@ export function steelMaterial(air: Air, around: Around): Steel {
       float metalHere = vFinish.y * mix(0.6, 1.0, smoothstep(0.08, 0.3, dot(vColor.rgb, vec3(0.333))));
       float coated = 0.0;
       if (uSkin > 0.5 && vPaint > 0.5) {
-        float scratch = ridge * 0.85 + scuff * 0.55 + noised(vOwn * 1.3 + uSeed) * 0.3 + noised(vOwn * vec3(1.5, 40.0, 40.0) + uSeed) * 0.12;
-        float limit = mix(1.86, 0.62, pow(uWear, 0.62));
+        float scratch = ridge * 0.85 + scuff * 0.7 + noised(vOwn * 1.3 + uSeed) * 0.35 + noised(vOwn * vec3(1.5, 40.0, 40.0) + uSeed) * 0.2;
+        float limit = mix(1.95, 0.45, pow(uWear, 0.55));
         coated = 1.0 - smoothstep(limit - 0.05, limit + 0.05, scratch);
         vec3 under = mix(diffuseColor.rgb, vec3(0.34, 0.345, 0.36) * (0.8 + 0.4 * brushed), 0.75 * (1.0 - isWood));
         vec3 coat = skinAt(vOwn, vPaint) * (0.94 + 0.12 * blot) * (1.0 - uWear * 0.22 * scuff);
@@ -167,7 +167,7 @@ export function steelMaterial(air: Air, around: Around): Steel {
         metalHere = mix(mix(metalHere, 0.9, 1.0 - isWood), uGloss.y, coated);
       }`)
     fragment = inject(fragment, '#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-      material.specularColorBlended = max(material.specularColorBlended, vec3(0.11) * isMetal * (1.0 - coated));`)
+      material.specularColorBlended = max(material.specularColorBlended, vec3(0.075) * isMetal * (1.0 - coated));`)
     fragment = inject(fragment, '#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughHere + (blot - 0.5) * 0.16, 0.05, 1.0);')
     fragment = inject(fragment, '#include <metalnessmap_fragment>', 'float metalnessFactor = metalHere;')
     fragment = inject(fragment, '#include <normal_fragment_maps>', `
@@ -194,7 +194,7 @@ export function steelMaterial(air: Air, around: Around): Steel {
       reflectedLight.indirectSpecular *= clamp(dot(around, vec3(0.6)), 0.1, 1.0);
       float rim = pow(1.0 - clamp(dot(normal, geometryViewDir), 0.0, 1.0), 2.4);
       float skyward = inverseTransformDirection(reflect(-geometryViewDir, normal), viewMatrix).z * 0.5 + 0.5;
-      reflectedLight.indirectSpecular += mix(uBelow, uAbove, skyward) * (0.025 + 0.2 * rim) * (1.0 - roughnessFactor * 0.75) * mix(0.4, 1.0, metalnessFactor);
+      reflectedLight.indirectSpecular += mix(uBelow, uAbove, skyward) * (0.018 + 0.13 * rim) * (1.0 - roughnessFactor * 0.75) * mix(0.4, 1.0, metalnessFactor);
     `)
     fragment = inject(fragment, '#include <opaque_fragment>', 'outgoingLight = hazed(outgoingLight, vSpot - cameraPosition);\n#include <opaque_fragment>')
     shader.fragmentShader = `

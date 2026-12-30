@@ -76,7 +76,7 @@ function sniper(b: Forge, s: Forge, z: number, from: number, to: number, size: n
   s.rod([from - 0.6, 0, 3.8], [from + 4.6, 0, 3.8], size, BRIGHT, size, 14)
   s.turn([[from - 1.5, size * 0.9], [from - 1.3, size * 1.4], [from - 0.5, size * 1.4], [from - 0.4, size]], 3.8, DARK, 0, 14)
   s.rod([from + 0.4, -0.3, 3.75], [from + 0.1, -1.95, 3.15], size * 0.5, STEEL)
-  s.ball([from + 0.05, -2.15, 3.05], [0.42, 0.42, 0.42], knob, 14)
+  s.capsule([from + 0.08, -1.95, 3.15], [from + 0.02, -2.35, 3], 0.3, knob, 0.3, 12)
   b.loft([[from, oval(size * 3.4, z, 3.8 + size * 1.9, size * 1.5, 0.12)], [to, oval(size * 3.4, z, 3.8 + size * 1.9, size * 1.5, 0.12)]], skin(DARK, 2))
 }
 

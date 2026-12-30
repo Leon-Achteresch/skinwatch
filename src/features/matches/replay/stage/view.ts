@@ -12,7 +12,7 @@ const FALL = 800 / TICKS / TICKS
 const BRASS: Paint = [0xd6a848, 0.28, 0.9]
 const HOLES: Record<Facts['hold'], readonly [number, number, number]> = {
   long: [15.5, -7.3, -7.8], short: [15.8, -7, -7.5], pistol: [19, -7.3, -6.6], twin: [18, -6.4, -6.8], zap: [18, -6.4, -6.6],
-  knife: [17.5, -10.2, -8.5], throw: [14.5, -5.4, -4.6], bomb: [15.5, 0, -7.2],
+  knife: [17.5, -10.2, -7.8], throw: [14.5, -5.4, -4.6], bomb: [15.5, 0, -7.2],
 }
 
 export interface Moves {
