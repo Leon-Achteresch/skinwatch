@@ -34,6 +34,8 @@ interface Header {
   skins?: Skin[]
   worn?: [number, number, number, number | null][]
   gloves?: [number, number, number | null][]
+  agents?: [number, number, number][]
+  views?: [tick: number, player: number, place: [right: number, ahead: number, up: number, fov: number], isLeft: boolean][]
 }
 
 export interface Track {
@@ -87,6 +89,8 @@ export interface Pose {
   bomb: boolean
   defusing: boolean
   kit: boolean
+  windup: number | null
+  silenced: boolean
   helmet: boolean
   airborne: boolean
   zoom: number
@@ -184,13 +188,33 @@ function looksOf({ worn = [], skins = [] }: Header): Recording['looks'] {
 
 const latest = <T extends [number, ...unknown[]]>(all: T[] | undefined, tick: number) => all?.findLast(([at]) => at <= tick)
 
-export const crosshairAt = ({ crosshairs = [] }: Recording, player: number, tick: number): string | null => {
-  const own = crosshairs.filter(([, by]) => by === player)
-  return (latest(own, tick) ?? own[0])?.[2] ?? null
+const own = <T extends [number, number, ...unknown[]]>(all: T[] | undefined, player: number) => all?.filter(([, by]) => by === player)
+
+export const agentAt = ({ agents }: Recording, player: number, tick: number): number | null => {
+  const all = own(agents, player)
+  return (latest(all, tick) ?? all?.[0])?.[2] ?? null
 }
 
-export const glovesAt = ({ gloves = [], skins = [] }: Recording, player: number, tick: number): Skin | null =>
-  skins[latest(gloves.filter(([, by]) => by === player), tick)?.[2] ?? -1] ?? null
+export interface Seat {
+  right: number
+  ahead: number
+  up: number
+  fov: number
+  isLeft: boolean
+}
+
+export function seatAt({ views }: Recording, player: number, tick: number): Seat {
+  const all = own(views, player)
+  const [, , [right, ahead, up, fov], isLeft] = latest(all, tick) ?? all?.[0] ?? [0, 0, [1, 1, -1, 60], false]
+  return { right, ahead, up, fov, isLeft }
+}
+
+export const crosshairAt = ({ crosshairs }: Recording, player: number, tick: number): string | null => {
+  const all = own(crosshairs, player)
+  return (latest(all, tick) ?? all?.[0])?.[2] ?? null
+}
+
+export const glovesAt = ({ gloves, skins = [] }: Recording, player: number, tick: number): Skin | null => skins[latest(own(gloves, player), tick)?.[2] ?? -1] ?? null
 
 export function wornBy({ worn = [], gloves = [], skins = [] }: Recording, player: number): Skin[] {
   const used = [...worn.map(([, by, , skin]) => ({ by, skin })), ...gloves.map(([, by, skin]) => ({ by, skin }))]
@@ -270,7 +294,7 @@ function curve(values: Float32Array, index: number, part: number, first: number,
 
 const NOTHING: readonly number[] = []
 
-export function poseAt({ rounds, frameTicks, weapons, loads, looks, ticksPerSecond }: Recording, round: number, player: number, tick: number): Pose | null {
+export function poseAt({ rounds, frameTicks, weapons, loads, looks, views, ticksPerSecond }: Recording, round: number, player: number, tick: number): Pose | null {
   const { from, frames, tracks } = rounds[round] ?? { from: 0, frames: 0, tracks: [] }
   const track = tracks[player]
   if (!track || !frames) return null
@@ -307,6 +331,8 @@ export function poseAt({ rounds, frameTicks, weapons, loads, looks, ticksPerSeco
     bomb: (flags & 8) > 0,
     defusing: (flags & 16) > 0,
     kit: (flags & 32) > 0,
+    windup: flags & 64 ? (stance & 3) / 2 : null,
+    silenced: !views || (flags & 128) > 0,
     helmet: track.stance ? (stance & 4) > 0 : track.armor[index]! > 0,
     airborne: track.stance ? (stance & 8) > 0 : Math.abs(vz) > FALLING,
     zoom: flags & 4 ? Math.max(1, stance & 3) : 0,

@@ -24,6 +24,7 @@ pub struct Looks {
     pub worn: Vec<(i32, u8, u16, Option<u16>)>,
     pub gloves: Vec<(i32, u8, Option<u16>)>,
     pub agents: Vec<(i32, u8, u16)>,
+    pub views: Vec<(i32, u8, [f32; 4], bool)>,
     known: HashMap<Paint, u16>,
     last: HashMap<u8, Cell>,
     held: HashMap<(u8, u16), u16>,
@@ -44,6 +45,13 @@ impl Looks {
         }
         if cell.agent != 0 && last.is_none_or(|last| last.agent != cell.agent) {
             self.agents.push((tick, player, cell.agent));
+        }
+        if last.is_none_or(|last| last.view != cell.view)
+            && let Some(view) = table.views.get(usize::from(cell.view))
+            && view.percent[3] > 0
+        {
+            let shown = view.percent.map(|value| value as f32 / 100.0);
+            self.views.push((tick, player, shown, view.is_left));
         }
         if last.is_none_or(|last| last.glove != cell.glove) {
             let glove = self.skin(table, cell.glove, None);
@@ -90,6 +98,7 @@ impl Looks {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::table::View;
 
     #[test]
     fn a_skin_is_told_when_a_player_holds_another_one_of_the_same_weapon() {
@@ -102,6 +111,16 @@ mod tests {
         let table = Table {
             weapons: ["AK-47", "knife", "Karambit"].map(String::from).to_vec(),
             crosshairs: vec![String::new(), "CSGO-a".into()],
+            views: vec![
+                View {
+                    percent: [0; 4],
+                    is_left: false,
+                },
+                View {
+                    percent: [250, 0, -150, 6_800],
+                    is_left: true,
+                },
+            ],
             paints: vec![
                 paint(7, 0),
                 paint(7, 282),
@@ -129,6 +148,7 @@ mod tests {
                 crosshair,
                 glove: if tick < 3 { 4 } else { 5 },
                 agent: if tick < 5 { 5036 } else { 4613 },
+                view: u16::from(tick > 1),
                 ..Cell::default()
             };
             looks.note(&table, 4, tick as i32, &cell);
@@ -140,6 +160,7 @@ mod tests {
         assert_eq!(looks.crosshairs, [(1, 4, "CSGO-a".into())]);
         assert_eq!(looks.gloves, [(3, 4, Some(1))]);
         assert_eq!(looks.agents, [(0, 4, 5036), (5, 4, 4613)]);
+        assert_eq!(looks.views, [(2, 4, [2.5, 0.0, -1.5, 68.0], true)]);
         let shown = looks
             .skins
             .iter()

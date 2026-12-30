@@ -14,7 +14,7 @@ use crate::DemoError;
 pub const STEP: i32 = 2;
 const BLIND: &str = "player_blind";
 const FLASH_LATE: i32 = 8;
-const PROPS: [&str; 37] = [
+const PROPS: [&str; 45] = [
     "X",
     "Y",
     "Z",
@@ -52,6 +52,14 @@ const PROPS: [&str; 37] = [
     "glove_paint_seed",
     "glove_paint_float",
     "CCSPlayerController.m_nPawnCharacterDefIndex",
+    "m_bPinPulled",
+    "m_flThrowStrength",
+    "is_silencer_on",
+    "CCSPlayerPawn.m_flViewmodelOffsetX",
+    "CCSPlayerPawn.m_flViewmodelOffsetY",
+    "CCSPlayerPawn.m_flViewmodelOffsetZ",
+    "CCSPlayerPawn.m_flViewmodelFOV",
+    "CCSPlayerPawn.m_bLeftHanded",
 ];
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -86,6 +94,15 @@ pub struct Cell {
     pub skin: u16,
     pub glove: u16,
     pub agent: u16,
+    pub windup: Option<u8>,
+    pub silenced: bool,
+    pub view: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct View {
+    pub percent: [i32; 4],
+    pub is_left: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -115,6 +132,7 @@ pub struct Table {
     pub loads: Vec<Vec<u32>>,
     pub crosshairs: Vec<String>,
     pub paints: Vec<Paint>,
+    pub views: Vec<View>,
     pub thrown: Vec<Thrown>,
 }
 
@@ -477,6 +495,14 @@ fn fill(table: &mut Table, output: &DemoOutput) {
         glove_seed,
         glove_wear,
         agent,
+        pulled,
+        strength,
+        silenced,
+        view_x,
+        view_y,
+        view_z,
+        view_fov,
+        left_handed,
     ] = PROPS.map(column);
     let painted = |[item, paint, seed, wear]: [Column; 4], row: usize| Paint {
         item: item.number(row) as u32,
@@ -488,6 +514,7 @@ fn fill(table: &mut Table, output: &DemoOutput) {
     let (mut areas, mut weapons) = (Known::<String>::new(), Known::<String>::new());
     let mut loads = Known::<Vec<u32>>::new();
     let (mut crosshairs, mut paints) = (Known::<String>::new(), Known::<Paint>::new());
+    let mut views = Known::<View>::new();
     let rows = tick.len();
     for row in 0..rows {
         let Some(id) = id.id(row).filter(|id| *id != 0) else {
@@ -552,6 +579,15 @@ fn fill(table: &mut Table, output: &DemoOutput) {
             skin: paints.index(&painted([item, skin, seed, wear], row)),
             glove: paints.index(&painted([glove, glove_skin, glove_seed, glove_wear], row)),
             agent: agent.number(row) as u16,
+            windup: pulled
+                .flag(row)
+                .then(|| (strength.float(row).clamp(0.0, 1.0) * 2.0).round() as u8),
+            silenced: silenced.flag(row),
+            view: views.index(&View {
+                percent: [view_x, view_y, view_z, view_fov]
+                    .map(|value| (value.float(row) * 100.0).round() as i32),
+                is_left: left_handed.flag(row),
+            }),
         });
     }
     table.areas = areas.all;
@@ -559,6 +595,7 @@ fn fill(table: &mut Table, output: &DemoOutput) {
     table.loads = loads.all;
     table.crosshairs = crosshairs.all;
     table.paints = paints.all;
+    table.views = views.all;
 }
 
 impl Table {

@@ -41,6 +41,7 @@ struct Header<'a> {
     worn: Vec<(i32, u8, u16, Option<u16>)>,
     gloves: Vec<(i32, u8, Option<u16>)>,
     agents: Vec<(i32, u8, u16)>,
+    views: Vec<(i32, u8, [f32; 4], bool)>,
 }
 
 #[derive(Serialize)]
@@ -57,6 +58,8 @@ fn flags(cell: &Cell) -> u8 {
         cell.bomb,
         cell.defusing,
         cell.kit,
+        cell.windup.is_some(),
+        cell.silenced,
     ]
     .into_iter()
     .enumerate()
@@ -65,7 +68,10 @@ fn flags(cell: &Cell) -> u8 {
 
 fn stance(cell: &Cell) -> u8 {
     let duck = (cell.duck.clamp(0.0, 1.0) * DUCK_STEPS).round() as u8;
-    cell.zoom | u8::from(cell.helmet) << 2 | u8::from(cell.airborne) << 3 | duck << 4
+    cell.windup.unwrap_or(cell.zoom)
+        | u8::from(cell.helmet) << 2
+        | u8::from(cell.airborne) << 3
+        | duck << 4
 }
 
 fn reserves(cells: &[Cell]) -> Vec<u8> {
@@ -210,6 +216,7 @@ fn pack(table: &Table, analysis: &Analysis, frame: i32) -> std::io::Result<Vec<u
         worn: looks.worn,
         gloves: looks.gloves,
         agents: looks.agents,
+        views: looks.views,
     };
     let header = serde_json::to_vec(&header)?;
     let mut packed = GzEncoder::new(Vec::new(), Compression::best());
