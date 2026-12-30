@@ -62,6 +62,11 @@ test('a try that is only just fast enough is taken back as well', () => {
   expect([run(30), run(16.7, 6), run(19.5), run(16.7, 11), run(16.7)]).toEqual([1, 0, 1, 1, 0])
 })
 
+test('a try that has proved itself survives a slower moment', () => {
+  const { run } = start()
+  expect([run(30), run(16.7, 6), run(16.7, 6), run(19.5), run(16.7, 40)]).toEqual([1, 0, 0, 0, 0])
+})
+
 test('a try that never works is asked for less and less', () => {
   const { run, seen } = start()
   run(30)
@@ -84,6 +89,12 @@ test('after a long while a slow machine is asked again', () => {
   expect(run(40, 3)).toBe(0)
   expect(run(40, 59)).toBe(0)
   expect([40, 30, 19].map((ms) => run(ms))).toEqual([1, 2, 2])
+})
+
+test('a machine that nothing helps is still asked now and then', () => {
+  const { run, seen } = start()
+  run(40, 3_000)
+  expect(seen.filter((level) => level === 1)).toHaveLength(9)
 })
 
 test('one fast moment does not start the search again', () => {

@@ -6,7 +6,7 @@ const OUTLIERS = 6
 const GAIN = 0.93
 const MISSES = 2
 const PATIENCE = 6
-const RETRY = 60
+const RETRY = { first: 60, most: 480 } as const
 const LEVELS = [
   { share: 1, hasExtras: true }, { share: 0.85, hasExtras: true }, { share: 0.72, hasExtras: true },
   { share: 0.72, hasExtras: false }, { share: 0.58, hasExtras: false }, { share: 0.46, hasExtras: false },
@@ -18,7 +18,7 @@ export class Pace {
   private best = { level: 0, mean: Infinity }
   private misses = 0
   private wait = 0
-  private pause = RETRY
+  private pause: number = RETRY.first
   private calm = 0
   private patience = PATIENCE
   private isTrying = false
@@ -64,6 +64,7 @@ export class Pace {
   private rest(isSmooth: boolean) {
     this.restart()
     this.calm = isSmooth ? this.calm + 1 : 0
+    if (this.calm >= PATIENCE) this.isTrying = false
     if (this.calm < this.patience) return
     this.calm = 0
     this.isTrying = this.level > 0
@@ -83,6 +84,6 @@ export class Pace {
     this.go(this.best.level)
     this.restart()
     this.wait = this.pause
-    this.pause *= 2
+    this.pause = Math.min(RETRY.most, this.pause * 2)
   }
 }
