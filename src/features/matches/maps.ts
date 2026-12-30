@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { type QueryClient, useQuery } from '@tanstack/react-query'
 import { call } from '@/lib/api'
 import { worldFile } from './replay/world/name'
 
@@ -56,8 +56,11 @@ export const useMapPlaces = () =>
   useQuery({ queryKey: ['map-places'], queryFn: async () => (await (await load('maps.json')).json()) as Record<string, MapPlace>, ...FOREVER })
 export const useMapPlace = (map: string) => useMapPlaces().data?.[map]
 export const useMapPicture = (name: string) => useQuery({ queryKey: ['map-picture', name], queryFn: () => loadPicture(name), ...FOREVER })
-export const useWalls = (map: string) => useQuery({ queryKey: ['map-walls', map], queryFn: () => loadWalls(map), ...FOREVER, gcTime: 60_000 })
-export const useWorld = (map: string) => useQuery({ queryKey: ['map-world', map], queryFn: () => loadWorld(map), ...FOREVER, gcTime: 60_000 })
+const wallsOf = (map: string) => ({ queryKey: ['map-walls', map], queryFn: () => loadWalls(map), ...FOREVER, gcTime: 60_000 })
+const worldOf = (map: string) => ({ queryKey: ['map-world', map], queryFn: () => loadWorld(map), ...FOREVER, gcTime: 60_000 })
+export const useWalls = (map: string) => useQuery(wallsOf(map))
+export const useWorld = (map: string) => useQuery(worldOf(map))
+export const fetchMap = (client: QueryClient, map: string) => Promise.all([client.prefetchQuery(wallsOf(map)), client.prefetchQuery(worldOf(map))])
 
 export const onRadar = ({ x, y, scale }: MapPlace, [atX, atY]: readonly number[]) => ({
   left: (atX! - x) / scale / RADAR_SIZE,

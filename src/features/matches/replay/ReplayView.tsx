@@ -198,6 +198,9 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   }, [shelf, story, card.me])
 
   useEffect(() => {
+    if (walls.data) stage.current?.trace(walls.data)
+  }, [walls.data, story, card.me])
+  useEffect(() => {
     if (isLoaded) stage.current?.build(walls.data ?? null, world.data ?? null, setProgress)
   }, [isLoaded, story, card.me])
 

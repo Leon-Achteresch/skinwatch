@@ -73,6 +73,7 @@ const [T_KNIFE, MOLOTOV] = [59, 46]
 const LARGE = { near: { paint: 2048, glove: 1024, picture: 2048 }, quick: { paint: 512, glove: 512, picture: 512 }, far: { paint: 512, glove: 256, picture: 512 }, body: 1024, fire: 2048 } as const
 const SMALL = { near: { paint: 1024, glove: 512, picture: 1024 }, quick: { paint: 512, glove: 256, picture: 512 }, far: { paint: 256, glove: 256, picture: 256 }, body: 512, fire: 1024 } as const
 const SHELL = 256
+const ROUGH = 512
 const SMALLER = [512, 1024] as const
 const KEPT = { near: 14, quick: 8, far: 40 } as const
 const FRESH = 60
@@ -116,6 +117,11 @@ class Shelf<T extends { dispose: () => void }> {
 
   misses(key: string) {
     return this.lost.has(key)
+  }
+
+  drop(key: string) {
+    this.all.get(key)?.value?.dispose()
+    this.all.delete(key)
   }
 
   get isBusy() {
@@ -181,6 +187,14 @@ export class Wardrobe {
 
   kindle() {
     this.kindling ??= this.stoke().catch(() => {})
+  }
+
+  calm() {
+    this.pictures.isHurried = false
+  }
+
+  get isHurried() {
+    return this.pictures.isHurried
   }
 
   private async stoke() {
@@ -254,7 +268,15 @@ export class Wardrobe {
   }
 
   body(agent: number): Dressed | null {
-    return this.shelves.far.take(`body/${agent}`, () => this.dressBody(agent))
+    const { far } = this.shelves
+    const [fine, rough] = [`body/${agent}`, `rough/${agent}`]
+    const sharp = () => far.take(fine, () => this.dressBody(agent, this.sizes.body))
+    if (!this.isSmall && !far.has(fine) && !far.misses(rough)) {
+      const early = far.take(rough, () => this.dressBody(agent, ROUGH))
+      return (early && !this.isHurried ? sharp() : null) ?? early
+    }
+    far.drop(rough)
+    return sharp()
   }
 
   carried(item: string, skin: Skin | null): Dressed | null {
@@ -272,6 +294,7 @@ export class Wardrobe {
   private sharpening(key: string, make: (near: 'near' | 'quick') => Promise<Dressed>): Dressed | null {
     const { near, quick } = this.shelves
     const rough = near.has(key) ? null : quick.take(key, () => make('quick'))
+    if (this.isHurried) return rough
     return rough || near.has(key) ? (near.take(key, () => make('near')) ?? rough) : null
   }
 
@@ -404,9 +427,9 @@ export class Wardrobe {
     return { layers, isOld: false, dispose }
   }
 
-  private async dressBody(agent: number): Promise<Dressed> {
+  private async dressBody(agent: number, size: number): Promise<Dressed> {
     const model = this.agentOf(agent)
-    const kept = this.textures('far', this.sizes.body)
+    const kept = this.textures('far', size)
     const shapes = await this.shapesOf(GAME_ROOT + model.body, model.drawCalls, `${model.body}/body`, (mesh) => mesh.startsWith('thirdperson_'))
     const pieces = await Promise.all(shapes.map(async ({ geometry, call }) => ({ geometry, material: await this.plain(call, kept.load, false) })))
     const cool = await this.warm(pieces, false)

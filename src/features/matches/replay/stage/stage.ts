@@ -178,7 +178,8 @@ export class Stage {
   private readonly falls = new Map<number, Fall>()
   private readonly postures: (Posture | null)[] = []
   private looks: ReadonlyMap<Skin, GunLook> = new Map()
-  private worker: Worker | null = null
+  private readonly helpers: Worker[] = []
+  private onProgress: ((progress: Progress) => void) | null = null
   private mode: CameraMode | null = null
   private focus: number | null = null
   private round = -1
@@ -189,7 +190,7 @@ export class Stage {
   private cut = NaN
   private poses: (Pose | null)[] = []
   private reach = 0
-  private hasGround = false
+  private isFlat = false
   private isStale = false
   private unit = 1
   private isRaised = false
@@ -244,6 +245,7 @@ export class Stage {
     this.resize = new ResizeObserver(() => (this.isStale = true))
     this.resize.observe(canvas.parentElement ?? canvas)
     this.fit()
+    this.ask({ paint: true })
   }
 
   private readonly reflect = () => {
@@ -318,32 +320,47 @@ export class Stage {
     return aspect >= NARROW ? fov : Math.min(WIDEST, (2 * Math.atan((Math.tan((fov / 2) * RADIANS) * NARROW) / aspect)) / RADIANS)
   }
 
+  trace(walls: ArrayBuffer) {
+    this.ask({ walls })
+  }
+
   build(walls: ArrayBuffer | null, world: ArrayBuffer | null, onProgress: (progress: Progress) => void) {
-    const giveUp = () => {
-      this.isOpen = true
-      this.flat()
-      onProgress({ part: 1, isDone: true, hasFailed: true })
-    }
-    if (!walls) return giveUp()
+    this.onProgress = onProgress
+    if (!walls || this.isFlat) return this.giveUp()
+    onProgress({ part: 0, isDone: false, hasFailed: false })
+    this.ask({ map: this.report.map, walls, world })
+  }
+
+  private ask(task: Task) {
     const worker = new Worker(new URL('../world/worker.ts', import.meta.url), { type: 'module' })
-    this.worker = worker
-    worker.onerror = giveUp
+    this.helpers.push(worker)
+    worker.onerror = () => this.giveUp()
     worker.onmessage = ({ data }: MessageEvent<News>) => {
-      if ('failed' in data) return giveUp()
-      this.world.take(data)
-      if ('rays' in data) {
-        this.falls.clear()
-        this.effects.setRays(this.world.rays)
-      }
-      if (this.world.isShown && this.world.rays !== null) {
-        worker.terminate()
-        this.heat()
-        this.patience = performance.now() + PATIENCE
-        this.ready = () => onProgress({ part: 1, isDone: true, hasFailed: false })
-      }
-      onProgress({ part: 'part' in data ? data.part : this.ready ? 1 : 0, isDone: false, hasFailed: false })
+      if (!('part' in data)) worker.terminate()
+      if ('failed' in data) this.giveUp()
+      else this.learn(data)
     }
-    worker.postMessage({ map: this.report.map, walls, world } satisfies Task)
+    worker.postMessage(task)
+  }
+
+  private learn(news: Exclude<News, { failed: true }>) {
+    this.world.take(news)
+    if ('rays' in news) {
+      this.falls.clear()
+      this.effects.setRays(this.world.rays)
+    }
+    if (this.world.isShown && this.world.rays !== null) {
+      this.heat()
+      this.patience = performance.now() + PATIENCE
+      this.ready = () => this.onProgress?.({ part: 1, isDone: true, hasFailed: false })
+    }
+    if ('part' in news || this.ready) this.onProgress?.({ part: 'part' in news ? news.part : 1, isDone: false, hasFailed: false })
+  }
+
+  private giveUp() {
+    this.isOpen = true
+    this.flat()
+    this.onProgress?.({ part: 1, isDone: true, hasFailed: true })
   }
 
   private heat() {
@@ -357,8 +374,8 @@ export class Stage {
   }
 
   private flat() {
-    if (this.hasGround) return
-    this.hasGround = true
+    if (this.isFlat) return
+    this.isFlat = true
     const grid = new GridHelper(8_000, 80, 0x525252, 0x2a2a2d)
     const first = this.recording.rounds[0]?.tracks[0]
     grid.rotation.x = Math.PI / 2
@@ -900,7 +917,10 @@ export class Stage {
       this.ready = null
       this.isOpen = true
     }
-    if (this.wardrobe instanceof Wardrobe && (this.isOpen || this.effects.isThere(tick, 'fire'))) this.wardrobe.kindle()
+    if (this.wardrobe instanceof Wardrobe) {
+      if (this.isOpen) this.wardrobe.calm()
+      if (this.isOpen || this.effects.isThere(tick, 'fire')) this.wardrobe.kindle()
+    }
     this.burn(tick, isInside)
     this.effects.update({ round, tick, poses: this.poses, burning: this.burning, muzzleOf: (player) => this.muzzleOf(player, isInside), focus, eye: this.camera.position, isInside, isAbove, isDeep: this.screen.isDeep })
     this.effects.finish(this.camera)
@@ -1028,7 +1048,7 @@ export class Stage {
     if (this.wardrobe && this.wardrobe !== 'opening') this.wardrobe.close()
     this.first.dispose()
     this.blaze.dispose()
-    this.worker?.terminate()
+    for (const helper of this.helpers) helper.terminate()
     this.resize.disconnect()
     this.canvas.ownerDocument.removeEventListener('keydown', this.press)
     this.canvas.ownerDocument.removeEventListener('keyup', this.press)

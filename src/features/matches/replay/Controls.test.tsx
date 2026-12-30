@@ -35,6 +35,7 @@ vi.mock('./stage/stage', async () => {
       build(_walls: unknown, _world: unknown, onProgress: (progress: object) => void) {
         onProgress({ part: 1, isDone: true, hasFailed: false })
       }
+      trace() {}
       dress() {}
       recenter() {}
       dispose() {

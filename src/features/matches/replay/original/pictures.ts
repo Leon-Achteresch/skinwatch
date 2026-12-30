@@ -3,6 +3,7 @@ import type { Pictures as Source, Strip } from 'viewer/lib/viewer/textures'
 const HELPERS = 3
 const AT_ONCE = 4
 const PER_FRAME = 2048 * 512
+const HURRIED = 8
 
 interface Order {
   id: number
@@ -40,6 +41,7 @@ export class Pictures implements Source {
   private readonly waiting: Order[] = []
   private readonly turns: Turn[] = []
   private count = 0
+  isHurried = true
 
   load(url: string, largest: number): Promise<Strip[]> {
     return new Promise((resolve, reject) => {
@@ -83,7 +85,7 @@ export class Pictures implements Source {
     })
 
   private readonly pour = () => {
-    for (let left = PER_FRAME; left > 0 && this.turns.length;) {
+    for (let left = PER_FRAME * (this.isHurried ? HURRIED : 1); left > 0 && this.turns.length;) {
       const { size, go } = smallest(this.turns, (each) => each.size)
       left -= size
       go()

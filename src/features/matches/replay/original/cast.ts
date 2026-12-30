@@ -164,7 +164,7 @@ export class Cast {
     const deeds = this.witness.deedsOf(round, player, pose, end ?? tick, factsOf(pose.weapon).hold === 'throw')
     const world = stand.pose({ kind, set, shared, own }, bearing, deeds)
     const at = new Matrix4().makeRotationZ(pose.yaw * RADIANS).setPosition(pose.x, pose.y, pose.z)
-    if (end === null) this.stockUp(wardrobe, player, pose, tick)
+    if (end === null && !wardrobe.isHurried) this.stockUp(wardrobe, player, pose, tick)
     return { body, gun, isWhole, limbs: stand.body!.bones, names: stand.names, world, at, isSilenced: pose.silenced, isPlain: wardrobe.isSmall, posture: postureOf(stand, at, pose.yaw * RADIANS, deeds.isSilenced) }
   }
 }

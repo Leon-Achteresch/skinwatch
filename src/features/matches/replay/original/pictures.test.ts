@@ -73,6 +73,7 @@ test('dieselbe Datei kommt gleichzeitig nur einmal aus dem Netz, eine fehlende m
 
 test('je Bild wandert nur eine begrenzte Menge auf die Grafikkarte, Kleines zuerst', async () => {
   const pictures = new Pictures()
+  pictures.isHurried = false
   const done: string[] = []
   for (const [name, size] of [['a', 1024], ['b', 1024], ['c', 256]] as const) void pictures.turn(strip(size)).then(() => done.push(name))
   await settled()
@@ -84,6 +85,15 @@ test('je Bild wandert nur eine begrenzte Menge auf die Grafikkarte, Kleines zuer
   await settled()
   expect(done).toEqual(['c', 'a', 'b'])
   expect(frames).toHaveLength(0)
+})
+
+test('hinter dem Ladebild wandert mehr auf einmal auf die Grafikkarte', async () => {
+  const pictures = new Pictures()
+  const done: string[] = []
+  for (const name of ['a', 'b', 'c']) void pictures.turn(strip(1024)).then(() => done.push(name))
+  frame()
+  await settled()
+  expect(done).toEqual(['a', 'b', 'c'])
 })
 
 test('beim Schließen bleibt nichts hängen', async () => {

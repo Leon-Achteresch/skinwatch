@@ -1,6 +1,7 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Bot, CircleHelp, Clapperboard, Play, Trash2, UserRoundCheck } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ViewProps } from '@/App'
 import type { MatchDetails } from '@/bindings/MatchDetails'
@@ -15,7 +16,7 @@ import { useCommand, useGame } from '@/lib/queries'
 import { Assistant } from './Assistant'
 import { highlightsOf } from './highlights'
 import { MapTab } from './MapTab'
-import { mapName } from './maps'
+import { fetchMap, mapName } from './maps'
 import { Overview, type PlayClips } from './Overview'
 import { PlayerPicker } from './PlayerPicker'
 import { MapThumb } from './Radar'
@@ -23,7 +24,9 @@ import type { Start } from './replay/ReplayView'
 import { Rounds } from './Rounds'
 import { Score } from './Score'
 
-const ReplayView = lazy(() => import('./replay/ReplayView').then((module) => ({ default: module.ReplayView })))
+const LOOKS_AROUND_MS = 1_000
+const loadReplay = () => import('./replay/ReplayView')
+const ReplayView = lazy(() => loadReplay().then((module) => ({ default: module.ReplayView })))
 
 type Tab = 'overview' | 'rounds' | 'map'
 
@@ -47,7 +50,13 @@ function Match({ details, start, onClose, goTo }: { details: MatchDetails; start
   const [open, setOpen] = useState<'assistant' | 'remove' | null>(null)
   const [player, setPlayer] = useState<number | null | undefined>(undefined)
   const toast = useToast()
+  const client = useQueryClient()
   const remove = useCommand('remove_match')
+  useEffect(() => {
+    if (!card.hasReplay || matchMedia('(pointer: coarse)').matches) return
+    const timer = setTimeout(() => void Promise.allSettled([loadReplay(), fetchMap(client, card.map)]), LOOKS_AROUND_MS)
+    return () => clearTimeout(timer)
+  }, [client, card.hasReplay, card.map])
   const shown = player === undefined ? card.me : player
   const highlights = useMemo(() => highlightsOf(report, shown), [report, shown])
   const watch = (at: Start) => (card.hasReplay ? setReplay(at) : toast({ tone: 'info', text: 'Für dieses Match gibt es keine 3D-Aufzeichnung mehr. Öffne die Demo noch einmal.' }))
