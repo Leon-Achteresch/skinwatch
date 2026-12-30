@@ -51,8 +51,8 @@ export type Closeness = 'near' | 'far'
 
 const NAMED: Record<string, string> = { Splittergranate: 'weapon_hegrenade', Blendgranate: 'weapon_flashbang', Rauchgranate: 'weapon_smokegrenade', Köder: 'weapon_decoy', Bombe: 'weapon_c4' }
 const [T_KNIFE, MOLOTOV] = [59, 46]
-const LARGE = { near: { paint: 2048, glove: 1024, picture: 2048 }, far: { paint: 512, glove: 256, picture: 512 } } as const
-const SMALL = { near: { paint: 1024, glove: 512, picture: 1024 }, far: { paint: 256, glove: 256, picture: 256 } } as const
+const LARGE = { near: { paint: 2048, glove: 1024, picture: 2048 }, far: { paint: 512, glove: 256, picture: 512 }, body: 1024 } as const
+const SMALL = { near: { paint: 1024, glove: 512, picture: 1024 }, far: { paint: 256, glove: 256, picture: 256 }, body: 512 } as const
 const KEPT = { near: 14, far: 40 } as const
 const FRESH = 60
 
@@ -169,15 +169,24 @@ export class Wardrobe {
     return NAMED[name] ?? this.byName.get(name) ?? null
   }
 
-  motion(item: string): Motion | null {
-    const known = this.motions.get(item)
+  motion(item: string, from: 'hands' | 'body' = 'hands'): Motion | null {
+    const key = from === 'hands' ? item : `${from}/${item}`
+    const known = this.motions.get(key)
     if (known) return typeof known === 'string' ? null : known
-    this.motions.set(item, 'loading')
-    fetch(addressOf(`extracted/viewer/replay/hands/${item}.bin`))
+    this.motions.set(key, 'loading')
+    fetch(addressOf(`extracted/viewer/replay/${from}/${item}.bin`))
       .then((answer) => (answer.ok ? answer.arrayBuffer() : Promise.reject(new Error(item))))
-      .then((bytes) => this.motions.set(item, readMotion(bytes)))
-      .catch(() => this.motions.set(item, 'missing'))
+      .then((bytes) => this.motions.set(key, readMotion(bytes)))
+      .catch(() => this.motions.set(key, 'missing'))
     return null
+  }
+
+  lacks(item: string) {
+    return this.motions.get(`body/${item}`) === 'missing'
+  }
+
+  body(agent: number): Dressed | null {
+    return this.shelves.far.take(`body/${agent}`, () => this.dressBody(agent))
   }
 
   weapon(item: string, skin: Skin | null, near: Closeness): Dressed | null {
@@ -197,9 +206,9 @@ export class Wardrobe {
     return this.gear.models[this.gear.agents[0]!.model]!
   }
 
-  private textures(near: Closeness) {
+  private textures(near: Closeness, size: number = this.sizes[near].picture) {
     const kept: (() => void)[] = []
-    const source = new TextureSource(this.renderer, kept, () => this.isGone, this.sizes[near].picture)
+    const source = new TextureSource(this.renderer, kept, () => this.isGone, size)
     const load: LoadTexture = (path, srgb, wrap) => (path.endsWith('.exr') ? source.exr(path) : source.load(path, srgb, wrap))
     return { load, drop: () => kept.splice(0).forEach((dispose) => dispose()) }
   }
@@ -207,7 +216,7 @@ export class Wardrobe {
   private async plain(call: DrawCall, load: LoadTexture, isClose: boolean): Promise<Material> {
     const { material, ready } = plainFinish(call, load)
     await ready
-    return this.light(material, isClose)
+    return isClose ? this.light(material, true) : material
   }
 
   private async paint(paint: Paint, item: WeaponItem, skin: Skin, near: Closeness, kept: LoadTexture): Promise<WeaponFinish> {
@@ -221,7 +230,7 @@ export class Wardrobe {
     finish.update(this.renderer, skin.wear, skin.seed)
     finish.settle()
     inputs.drop()
-    this.light(finish.material, near === 'near')
+    if (near === 'near') this.light(finish.material, true)
     return finish
   }
 
@@ -293,6 +302,14 @@ export class Wardrobe {
       this.throwAway(layers.flatMap(({ pieces }) => pieces), kept.drop)
     }
     return { layers, isOld: false, dispose }
+  }
+
+  private async dressBody(agent: number): Promise<Dressed> {
+    const model = this.agentOf(agent)
+    const kept = this.textures('far', this.sizes.body)
+    const shapes = await this.shapesOf(GAME_ROOT + model.body, model.drawCalls, `${model.body}/body`, (mesh) => mesh.startsWith('thirdperson_'))
+    const pieces = await Promise.all(shapes.map(async ({ geometry, call }) => ({ geometry, material: await this.plain(call, kept.load, false) })))
+    return { layers: [{ pieces, skeleton: model.skeleton }], isOld: false, dispose: () => this.throwAway(pieces, kept.drop) }
   }
 
   private throwAway(pieces: readonly Piece[], drop: () => void) {

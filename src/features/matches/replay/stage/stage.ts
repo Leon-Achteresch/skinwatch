@@ -5,6 +5,7 @@ import type { MatchReport } from '@/bindings/MatchReport'
 import { markOf, PLAIN, readCrosshair } from '../crosshair'
 import { agentAt, crosshairAt, glovesAt, type Pose, poseAt, type Recording, seatAt, type Skin } from '../decode'
 import { Witness } from '../original/deeds'
+import { Cast } from '../original/cast'
 import { FirstPerson, leanOf } from '../original/first'
 import { Wardrobe } from '../original/wardrobe'
 import { inWorld, newAround, newDyes, thingMaterial } from '../world/shading'
@@ -112,6 +113,7 @@ export class Stage {
   private readonly view: ViewModel
   private readonly first: FirstPerson
   private readonly witness: Witness
+  private readonly cast: Cast
   private readonly eyes = new Matrix4()
   private readonly muzzle = new Vector3()
   private wardrobe: Wardrobe | 'opening' | null = null
@@ -179,6 +181,7 @@ export class Stage {
     this.view = new ViewModel(things, steelMaterial(air, this.lit, true, HARD), dyes)
     this.first = new FirstPerson(shellShape(), things)
     this.witness = new Witness(story)
+    this.cast = new Cast(story, this.witness)
     this.flash = new Puffs(air, detail, 24)
     const sun = new SunLight(new Color(...mood.sunlight), Math.PI)
     sun.position.set(...mood.sun)
@@ -373,18 +376,19 @@ export class Stage {
     const [first, end] = this.story.spanOf(this.round, player)
     if (!pose || tick < first) return figure.hide()
     const isAlive = pose.alive || tick <= end
-    const fall = isAlive ? null : this.fallOf(player, end)
-    if (!isAlive && !fall) return figure.hide()
-    const posture = fall ? fallen(fall, tick) : standing(pose, this.doingOf(player, pose, tick), this.world.rays)
+    const last = isAlive ? pose : (poseAt(this.recording, this.round, player, end) ?? pose)
+    const outside = this.wardrobe instanceof Wardrobe ? this.cast.show(this.wardrobe, this.round, player, last, tick, isAlive ? null : end, this.sideOf(player), this.world.rays) : null
+    const fall = isAlive || outside ? null : this.fallOf(player, end)
+    if (!isAlive && !fall && !outside) return figure.hide()
+    const posture = outside?.posture ?? (fall ? fallen(fall, tick) : standing(pose, this.doingOf(player, pose, tick), this.world.rays))
     this.postures[player] = posture
     const { x, y, z } = posture.at.chest
     this.world.around(x, y, z, figure.near, pace)
     const isOwn = player === focus && (mode === 'eyes' || (mode === 'fly' && this.camera.position.distanceTo(eyesOf(pose)) < INSIDE))
-    const last = fall ? (poseAt(this.recording, this.round, player, end) ?? pose) : pose
     figure.show(posture, { side: this.sideOf(player), helmet: pose.helmet }, this.holdingOf(player, last, tick), {
       isAlive, isOwn, hasLabel: isAbove || mode !== 'eyes', hasRing: isAbove, isFocused: player === focus, isGhost: (seesThrough || isAbove) && !isOwn,
       unit: this.unit, away: this.camera.position.distanceTo(posture.at.pelvis), yaw: pose.yaw * RADIANS,
-    })
+    }, outside)
   }
 
   private landedOf(player: number, tick: number): number | null {
@@ -738,7 +742,7 @@ export class Stage {
       return new Vector3(x, y * wider, z * wider).applyMatrix4(this.eyes)
     }
     const posture = this.postures[player]
-    return pose && posture ? new Vector3(...factsOf(pose.weapon).muzzle).applyMatrix4(posture.gun) : null
+    return pose && posture ? (posture.muzzle?.clone() ?? new Vector3(...factsOf(pose.weapon).muzzle).applyMatrix4(posture.gun)) : null
   }
 
   private expose(pace: number, isAbove: boolean) {
