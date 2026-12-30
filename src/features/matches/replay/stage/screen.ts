@@ -352,9 +352,12 @@ export class Screen {
   add(scene: Scene, camera: Camera) {
     const { samples } = this.world
     this.isAdding = true
-    this.renderer.render(scene, camera)
-    this.isAdding = false
-    this.world.samples = samples
+    try {
+      this.renderer.render(scene, camera)
+    } finally {
+      this.isAdding = false
+      this.world.samples = samples
+    }
   }
 
   private settle(isDepth: boolean) {

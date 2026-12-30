@@ -5,7 +5,7 @@ const FRAMES = 50
 const OUTLIERS = 6
 const GAIN = 0.93
 const MISSES = 2
-const PATIENCE = { first: 6, most: 96 } as const
+const PATIENCE = 6
 const RETRY = 60
 const LEVELS = [
   { share: 1, hasExtras: true }, { share: 0.85, hasExtras: true }, { share: 0.72, hasExtras: true },
@@ -20,7 +20,7 @@ export class Pace {
   private wait = 0
   private pause = RETRY
   private calm = 0
-  private patience: number = PATIENCE.first
+  private patience = PATIENCE
   private isTrying = false
 
   constructor(private readonly apply: () => void) {}
@@ -42,13 +42,23 @@ export class Pace {
     const usual = this.gaps.sort((a, b) => a - b).slice(0, FRAMES - OUTLIERS)
     const mean = usual.reduce((sum, gap) => sum + gap, 0) / usual.length
     this.gaps = []
-    if (mean < SLOW_MS) this.rest(mean < SMOOTH_MS)
+    this.wait = Math.max(0, this.wait - 1)
+    if (this.isTrying && mean >= SMOOTH_MS) this.takeBack()
+    else if (mean < SLOW_MS) this.rest(mean < SMOOTH_MS)
     else this.strain(mean)
   }
 
   private restart(mean = Infinity) {
     this.best = { level: this.level, mean }
-    this.misses = this.wait = 0
+    this.misses = 0
+  }
+
+  private takeBack() {
+    this.isTrying = false
+    this.calm = 0
+    this.patience *= 2
+    this.go(this.level + 1)
+    this.restart()
   }
 
   private rest(isSmooth: boolean) {
@@ -62,13 +72,7 @@ export class Pace {
 
   private strain(mean: number) {
     this.calm = 0
-    if (this.isTrying) {
-      this.isTrying = false
-      this.patience = Math.min(PATIENCE.most, this.patience * 2)
-      this.go(this.level + 1)
-      return this.restart()
-    }
-    if (this.wait && --this.wait) return
+    if (this.wait) return
     if (mean < this.best.mean * GAIN) this.restart(mean)
     else if (++this.misses === MISSES) return this.giveUp()
     if (this.level === LEVELS.length - 1) return this.giveUp()
