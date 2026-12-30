@@ -156,6 +156,7 @@ export class Wardrobe {
   private hasSmaller: boolean | null = null
   hearth: Hearth | null = null
   private kindling: Promise<void> | null = null
+  isLit = false
   private dropSheets = () => {}
 
   static async open(address: string, renderer: WebGLRenderer, studio: Studio, isSmall: boolean): Promise<Wardrobe> {
@@ -186,7 +187,7 @@ export class Wardrobe {
   }
 
   kindle() {
-    this.kindling ??= this.stoke().catch(() => {})
+    this.kindling ??= this.stoke().catch(() => {}).then(() => void (this.isLit = true))
   }
 
   calm() {

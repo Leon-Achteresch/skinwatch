@@ -540,9 +540,11 @@ export class Stage {
     else this.wardrobe = opened
   }
 
-  private get isDressed() {
-    const { wardrobe, poses, outsides, focus } = this
-    return wardrobe !== 'opening' && (!wardrobe || poses.every((pose, player) => !pose?.alive || player === focus || outsides[player]?.isWhole))
+  private isDressed(tick: number) {
+    const { wardrobe, effects, poses, outsides, focus } = this
+    if (!wardrobe || wardrobe === 'opening') return !wardrobe
+    if (!wardrobe.isLit && effects.isThere(tick, 'fire')) return false
+    return poses.every((pose, player) => !pose?.alive || player === focus || outsides[player]?.isWhole)
   }
 
   private original(player: number, pose: Pose, tick: number, moves: Moves): boolean {
@@ -912,7 +914,7 @@ export class Stage {
 
     this.expose(pace(2.2), isAbove)
     if (isInside) this.hands(focus!, pose!, tick)
-    if (this.ready && (((this.isArmed || !isInside) && this.isDressed) || now > this.patience)) {
+    if (this.ready && (((this.isArmed || !isInside) && this.isDressed(tick)) || now > this.patience)) {
       this.ready()
       this.ready = null
       this.isOpen = true
