@@ -153,7 +153,11 @@ function Outro({ clip, hold, isLast, onNext }: { clip: Clip; hold: number; isLas
           <h2 className="flex min-w-0 flex-1 items-center gap-2 text-base font-semibold">
             <CircleX className="text-warn size-4.5 shrink-0" aria-hidden /> {clip.title}
           </h2>
-          {clip.change !== null && <span className="money text-warn text-base font-semibold">{percent(clip.change, false)}</span>}
+          {clip.change !== null && (
+            <span className="money text-warn shrink-0 text-base font-semibold">
+              {percent(clip.change, false)} <span className="text-dim text-xs font-normal">Siegchance</span>
+            </span>
+          )}
         </div>
         {clip.text && <p className="text-soft">{clip.text}</p>}
         <div className="flex items-end gap-3">
