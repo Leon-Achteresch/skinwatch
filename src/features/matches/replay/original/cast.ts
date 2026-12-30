@@ -102,6 +102,16 @@ export class Cast {
     }
   }
 
+  private stockUp(wardrobe: Wardrobe, player: number, { load }: Standing, tick: number) {
+    for (const index of load) {
+      const item = wardrobe.itemBy(index)
+      if (!item) continue
+      const skin = carried(this.recording, player, index, tick)
+      const isHere = (wardrobe.motion(item, 'body') || wardrobe.lacks(item)) && (wardrobe.weapon(item, skin, 'far') || wardrobe.isMissing(item, skin, 'far'))
+      if (!isHere) return
+    }
+  }
+
   show(wardrobe: Wardrobe, round: number, player: number, pose: Standing, tick: number, end: number | null, side: 't' | 'ct', rays: Rays | null): Outside | null {
     const { recording } = this
     const name = heldOf(pose)
@@ -112,14 +122,20 @@ export class Cast {
     const own = item && wardrobe.motion(item, 'body')
     if (!set || !body || (end !== null && !shared) || (item && !own && !wardrobe.lacks(item))) return null
     const gun = item && end === null ? wardrobe.weapon(item, pose.skin, 'far') : null
+    if (item && end === null && !gun && !wardrobe.isMissing(item, pose.skin, 'far')) return null
     let stand = this.stands.get(player)
     if (!stand) this.stands.set(player, (stand = new Stand()))
     const bearing = this.bearing(round, player, pose, tick, end, set, rays)
     const deeds = this.witness.deedsOf(round, player, pose, end ?? tick, factsOf(pose.weapon).hold === 'throw')
     const world = stand.pose({ kind, set, shared, own: own || null }, bearing, deeds)
     const at = new Matrix4().makeRotationZ(pose.yaw * RADIANS).setPosition(pose.x, pose.y, pose.z)
+    if (end === null) this.stockUp(wardrobe, player, pose, tick)
     return { body, gun, limbs: stand.body!.bones, names: stand.names, world, at, isSilenced: pose.silenced, posture: postureOf(stand, at, pose.yaw * RADIANS, deeds.isSilenced) }
   }
+}
+
+function carried({ worn = [], skins = [] }: Recording, player: number, index: number, tick: number) {
+  return skins[worn.findLast(([at, by, , each]) => by === player && at <= tick && each !== null && skins[each]?.item === index)?.[3] ?? -1] ?? null
 }
 
 function postureOf({ world, names, hold }: Stand, at: Matrix4, yaw: number, isSilenced: boolean): Posture {

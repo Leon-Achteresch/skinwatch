@@ -8,6 +8,7 @@ const RUN = 225
 const SNEAK = 96
 const RADIANS = Math.PI / 180
 const UPPER = ['spine_0', 'wpnPivot']
+const BLINDED: Record<string, number> = { spine_0: 0.1, spine_1: 0.25, spine_2: 0.7, spine_3: 0.9, neck_0: 1, head_0: 1, clavicle_L: 1, arm_upper_L: 1, clavicle_R: 0.2 }
 const LEAN: readonly (readonly [string, number])[] = [['spine_1', 0.14], ['spine_2', 0.18], ['spine_3', 0.2], ['neck_0', 0.2], ['head_0', 0.28]]
 const CARRIED = 0.52
 const ARMS = [['arm_upper_R', 'arm_lower_R', 'hand_R', 'wpnHand_R'], ['arm_upper_L', 'arm_lower_L', 'hand_L', 'wpnHand_L']] as const
@@ -49,6 +50,9 @@ export interface Bearing {
 interface Frame {
   at: Record<string, number>
   upper: Float32Array
+  torso: Float32Array
+  flesh: Float32Array
+  blind: Float32Array
   below: Map<number, number[]>
 }
 
@@ -60,6 +64,7 @@ interface Act {
   weight: number
   isWhole: boolean
   isLoose: boolean
+  isBlind: boolean
 }
 
 const frames = new WeakMap<Rig, Frame>()
@@ -68,9 +73,15 @@ function frameOf(rig: Rig): Frame {
   let frame = frames.get(rig)
   if (!frame) {
     const at = Object.fromEntries(rig.bones.map((name, bone) => [name, bone]))
-    const upper = new Float32Array(rig.bones.length)
-    rig.bones.forEach((name, bone) => (upper[bone] = UPPER.includes(name) ? 1 : (upper[rig.parents[bone]!] ?? 0)))
-    frame = { at, upper, below: new Map() }
+    const marked = (roots: readonly string[]) => {
+      const mask = new Float32Array(rig.bones.length)
+      rig.bones.forEach((name, bone) => (mask[bone] = roots.includes(name) ? 1 : (mask[rig.parents[bone]!] ?? 0)))
+      return mask
+    }
+    const [upper, torso, held] = [marked(UPPER), marked(['spine_0']), marked(['wpnPivot'])]
+    const blind = new Float32Array(rig.bones.length)
+    rig.bones.forEach((name, bone) => (blind[bone] = BLINDED[name] ?? blind[rig.parents[bone]!] ?? 0))
+    frame = { at, upper, torso, flesh: held.map((share) => 1 - share), blind, below: new Map() }
     frames.set(rig, frame)
   }
   return frame
@@ -291,12 +302,12 @@ export class Stand {
 
   private acts({ kind, set, shared, own }: Moves, { time, drawn, shot, load, stab, pin, plant }: Deeds, { dead, defusing, blind }: Bearing): Act[] {
     const acts: (Act & { since: number })[] = []
-    const play = (from: Motion | null, name: string, since: number, { into = 0.12, out = 0.25, long = Infinity, at = since, isWhole = false, isLoose = false, stays = false, low = `${name}_crouch`, most = 1 } = {}) => {
+    const play = (from: Motion | null, name: string, since: number, { into = 0.12, out = 0.25, long = Infinity, at = since, isWhole = false, isLoose = false, isBlind = false, stays = false, low = `${name}_crouch`, most = 1 } = {}) => {
       const stand = from?.clips.get(name)
       if (!from || !stand || since < 0) return
       const ends = Math.min(long, stand.duration)
       const weight = Math.min(most, into ? since / into : 1, stays ? 1 : 1 - (since - ends + out) / out)
-      if (weight > 0) acts.push({ from, stand, low: from.clips.get(low) ?? stand, time: at, weight, isWhole, isLoose, since })
+      if (weight > 0) acts.push({ from, stand, low: from.clips.get(low) ?? stand, time: at, weight, isWhole, isLoose, isBlind, since })
     }
     if (dead) {
       const names = dead.isHead ? HEADSHOTS : DEATHS
@@ -331,7 +342,7 @@ export class Stand {
       if (defusing < enter) play(shared, `defuse_enter_${kind}`, defusing, { into: 0.2, stays: true, isLoose: true, low: `defuse_crouch_enter_${kind}` })
       else play(shared, `defuse_loop_${kind}`, defusing, { into: 0, at: (defusing - enter) % loop, stays: true, isLoose: true, low: `defuse_crouch_loop_${kind}` })
     }
-    if (blind > 0.05) play(shared, 'flashed', time, { into: 0, at: 0, stays: true, most: clamp(blind), low: 'flashed_crouch' })
+    if (blind > 0.05) play(shared, 'flashed', time, { into: 0, at: 0, stays: true, isBlind: true, most: clamp(blind), low: 'flashed_crouch' })
     return acts.sort((one, two) => two.since - one.since)
   }
 
@@ -341,7 +352,7 @@ export class Stand {
     const gun = own?.rigs[1] ?? null
     this.fit(body, gun)
     const { local, one, world, held, hold } = this
-    const { at, upper } = frameOf(body)
+    const { at, upper, torso, flesh, blind } = frameOf(body)
     const { duck, dead, pitch, time, air, landed, hurt } = bearing
     this.walk(set, bearing, local)
     this.fly(set, bearing, local)
@@ -350,11 +361,13 @@ export class Stand {
     let grips = this.grips(body, local)
     let [aim, tight] = [1, 1]
     if (gun) held.set(this.rest)
-    for (const { from, stand, low, time: since, weight, isWhole, isLoose } of this.acts(moves, deeds, bearing)) {
+    for (const { from, stand, low, time: since, weight, isWhole, isLoose, isBlind } of this.acts(moves, deeds, bearing)) {
       this.pair(from, stand, low, since, duck, one)
       const grip = this.grips(body, one)
-      grips = [mix(grips[0], grip[0], weight), mix(grips[1], grip[1], weight)]
-      if (isWhole) {
+      grips = isBlind ? [grips[0], grips[1] * (1 - weight)] : [mix(grips[0], grip[0], weight), mix(grips[1], grip[1], weight)]
+      if (isBlind) {
+        blend(local, one, weight, local, blind)
+      } else if (isWhole) {
         blend(local, one, weight, local)
         aim *= 1 - weight
       } else {
@@ -370,9 +383,9 @@ export class Stand {
     if (!dead) {
       this.extras(moves, deeds, local, upper)
       const breath = shared?.clips.get('breathing')
-      if (breath && shared) add(local, sample(shared, breath, time % breath.duration, one), 1, local, upper)
+      if (breath && shared) add(local, sample(shared, breath, time % breath.duration, one), 1, local, torso)
       const flinch = hurt && shared?.clips.get(hurt.isHead ? 'flinch_head' : FLINCHES[hurt.turn % FLINCHES.length]!)
-      if (hurt && flinch && shared && hurt.since < flinch.duration) add(local, sample(shared, flinch, hurt.since, one), 1, local)
+      if (hurt && flinch && shared && hurt.since < flinch.duration) add(local, sample(shared, flinch, hurt.since, one), 1, local, flesh)
       const jolt = air !== null ? ['start', air] as const : landed !== null ? ['land', landed] as const : null
       const hop = jolt && shared?.clips.get(`jump_additive_${jolt[0]}`)
       if (jolt && hop && shared && jolt[1] < hop.duration) add(local, sample(shared, hop, jolt[1], one), 1, local)
