@@ -25,17 +25,15 @@ async function cut(picture: ImageBitmap): Promise<Strip[]> {
   return strips
 }
 
-async function stripsOf(url: string, largest: number): Promise<Strip[]> {
-  const answer = await fetch(url)
-  if (!answer.ok) throw new Error(`HTTP ${answer.status}`)
-  if (!/\.exr(\?|$)/.test(url)) return cut(await pictureOf(await answer.blob(), largest))
-  const { data, width, height } = new EXRLoader().setDataType(FloatType).parse(await answer.arrayBuffer())
+async function stripsOf(file: Blob, url: string, largest: number): Promise<Strip[]> {
+  if (!/\.exr(\?|$)/.test(url)) return cut(await pictureOf(file, largest))
+  const { data, width, height } = new EXRLoader().setDataType(FloatType).parse(await file.arrayBuffer())
   return floatsOf(data as Float32Array, width!, height!, largest)
 }
 
-self.onmessage = async ({ data: { id, url, largest } }: MessageEvent<{ id: number; url: string; largest: number }>) => {
+self.onmessage = async ({ data: { id, file, url, largest } }: MessageEvent<{ id: number; file: Blob; url: string; largest: number }>) => {
   try {
-    const strips = await stripsOf(url, largest)
+    const strips = await stripsOf(file, url, largest)
     self.postMessage({ id, strips }, { transfer: strips.map(({ data }) => (data instanceof ImageBitmap ? data : data.buffer)) })
   } catch (error) {
     self.postMessage({ id, error: String(error) })

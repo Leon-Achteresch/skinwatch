@@ -149,6 +149,7 @@ export class Wardrobe {
   private isGone = false
   private hasSmaller: boolean | null = null
   hearth: Hearth | null = null
+  private kindling: Promise<void> | null = null
   private dropSheets = () => {}
 
   static async open(address: string, renderer: WebGLRenderer, studio: Studio, isSmall: boolean): Promise<Wardrobe> {
@@ -176,10 +177,13 @@ export class Wardrobe {
     this.find = skinFinder(index)
     this.byName = new Map(Object.entries(index.items).map(([item, { displayName }]) => [displayName, item]))
     this.byIndex = new Map([...Object.entries(index.items).map(([item, { defindex }]) => [defindex, item] as const), ...Object.entries(gear.items).map(([item, { index: own }]) => [own, item] as const)])
-    this.kindle().catch(() => {})
   }
 
-  private async kindle() {
+  kindle() {
+    this.kindling ??= this.stoke().catch(() => {})
+  }
+
+  private async stoke() {
     const book = await readData<FireBook>('replay/fire.json')
     const names = Object.keys(book.sheets)
     const [pictures, skins] = [this.textures('near', this.sizes.fire), this.textures('far', SHELL)]

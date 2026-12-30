@@ -157,6 +157,7 @@ export class Stage {
   private wardrobe: Wardrobe | 'opening' | null = null
   private ready: (() => void) | null = null
   private isArmed = false
+  private isOpen = false
   private isGone = false
   private patience = 0
   private wanted = { what: '', since: 0 }
@@ -319,6 +320,7 @@ export class Stage {
 
   build(walls: ArrayBuffer | null, world: ArrayBuffer | null, onProgress: (progress: Progress) => void) {
     const giveUp = () => {
+      this.isOpen = true
       this.flat()
       onProgress({ part: 1, isDone: true, hasFailed: true })
     }
@@ -896,7 +898,9 @@ export class Stage {
     if (this.ready && (((this.isArmed || !isInside) && this.isDressed) || now > this.patience)) {
       this.ready()
       this.ready = null
+      this.isOpen = true
     }
+    if (this.wardrobe instanceof Wardrobe && (this.isOpen || this.effects.isThere(tick, 'fire'))) this.wardrobe.kindle()
     this.burn(tick, isInside)
     this.effects.update({ round, tick, poses: this.poses, burning: this.burning, muzzleOf: (player) => this.muzzleOf(player, isInside), focus, eye: this.camera.position, isInside, isAbove, isDeep: this.screen.isDeep })
     this.effects.finish(this.camera)
@@ -987,7 +991,7 @@ export class Stage {
   private draw(isInside: boolean, pose: Pose | null) {
     const { renderer, screen, close, camera } = this
     const isAbove = this.mode === 'above'
-    screen.begin(!isAbove || this.effects.isHazy(this.tick))
+    screen.begin(!isAbove || this.effects.isThere(this.tick, 'smoke', 'fire'))
     renderer.autoClear = true
     renderer.render(this.scene, camera)
     screen.darken(camera, isAbove ? 0 : SHADING)

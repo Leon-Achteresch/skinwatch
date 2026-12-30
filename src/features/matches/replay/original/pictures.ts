@@ -36,6 +36,7 @@ export class Pictures implements Source {
     }
     return { worker, orders }
   })
+  private readonly files = new Map<string, Promise<Blob>>()
   private readonly waiting: Order[] = []
   private readonly turns: Turn[] = []
   private count = 0
@@ -52,9 +53,28 @@ export class Pictures implements Source {
       const { worker, orders } = this.helpers.reduce((one, two) => (two.orders.size < one.orders.size ? two : one))
       if (orders.size >= AT_ONCE) return
       const order = smallest(this.waiting, ({ largest }) => largest)
-      orders.set(order.id, order)
-      worker.postMessage({ id: order.id, url: order.url, largest: order.largest })
+      const { id, url, largest, reject } = order
+      orders.set(id, order)
+      this.file(url).then(
+        (file) => worker.postMessage({ id, file, url, largest }),
+        (error) => {
+          orders.delete(id)
+          reject(error)
+          this.hand()
+        },
+      )
     }
+  }
+
+  private file(url: string): Promise<Blob> {
+    let file = this.files.get(url)
+    if (!file) {
+      file = fetch(url).then((answer) => (answer.ok ? answer.blob() : Promise.reject(new Error(`HTTP ${answer.status}`))))
+      const drop = () => this.files.delete(url)
+      file.then(drop, drop)
+      this.files.set(url, file)
+    }
+    return file
   }
 
   readonly turn = ({ width, height }: Strip): Promise<void> =>

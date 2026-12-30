@@ -20,6 +20,7 @@ class Helper {
 }
 
 let frames: (() => void)[] = []
+let fetched: string[] = []
 const frame = () => {
   for (const run of frames.splice(0)) run()
 }
@@ -29,7 +30,12 @@ const settled = () => new Promise((done) => setTimeout(done))
 beforeEach(() => {
   Helper.all = []
   frames = []
+  fetched = []
   vi.stubGlobal('Worker', Helper)
+  vi.stubGlobal('fetch', async (url: string) => {
+    fetched.push(url)
+    return { ok: url !== 'fehlt', status: 404, blob: async () => new Blob([url]) }
+  })
   vi.stubGlobal('requestAnimationFrame', (run: () => void) => frames.push(run))
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -39,14 +45,30 @@ test('kleine Bilder überholen große, die noch warten', async () => {
   const large = Array.from({ length: 13 }, (_, index) => pictures.load(`gross-${index}`, 2048))
   const small = pictures.load('klein', 512)
   const asked = () => Helper.all.flatMap((helper) => helper.asked)
+  await settled()
   expect(asked()).toHaveLength(12)
   const [first] = Helper.all
   first!.onmessage!({ data: { id: first!.asked[0]!.id, strips: [strip(1)] } })
   await expect(large[0]).resolves.toHaveLength(1)
+  await settled()
   expect(asked().at(-1)).toMatchObject({ url: 'gross-11' })
   expect(first!.asked.at(-1)).toMatchObject({ url: 'klein' })
-  first!.onmessage!({ data: { id: first!.asked.at(-1)!.id, error: 'HTTP 404' } })
-  await expect(small).rejects.toThrow('HTTP 404')
+  first!.onmessage!({ data: { id: first!.asked.at(-1)!.id, error: 'kaputt' } })
+  await expect(small).rejects.toThrow('kaputt')
+})
+
+test('dieselbe Datei kommt gleichzeitig nur einmal aus dem Netz, eine fehlende macht Platz für die nächste', async () => {
+  const pictures = new Pictures()
+  const missing = Array.from({ length: 12 }, () => pictures.load('fehlt', 512))
+  const same = [pictures.load('rost', 512), pictures.load('rost', 1024)]
+  for (const load of missing) await expect(load).rejects.toThrow('HTTP 404')
+  await settled()
+  expect(fetched).toEqual(['fehlt', 'rost'])
+  for (const helper of Helper.all) for (const { id } of helper.asked) helper.onmessage!({ data: { id, strips: [strip(1)] } })
+  await expect(Promise.all(same)).resolves.toHaveLength(2)
+  void pictures.load('rost', 512)
+  await settled()
+  expect(fetched).toEqual(['fehlt', 'rost', 'rost'])
 })
 
 test('je Bild wandert nur eine begrenzte Menge auf die Grafikkarte, Kleines zuerst', async () => {

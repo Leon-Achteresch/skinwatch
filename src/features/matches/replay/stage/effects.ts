@@ -252,8 +252,8 @@ export class Effects {
     return list
   }
 
-  isHazy(tick: number): boolean {
-    return this.story.recording.grenades.some((flight) => (flight.kind === 'smoke' || flight.kind === 'fire') && tick >= burstOf(flight) && tick <= (flight.until ?? 0))
+  isThere(tick: number, ...kinds: Flight['kind'][]): boolean {
+    return this.story.recording.grenades.some((flight) => kinds.includes(flight.kind) && tick >= burstOf(flight) && tick <= (flight.until ?? 0))
   }
 
   fogAt(eye: Vector3, tick: number): number {
