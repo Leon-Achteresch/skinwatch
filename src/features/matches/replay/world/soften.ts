@@ -1,7 +1,11 @@
+import { THING } from './build'
 import type { Lit } from './pack'
 
 export const SOFT_REACH = 52
 const ALIKE = 0.62
+const ROUND = 0.42
+const FLAT = 0.9
+const BURIED = 4
 const SLOTS = 2 ** 19
 const PER = 7
 
@@ -43,8 +47,8 @@ function facings({ position, normal, index }: Pick<Lit, 'position' | 'normal' | 
   return { facing, weight }
 }
 
-export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>, reach = SOFT_REACH) {
-  const { position, normal, light } = lit
+export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'> & { skin?: Uint8Array }, reach = SOFT_REACH) {
+  const { position, normal, light, skin } = lit
   const count = position.length / 3
   const { facing, weight } = facings(lit)
   const slots = new Int32Array(count)
@@ -84,6 +88,9 @@ export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>
     const cx = Math.floor(x / reach)
     const cy = Math.floor(y / reach)
     const cz = Math.floor(z / reach)
+    const isThing = skin !== undefined && skin[vertex * 4 + 3]! >= THING
+    const alike = isThing ? ROUND : ALIKE
+    const level = isThing ? ROUND : FLAT
     let nx = 0
     let ny = 0
     let nz = 0
@@ -105,19 +112,23 @@ export function soften(lit: Pick<Lit, 'position' | 'normal' | 'index' | 'light'>
         const ox = packed[from + 3]!
         const oy = packed[from + 4]!
         const oz = packed[from + 5]!
-        if (ox * fx + oy * fy + oz * fz < ALIKE) continue
+        const same = ox * fx + oy * fy + oz * fz
+        if (same < alike) continue
         const near = 1 - far * fade
         const share = packed[from + 6]! * near * near
-        nx += ox * share
-        ny += oy * share
-        nz += oz * share
+        if (same >= level) {
+          nx += ox * share
+          ny += oy * share
+          nz += oz * share
+        }
         const shade = shades[other * 4 + 3]!
         if (shade === 0) continue
-        red += shades[other * 4]! * share
-        green += shades[other * 4 + 1]! * share
-        blue += shades[other * 4 + 2]! * share
-        sun += shade * share
-        sum += share
+        const lit = share * (shades[other * 4 + 1]! + BURIED)
+        red += shades[other * 4]! * lit
+        green += shades[other * 4 + 1]! * lit
+        blue += shades[other * 4 + 2]! * lit
+        sun += shade * lit
+        sum += lit
       }
     }
     const length = Math.sqrt(nx * nx + ny * ny + nz * nz)

@@ -54,8 +54,9 @@ export function newSky(mood: Mood, air: Air, detail: { value: DataArrayTexture |
         float close = -0.012 + texture(uDetail, vec3(turn * 5.0 + 0.4, 0.83, 2.0)).a * 0.07 + texture(uDetail, vec3(turn * 23.0, 0.12, 3.0)).a * 0.014;
         vec3 mist = skyAt(normalize(vec3(way.xy, 0.03)));
         float glare = 1.0 + pow(near, 5.0) * 0.5;
-        light = mix(light, mix(mist, uZenith * 0.75 + uHorizon * 0.12, 0.3) * glare, smoothstep(0.004, -0.004, way.z - far));
-        light = mix(light, mix(mist, uZenith * 0.5 + uHorizon * vec3(0.1, 0.13, 0.09), 0.5) * glare, smoothstep(0.004, -0.004, way.z - close));
+        float above = smoothstep(-0.035, -0.004, way.z);
+        light = mix(light, mix(mist, uZenith * 0.75 + uHorizon * 0.12, 0.3) * glare, smoothstep(0.004, -0.004, way.z - far) * above);
+        light = mix(light, mix(mist, uZenith * 0.5 + uHorizon * vec3(0.1, 0.13, 0.09), 0.5) * glare, smoothstep(0.004, -0.004, way.z - close) * above);
         gl_FragColor = vec4(light, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

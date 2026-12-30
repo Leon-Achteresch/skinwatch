@@ -4,6 +4,7 @@ import { basename, join } from 'node:path'
 import { brotliCompressSync, constants } from 'node:zlib'
 import { WorldBuilder } from '../../src/features/matches/replay/world/build'
 import { FINE, type Lamp, lighten, shine } from '../../src/features/matches/replay/world/light'
+import { mend } from '../../src/features/matches/replay/world/mend'
 import { type Mood, moodOf } from '../../src/features/matches/replay/world/moods'
 import { packWorld } from '../../src/features/matches/replay/world/pack'
 import { type RayData, Rays } from '../../src/features/matches/replay/world/rays'
@@ -34,8 +35,9 @@ if (Bun.isMainThread) {
     const { lamp, stop } = crew({ rays: builder.rays, mood, passes: FINE.passes })
     const lit = await lighten(builder, FINE, lamp)
     stop()
+    const links = mend({ ...lit, skin: lit.skin.slice() }, mood, true)
     soften(lit)
-    const packed = packWorld(lit)
+    const packed = packWorld({ ...lit, index: Uint32Array.from([...lit.index, ...links]) })
     await Bun.write(join(folder, `${map}.world`), packed)
     const small = brotliCompressSync(packed, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: packed.length } })
     await Bun.write(join(folder, `${map}.world.br`), small)
