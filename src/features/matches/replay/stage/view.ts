@@ -5,13 +5,14 @@ import { type Facts, factsOf, type GunLook, modelOf } from './guns'
 import { GRASPS, type Grasp, sculptHand } from './hand'
 import { aimOf, bend, eyesOf, RADIANS, smooth } from './posture'
 import { type Paint, Sculpt } from './sculpt'
+import type { Steel } from './steel'
 
 const TICKS = 64
 const FALL = 800 / TICKS / TICKS
 const BRASS: Paint = [0xd6a848, 0.28, 0.9]
 const HOLES: Record<Facts['hold'], readonly [number, number, number]> = {
-  long: [13.2, -5.9, -7.2], short: [13.6, -5.6, -6.9], pistol: [17, -4.7, -6.2], twin: [16, -5.4, -6.2], zap: [16, -4.6, -6.2],
-  knife: [15.5, -5.4, -5.8], throw: [14.5, -5.4, -4.6], bomb: [15.5, 0, -7.2],
+  long: [15.5, -7.3, -7.8], short: [15.8, -7, -7.5], pistol: [19, -7.3, -6.6], twin: [18, -6.4, -6.8], zap: [18, -6.4, -6.6],
+  knife: [17.5, -10.2, -7.8], throw: [14.5, -5.4, -4.6], bomb: [15.5, 0, -7.2],
 }
 
 export interface Moves {
@@ -81,17 +82,17 @@ export class ViewModel {
   private readonly shells: Mesh[]
   readonly muzzle = new Vector3()
 
-  constructor(material: Material) {
-    const mesh = () => {
-      const made = new Mesh(undefined, material)
+  constructor(material: Material, private readonly steel: Steel) {
+    const mesh = (of: Material = material) => {
+      const made = new Mesh(undefined, of)
       made.frustumCulled = false
       made.matrixAutoUpdate = false
       return made
     }
-    this.body = mesh()
-    this.mag = mesh()
-    this.slide = mesh()
-    this.second = mesh()
+    this.body = mesh(steel.material)
+    this.mag = mesh(steel.material)
+    this.slide = mesh(steel.material)
+    this.second = mesh(steel.material)
     this.hands = [mesh(), mesh()]
     this.arms = [mesh(), mesh()]
     const shell = new Sculpt().rod([-0.55, 0, 0], [0.35, 0, 0], 0.19, BRASS, 0.19, 10).rod([0.35, 0, 0], [0.6, 0, 0], 0.19, BRASS, 0.12, 10).build()
@@ -106,8 +107,10 @@ export class ViewModel {
     this.root.add(this.gun, this.second, ...this.hands, ...this.arms, ...this.shells)
   }
 
-  private fit(name: string, { side, isMe }: Outfit, facts: Facts) {
+  private fit(name: string, { side, isMe }: Outfit, facts: Facts, look: GunLook | null) {
     const { body, mag, slide } = modelOf(name)
+    if (!body.boundingBox) body.computeBoundingBox()
+    this.steel.dress(look, body.boundingBox!.min.x, body.boundingBox!.max.x, facts.hold === 'knife')
     this.body.geometry = body
     this.second.geometry = body
     this.mag.visible = !!mag
@@ -128,9 +131,9 @@ export class ViewModel {
     this.arms[1].geometry = cached(`l${key}`, () => forearm(side, isMe, true))
   }
 
-  show(pose: Pose, name: string, outfit: Outfit, moves: Moves, _look: GunLook | null) {
+  show(pose: Pose, name: string, outfit: Outfit, moves: Moves, look: GunLook | null) {
     const facts = factsOf(name)
-    this.fit(name, outfit, facts)
+    this.fit(name, outfit, facts, look)
     const { ahead, left, up } = aimOf(pose.yaw, pose.pitch)
     this.root.matrix.makeBasis(ahead, left, up).setPosition(eyesOf(pose))
     this.root.matrixWorldNeedsUpdate = true
@@ -157,12 +160,12 @@ export class ViewModel {
     home.add(place(tilt * (pistol ? -2 : 1), tilt * (pistol ? 0.6 : 0.4), tilt * (pistol ? 3 : 3.4)))
 
     let nod = (pistol ? 0.6 : 2.4) + kick * (pistol ? 7 : 1.7) + down * -34 + tilt * (pistol ? 16 : 9) - moves.lagPitch * 0.16
-    let turn = (pistol ? 2.6 : 4.4) + moves.lagYaw * 0.2 + tilt * (pistol ? 14 : 10) + spray * Math.sin(moves.shots * 1.7) * 0.6
+    let turn = (pistol ? 6.5 : 5.6) + moves.lagYaw * 0.2 + tilt * (pistol ? 14 : 10) + spray * Math.sin(moves.shots * 1.7) * 0.6
     let roll = tilt * (pistol ? 30 : 36) + Math.sin(beat) * 1.4 * pace + moves.lagYaw * 0.18
     if (hold === 'knife') {
-      turn = 61
-      nod = 51 - down * 40
-      roll = -61
+      turn = 46
+      nod = 29 - down * 40
+      roll = -18
       const swing = moves.swing ?? 1
       const slash = bump(0, 0.3, 1, swing)
       home.add(place(slash * 5, slash * 9 - eased(0, 0.12, swing) * (1 - eased(0.12, 0.3, swing)) * 3, slash * 2.6))
@@ -205,7 +208,7 @@ export class ViewModel {
 
     const wristR = lift ? at(-1.4 - stroke * travel, -3.4, 1.4) : at(-3, -1.05, -0.2)
     const right = hold === 'throw' ? basis(way(0.86, 0.32, 0.4), way(0, 0.5, 0.9), at(-2.8, -0.6, -1.1))
-      : hold === 'knife' ? basis(way(0, 0, -1), way(1, 0, 0), at(-0.6, -1.25, 4))
+      : hold === 'knife' ? basis(way(0.34, 0, -0.94), way(1, 0, 0), at(-2.16, -1.25, 3.76))
       : hold === 'bomb' ? basis(way(0.9, 0.3, 0.1), way(0, 0, 1), at(-2.6, -4.7, 0))
       : basis(way(1, 0, -0.06), way(0.06, 0, 1), wristR)
     this.hands[0].matrix.copy(right)
