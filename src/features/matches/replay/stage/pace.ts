@@ -2,17 +2,23 @@ const SLOW_MS = 21
 const PAUSE_MS = 150
 const FRAMES = 50
 const OUTLIERS = 6
-const STEP = 0.8
-const LEAST = 0.4
 const GAIN = 0.93
+const LEVELS = [
+  { share: 1, hasExtras: true }, { share: 1, hasExtras: false }, { share: 0.8, hasExtras: false },
+  { share: 0.64, hasExtras: false }, { share: 0.51, hasExtras: false }, { share: 0.41, hasExtras: false },
+] as const
 
 export class Pace {
-  share = 1
+  level = 0
   private gaps: number[] = []
   private before = Infinity
   private isDone = false
 
   constructor(private readonly apply: () => void) {}
+
+  get look() {
+    return LEVELS[this.level]!
+  }
 
   note(ms: number) {
     if (this.isDone || ms > PAUSE_MS) return
@@ -26,10 +32,10 @@ export class Pace {
       return
     }
     const hasHelped = mean < this.before * GAIN
-    this.isDone = !hasHelped || this.share * STEP < LEAST
+    this.isDone = !hasHelped || this.level === LEVELS.length - 1
     if (this.isDone && hasHelped) return
     this.before = mean
-    this.share *= hasHelped ? STEP : 1 / STEP
+    this.level += hasHelped ? 1 : -1
     this.apply()
   }
 }

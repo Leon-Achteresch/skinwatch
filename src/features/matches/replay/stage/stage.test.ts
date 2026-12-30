@@ -147,7 +147,7 @@ describe('a player', () => {
 describe('the picture', () => {
   it('gets coarser only while that makes it faster', () => {
     const seen: number[] = []
-    const pace = new Pace(() => seen.push(+pace.share.toFixed(2)))
+    const pace = new Pace(() => seen.push(+(pace.look.share + (pace.look.hasExtras ? 1 : 0)).toFixed(2)))
     const run = (ms: number, frames = 50) => Array.from({ length: frames }, () => pace.note(ms))
     run(12)
     run(16, 45)
@@ -157,7 +157,7 @@ describe('the picture', () => {
     run(40)
     run(30)
     run(29.5)
-    expect(seen).toEqual([0.8, 0.64, 0.8])
+    expect(seen).toEqual([1, 0.8, 1])
     run(60, 200)
     expect(seen).toHaveLength(3)
   })

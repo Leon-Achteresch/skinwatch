@@ -1,4 +1,4 @@
-import { AddEquation, BufferAttribute, type Camera, CustomBlending, type DataArrayTexture, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, Vector3 } from 'three'
+import { AddEquation, BufferAttribute, type Camera, CustomBlending, type DataArrayTexture, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, Vector3, ZeroFactor } from 'three'
 import { AIR, type Air } from '../world/shading'
 
 const MOST = 3_000
@@ -38,7 +38,7 @@ export class Puffs {
     }
     geometry.instanceCount = 0
     this.mesh = new Mesh(geometry, new ShaderMaterial({
-      transparent: true, depthWrite: false, depthTest: isSolid, side: DoubleSide, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
+      transparent: true, depthWrite: false, depthTest: isSolid, side: DoubleSide, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
       uniforms: { ...air, uDetail: detail, uTime: this.time },
       vertexShader: /* glsl */ `
         in vec3 center;

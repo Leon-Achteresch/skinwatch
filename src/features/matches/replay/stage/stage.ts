@@ -1,8 +1,9 @@
-import { ACESFilmicToneMapping, Color, GridHelper, Matrix4, PCFShadowMap, PerspectiveCamera, PMREMGenerator, PointLight, Scene, type Texture, Vector3, WebGLRenderer } from 'three'
+import { ACESFilmicToneMapping, Color, CustomBlending, GridHelper, Matrix4, OneFactor, PCFShadowMap, PerspectiveCamera, PMREMGenerator, PointLight, Scene, type Texture, Vector3, WebGLRenderer, ZeroFactor } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { SunLight } from 'three/addons/lights/SunLight.js'
 import type { MatchReport } from '@/bindings/MatchReport'
-import { type Pose, poseAt, type Recording } from '../decode'
+import { markOf, PLAIN, readCrosshair } from '../crosshair'
+import { crosshairAt, type Pose, poseAt, type Recording, type Skin } from '../decode'
 import { newAround, thingMaterial } from '../world/shading'
 import { newSky } from '../world/sky'
 import type { News, Task } from '../world/worker'
@@ -10,7 +11,7 @@ import { World } from '../world/world'
 import { Effects } from './effects'
 import { type Fall, fallen, simulate } from './fall'
 import { Figure } from './figure'
-import { factsOf } from './guns'
+import { factsOf, type GunLook } from './guns'
 import { Pace } from './pace'
 import { aimOf, type Doing, eyesOf, type Posture, RADIANS, smooth, standing } from './posture'
 import { chance, Puffs } from './puffs'
@@ -55,7 +56,10 @@ const BACK = new Vector3(0, -1_900, 3_300).normalize()
 const UPWARD = new Vector3(0, 3_300, 1_900).normalize()
 const ROOM = { side: 0.8, top: 0.66, bottom: 0.72 }
 const SHARP = { small: 1.5, large: 2 }
+const SHOWN = { small: 3, large: 2 }
 const MOST_PIXELS = 3_300_000
+const MOST_SHOWN = 8_300_000
+const WIDE = 0.72
 
 const nearest = (from: number, to: number, share: number) => from + (to - from) * share
 
@@ -90,13 +94,14 @@ export class Stage {
   private readonly light = new PointLight(0xffb45e, 0, 420, 1.6)
   private readonly lit = newAround()
   private readonly near = newAround()
-  private readonly screen = new Screen()
+  private readonly screen: Screen
   private readonly pace = new Pace(() => (this.isStale = true))
   private environment!: Texture
   private readonly resize: ResizeObserver
   private readonly keys = new Set<string>()
   private readonly falls = new Map<number, Fall>()
   private readonly postures: (Posture | null)[] = []
+  private looks: ReadonlyMap<Skin, GunLook> = new Map()
   private worker: Worker | null = null
   private mode: CameraMode | null = null
   private focus: number | null = null
@@ -118,7 +123,8 @@ export class Stage {
     const { recording, report } = story
     this.recording = recording
     this.report = report
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+    this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
+    this.screen = new Screen(this.renderer, !isSmall)
     const { renderer, scene, inner } = this
     renderer.toneMapping = ACESFilmicToneMapping
     renderer.toneMappingExposure = EXPOSURE
@@ -132,7 +138,7 @@ export class Stage {
     this.figures = report.players.map(({ name }, index) => new Figure(scene, air, name, index === me))
     this.effects = new Effects(air, detail, this.story, (x, y, z, into) => this.world.around(x, y, z, into), mood.sun)
     scene.add(this.effects.group, this.light)
-    this.view = new ViewModel(thingMaterial({}, air, this.lit))
+    this.view = new ViewModel(thingMaterial({ blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: ZeroFactor }, air, this.lit))
     this.flash = new Puffs(air, detail, 24)
     const sun = new SunLight(new Color(...mood.sunlight), Math.PI)
     sun.position.set(...mood.sun)
@@ -175,8 +181,14 @@ export class Stage {
     this.isStale = false
     const { clientWidth, clientHeight } = this.canvas.parentElement ?? this.canvas
     if (!clientWidth || !clientHeight) return
-    const sharp = Math.min(devicePixelRatio, this.isSmall ? SHARP.small : SHARP.large, Math.sqrt(MOST_PIXELS / (clientWidth * clientHeight)))
-    this.renderer.setDrawingBufferSize(clientWidth, clientHeight, sharp * this.pace.share)
+    const { screen, pace, renderer } = this
+    const size = this.isSmall ? 'small' : 'large'
+    const shown = Math.min(devicePixelRatio, SHOWN[size], Math.sqrt(MOST_SHOWN / (clientWidth * clientHeight)))
+    const sharp = Math.min(shown, SHARP[size], Math.sqrt(MOST_PIXELS / (clientWidth * clientHeight))) * pace.look.share
+    renderer.setDrawingBufferSize(clientWidth, clientHeight, shown)
+    renderer.getDrawingBufferSize(screen.look.uSize.value)
+    screen.resize(clientWidth * sharp, clientHeight * sharp)
+    screen.hasExtras = pace.look.hasExtras
     this.camera.aspect = this.close.aspect = clientWidth / clientHeight
     this.close.fov = this.widened(FOV_HANDS)
     this.close.updateProjectionMatrix()
@@ -207,8 +219,10 @@ export class Stage {
       const isDone = this.world.isShown && this.world.rays !== null
       if (isDone) {
         worker.terminate()
+        this.renderer.setRenderTarget(this.screen.world)
         this.renderer.compile(this.scene, this.camera)
         this.renderer.compile(this.inner, this.close)
+        this.renderer.setRenderTarget(null)
       }
       onProgress({ part: 'part' in data ? data.part : isDone ? 1 : 0, isDone, hasFailed: false })
     }
@@ -319,7 +333,7 @@ export class Stage {
   private hands(player: number, pose: Pose, tick: number) {
     const doing = this.doingOf(player, pose, tick)
     const { facts, sinceShot } = doing
-    this.view.show(pose, pose.weapon, this.outfitOf(player, pose.helmet), this.movesOf(player, pose, tick, doing))
+    this.view.show(pose, pose.weapon, this.outfitOf(player, pose.helmet), this.movesOf(player, pose, tick, doing), (pose.skin && this.looks.get(pose.skin)) ?? null)
     this.flash.begin(tick)
     if (sinceShot < 2.2 && !facts.quiet && facts.hold !== 'zap') {
       const seed = chance(tick - sinceShot)
@@ -475,6 +489,10 @@ export class Stage {
     this.mode = null
   }
 
+  dress(looks: ReadonlyMap<Skin, GunLook>) {
+    this.looks = looks
+  }
+
   show(wish: Wish): (Pose | null)[] {
     const { round, tick, mode, focus } = wish
     const now = performance.now()
@@ -563,7 +581,8 @@ export class Stage {
   private overlay(isInside: boolean, pose: Pose | null, tick: number, end: number) {
     const { look } = this.screen
     look.uGrey.value = this.mode === 'above' ? 0 : this.effects.fogAt(this.camera.position, tick) * 0.965
-    look.uEdge.value = this.mode === 'above' ? 0 : 0.6
+    look.uGrade.value = this.mode === 'above' ? 0.5 : 1
+    look.uGrain.value = chance(Math.floor(tick))
     look.uFlash.value = isInside ? this.story.blindness(this.focus!, tick) : 0
     look.uDead.value = this.mode === 'eyes' && !isInside ? smooth(0, 30, tick - end) * 0.55 : 0
     look.uScope.value = look.uSight.value = 0
@@ -572,9 +591,15 @@ export class Stage {
     const facts = factsOf(pose.weapon)
     const isSniper = (facts.zooms?.length ?? 0) > 1
     if (pose.zoom && facts.zooms) look.uScope.value = isSniper ? 1 : 2
-    else if (!isSniper && facts.hold !== 'bomb' && !pose.defusing) look.uSight.value = 0.95
-    const shot = this.story.since(this.story.shots[this.focus!]!, tick)
-    look.uGap.value = 2.2 + Math.min(1, Math.hypot(pose.vx, pose.vy) / 250) * 7 * (1 - pose.duck * 0.5) + (pose.airborne ? 11 : 0) + (shot < 40 ? facts.kick * 5 * Math.exp(-shot / 9) : 0)
+    else if (!isSniper) look.uSight.value = 1
+    if (look.uSight.value) {
+      const shot = this.story.since(this.story.shots[this.focus!]!, tick)
+      const moving = Math.min(1, Math.hypot(pose.vx, pose.vy) / 250) * 7 * (1 - pose.duck * 0.5) + (pose.airborne ? 11 : 0)
+      const shooting = shot < 40 ? facts.kick * 5 * Math.exp(-shot / 9) : 0
+      const code = crosshairAt(this.recording, this.focus!, tick)
+      const { x, y } = look.uSize.value
+      this.screen.mark(markOf((code && readCrosshair(code)) || PLAIN, Math.min(y, x * WIDE), moving, shooting))
+    }
     for (const [at, by, victim, damage] of this.recording.hurts ?? []) {
       const since = tick - at
       if (victim !== this.focus || since < 0 || since > HURT) continue
@@ -589,8 +614,10 @@ export class Stage {
 
   private draw(isInside: boolean, pose: Pose | null) {
     const { renderer, screen, close, camera } = this
+    screen.begin(this.mode !== 'above')
     renderer.autoClear = true
     renderer.render(this.scene, camera)
+    screen.darken(camera)
     renderer.autoClear = false
     if (isInside && !(pose!.zoom && factsOf(pose!.weapon).zooms)) {
       close.position.copy(camera.position)
@@ -600,7 +627,7 @@ export class Stage {
       renderer.clearDepth()
       renderer.render(this.inner, close)
     }
-    screen.render(renderer)
+    screen.end()
   }
 
   private listen() {

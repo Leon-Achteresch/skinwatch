@@ -1,7 +1,7 @@
 import { type BufferGeometry, Group, type Material, Matrix4, Mesh, Vector3 } from 'three'
 import type { Pose } from '../decode'
 import { ARM, FORE, glovesOf, type Outfit, sleeveOf } from './body'
-import { type Facts, factsOf, modelOf } from './guns'
+import { type Facts, factsOf, type GunLook, modelOf } from './guns'
 import { GRASPS, type Grasp, sculptHand } from './hand'
 import { aimOf, bend, eyesOf, RADIANS, smooth } from './posture'
 import { type Paint, Sculpt } from './sculpt'
@@ -113,7 +113,7 @@ export class ViewModel {
     this.arms[1].geometry = cached(`l${key}`, () => forearm(side, isMe, true))
   }
 
-  show(pose: Pose, name: string, outfit: Outfit, moves: Moves) {
+  show(pose: Pose, name: string, outfit: Outfit, moves: Moves, _look: GunLook | null) {
     const facts = factsOf(name)
     this.fit(name, outfit, facts)
     const { ahead, left, up } = aimOf(pose.yaw, pose.pitch)

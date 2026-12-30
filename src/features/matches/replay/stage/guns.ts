@@ -23,6 +23,13 @@ interface Plan extends Facts {
   make: (body: Sculpt, mag: Sculpt, slide: Sculpt) => void
 }
 
+export interface GunLook {
+  name: string
+  colors: readonly string[]
+  wear: number
+  seed: number
+}
+
 export interface GunModel {
   body: BufferGeometry
   mag: BufferGeometry | null

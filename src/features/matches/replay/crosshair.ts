@@ -100,6 +100,35 @@ function current(bytes: number[]): Crosshair {
   }
 }
 
+export interface Mark extends Pick<Crosshair, 'gap' | 'length' | 'thickness' | 'color' | 'dot' | 'isT'> {
+  shape: number
+  rim: number
+  rimColor: Tint
+}
+
+const DRAWN: Shape[] = ['cross', 'circle', 'dot', 'square', 'corners']
+const SPREAD_HEIGHT = 900
+export const PLAIN: Crosshair = {
+  shape: 'cross', moves: 'always', gap: 2, length: 11, thickness: 2, height: SPREAD_HEIGHT,
+  color: [0.72, 0.94, 0.24, 0.95], rim: { width: 1, color: [0.02, 0.02, 0.02, 0.6] }, dot: false, isT: false,
+}
+
+export function markOf({ shape, moves, gap, length, thickness, height, color, rim, dot, isT }: Crosshair, tall: number, moving: number, shooting: number): Mark {
+  const scale = tall / height
+  const spread = ((moves === 'always' ? moving : 0) + (moves === 'never' ? 0 : shooting)) * (tall / SPREAD_HEIGHT)
+  const thick = Math.max(1, Math.round(thickness * scale))
+  return {
+    shape: DRAWN.indexOf(shape),
+    gap: Math.round(gap * scale + spread) - (thick % 2 ? 0.5 : 0),
+    length: Math.round(length * scale),
+    thickness: thick,
+    rim: rim ? Math.max(1, Math.round(rim.width * scale)) : 0,
+    rimColor: rim?.color ?? [0, 0, 0, 0],
+    dot: dot || shape === 'dot',
+    color, isT,
+  }
+}
+
 const known = new Map<string, Crosshair | null>()
 
 export function readCrosshair(code: string): Crosshair | null {
