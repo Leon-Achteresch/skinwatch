@@ -68,7 +68,7 @@ export class Actor {
         }
         return binding
       })
-      known = { group, bindings, materials, ghosts, names, used: 0 }
+      known = { group, bindings, materials, ghosts, names, used: performance.now() }
       this.worn.set(dressed, known)
       this.root.add(group)
       this.sweep()

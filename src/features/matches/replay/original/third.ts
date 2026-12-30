@@ -197,6 +197,7 @@ export class Stand {
   private three: Pose = new Float32Array(0)
   private held: Pose = new Float32Array(0)
   private part: Pose = new Float32Array(0)
+  private spare: Pose = new Float32Array(0)
   private rest: Pose = new Float32Array(0)
   private readonly lone = new Float32Array(STRIDE * 2)
 
@@ -205,9 +206,7 @@ export class Stand {
     this.body = body
     this.gun = gun
     for (const name of ['local', 'one', 'two', 'three'] as const) this[name] = newPose(body)
-    this.held = gun ? newPose(gun) : new Float32Array(0)
-    this.part = gun ? newPose(gun) : new Float32Array(0)
-    this.rest = gun ? newPose(gun) : new Float32Array(0)
+    for (const name of ['held', 'part', 'spare', 'rest'] as const) this[name] = gun ? newPose(gun) : new Float32Array(0)
     this.names = [...body.bones, ...(gun?.bones ?? [])]
     this.world = new Float32Array(this.names.length * STRIDE)
     this.hold = body.bones.indexOf('wpn')
@@ -241,8 +240,7 @@ export class Stand {
     if (duck >= 1 || low === stand) return sample(motion, duck >= 1 ? low : stand, share(duck >= 1 ? low : stand), out, which)
     sample(motion, stand, share(stand), out, which)
     if (duck <= 0 || !low.parts[which] || low.parts[which].rig !== stand.parts[which]?.rig) return out
-    const spare = which ? this.part : this.three
-    return blend(out, sample(motion, low, share(low), spare, which), duck, out)
+    return blend(out, sample(motion, low, share(low), which ? this.spare : this.three, which), duck, out)
   }
 
   private walk(motion: Motion, { ahead, left, duck, beat, time }: Bearing, out: Pose) {
@@ -305,7 +303,7 @@ export class Stand {
     const play = (from: Motion | null, name: string, since: number, { into = 0.12, out = 0.25, long = Infinity, at = since, isWhole = false, isLoose = false, isBlind = false, stays = false, low = `${name}_crouch`, most = 1 } = {}) => {
       const stand = from?.clips.get(name)
       if (!from || !stand || since < 0) return
-      const ends = Math.min(long, stand.duration)
+      const ends = long < Infinity ? long : stand.duration
       const weight = Math.min(most, into ? since / into : 1, stays ? 1 : 1 - (since - ends + out) / out)
       if (weight > 0) acts.push({ from, stand, low: from.clips.get(low) ?? stand, time: at, weight, isWhole, isLoose, isBlind, since })
     }
@@ -357,10 +355,14 @@ export class Stand {
     this.walk(set, bearing, local)
     this.fly(set, bearing, local)
     const idle = own?.clips.get('idle')
-    if (own && idle?.isAdditive) add(local, this.pair(own, idle, own.clips.get('idle_crouch') ?? idle, 0, duck, one), 1, local)
+    if (gun) held.set(this.rest)
+    if (own && idle?.isAdditive) {
+      const low = own.clips.get('idle_crouch') ?? idle
+      add(local, this.pair(own, idle, low, 0, duck, one), 1, local)
+      if (gun && idle.parts[1]?.rig === gun) add(held, this.pair(own, idle, low, 0, duck, this.part, 1), 1, held)
+    }
     let grips = this.grips(body, local)
     let [aim, tight] = [1, 1]
-    if (gun) held.set(this.rest)
     for (const { from, stand, low, time: since, weight, isWhole, isLoose, isBlind } of this.acts(moves, deeds, bearing)) {
       this.pair(from, stand, low, since, duck, one)
       const grip = this.grips(body, one)

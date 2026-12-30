@@ -3,7 +3,7 @@ import type { Point3, Rays } from '../world/rays'
 import { type Air, type Around, newAround, thingMaterial } from '../world/shading'
 import type { Flight, Pose } from '../decode'
 import { Beams } from './beams'
-import { modelOf } from './guns'
+import { type Facts, modelOf } from './guns'
 import { type Behind, chance, Puffs, type Rgb } from './puffs'
 import { type Cell, floorOf, spreadCloud, spreadFire } from './spread'
 import type { Hit, Story } from './story'
@@ -59,6 +59,8 @@ function holeTexture(): CanvasTexture {
   paint.fillRect(0, 0, 64, 64)
   return new CanvasTexture(canvas)
 }
+
+export const isTraced = ({ hold, quiet, spare, gap }: Facts, order: number) => !quiet && (hold === 'pistol' || spare < 40 || spare > 150 || gap > 8 || order % EACH === 0)
 
 export const burstOf = (flight: Flight) => flight.burst ?? flight.path.at(-1)?.[0] ?? NEVER
 
@@ -253,7 +255,7 @@ export class Effects {
         this.puffs.add('dust', rise.x, rise.y, rise.z + time * 0.12, 5 + time * 0.5, chance(at) * 6, GUNSMOKE, 0.14 * (1 - time / 26), chance(at + 2))
       }
       const [first] = hits
-      if (time < SHOWN && first && facts.hold !== 'zap' && (player === focus || order % EACH === 0)) {
+      if (time < SHOWN && first && facts.hold !== 'zap' && isTraced(facts, order)) {
         const target = struck ?? first.at
         const far = muzzle.distanceTo(target)
         const way = target.clone().sub(muzzle).normalize()

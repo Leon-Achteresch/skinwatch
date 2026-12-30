@@ -8,7 +8,7 @@ import { ALIVE, recordingOf, type Sketch } from '../testing'
 import { newDyes } from '../world/shading'
 import { ARM, bodyOf, BONES, dye, FORE } from './body'
 import { bouncesOf, Cues } from './cues'
-import { beepAt, beepSince } from './effects'
+import { beepAt, beepSince, isTraced } from './effects'
 import { fallen, simulate } from './fall'
 import { factsOf, GUN_NAMES, heldOf, isKnown, isPaintable, modelOf } from './guns'
 import { Pace } from './pace'
@@ -267,5 +267,14 @@ describe('weapons', () => {
     expect(familyOf('Karambit | Doppler (Factory New)', 3, true)).toBe('swirl')
     expect(familyOf('Bayonet', 3, true)).toBe('fade')
     expect(familyOf('M4A4 | X', 8, false)).toBe(familyOf('M4A4 | X', 2, false))
+  })
+})
+
+describe('isTraced', () => {
+  it('shows every third bullet of rifles, every bullet of the slow guns and none with a silencer', () => {
+    const seen = (weapon: string) => [0, 1, 2, 3].filter((order) => isTraced(factsOf(weapon), order)).join('')
+    expect(['AK-47', 'FAMAS', 'MP9', 'UMP-45'].map(seen)).toEqual(['03', '03', '03', '03'])
+    expect(['AWP', 'Glock-18', 'Nova', 'Negev', 'SCAR-20'].map(seen)).toEqual(['0123', '0123', '0123', '0123', '0123'])
+    expect(['MP5-SD', 'USP-S'].map(seen)).toEqual(['', ''])
   })
 })
