@@ -40,6 +40,7 @@ struct Header<'a> {
     skins: Vec<Skin>,
     worn: Vec<(i32, u8, u16, Option<u16>)>,
     gloves: Vec<(i32, u8, Option<u16>)>,
+    agents: Vec<(i32, u8, u16)>,
 }
 
 #[derive(Serialize)]
@@ -208,6 +209,7 @@ fn pack(table: &Table, analysis: &Analysis, frame: i32) -> std::io::Result<Vec<u
         skins: looks.skins,
         worn: looks.worn,
         gloves: looks.gloves,
+        agents: looks.agents,
     };
     let header = serde_json::to_vec(&header)?;
     let mut packed = GzEncoder::new(Vec::new(), Compression::best());

@@ -23,6 +23,7 @@ pub struct Looks {
     pub skins: Vec<Skin>,
     pub worn: Vec<(i32, u8, u16, Option<u16>)>,
     pub gloves: Vec<(i32, u8, Option<u16>)>,
+    pub agents: Vec<(i32, u8, u16)>,
     known: HashMap<Paint, u16>,
     last: HashMap<u8, Cell>,
     held: HashMap<(u8, u16), u16>,
@@ -40,6 +41,9 @@ impl Looks {
             && !code.is_empty()
         {
             self.crosshairs.push((tick, player, code.clone()));
+        }
+        if cell.agent != 0 && last.is_none_or(|last| last.agent != cell.agent) {
+            self.agents.push((tick, player, cell.agent));
         }
         if last.is_none_or(|last| last.glove != cell.glove) {
             let glove = self.skin(table, cell.glove, None);
@@ -124,6 +128,7 @@ mod tests {
                 skin,
                 crosshair,
                 glove: if tick < 3 { 4 } else { 5 },
+                agent: if tick < 5 { 5036 } else { 4613 },
                 ..Cell::default()
             };
             looks.note(&table, 4, tick as i32, &cell);
@@ -134,6 +139,7 @@ mod tests {
         );
         assert_eq!(looks.crosshairs, [(1, 4, "CSGO-a".into())]);
         assert_eq!(looks.gloves, [(3, 4, Some(1))]);
+        assert_eq!(looks.agents, [(0, 4, 5036), (5, 4, 4613)]);
         let shown = looks
             .skins
             .iter()

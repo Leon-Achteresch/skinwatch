@@ -14,7 +14,7 @@ use crate::DemoError;
 pub const STEP: i32 = 2;
 const BLIND: &str = "player_blind";
 const FLASH_LATE: i32 = 8;
-const PROPS: [&str; 36] = [
+const PROPS: [&str; 37] = [
     "X",
     "Y",
     "Z",
@@ -51,6 +51,7 @@ const PROPS: [&str; 36] = [
     "glove_paint_id",
     "glove_paint_seed",
     "glove_paint_float",
+    "CCSPlayerController.m_nPawnCharacterDefIndex",
 ];
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -84,6 +85,7 @@ pub struct Cell {
     pub crosshair: u16,
     pub skin: u16,
     pub glove: u16,
+    pub agent: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -474,6 +476,7 @@ fn fill(table: &mut Table, output: &DemoOutput) {
         glove_skin,
         glove_seed,
         glove_wear,
+        agent,
     ] = PROPS.map(column);
     let painted = |[item, paint, seed, wear]: [Column; 4], row: usize| Paint {
         item: item.number(row) as u32,
@@ -548,6 +551,7 @@ fn fill(table: &mut Table, output: &DemoOutput) {
             crosshair: crosshairs.index(crosshair.text(row)),
             skin: paints.index(&painted([item, skin, seed, wear], row)),
             glove: paints.index(&painted([glove, glove_skin, glove_seed, glove_wear], row)),
+            agent: agent.number(row) as u16,
         });
     }
     table.areas = areas.all;

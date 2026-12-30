@@ -1,15 +1,17 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { VANILLA, buildList, readCatalog } from './lib/catalog.mjs'
-import { gloveClips, heldClips } from './lib/clips.mjs'
+import { packClips, readClip } from './lib/clippack.mjs'
+import { gloveClips, heldClips, WEAPONS } from './lib/clips.mjs'
 import { changes, extract, pakIndex, saveCache, writeIfChanged } from './lib/extract.mjs'
 import { filterGlb } from './lib/glb.mjs'
 import { parseKv1, parseLocalization } from './lib/kv1.mjs'
 import { boneHash, parseKv3 } from './lib/kv3.mjs'
 import { EXTRACTED, GAME_ROOT, VIEWER_DATA, WORK, insideRoot, parseArgs } from './lib/paths.mjs'
+import { BASE_AGENTS, GEAR, viewClips } from './lib/replay.mjs'
 import { stickerSpots } from './lib/stickers.mjs'
 
-const FAMILIES = ['weapons', 'knives', 'gloves', 'agents', 'animations']
+const FAMILIES = ['weapons', 'knives', 'gloves', 'agents', 'animations', 'replay']
 const INDEX = path.join(VIEWER_DATA, 'index.json')
 const args = parseArgs(process.argv.slice(2))
 const started = Date.now()
@@ -91,6 +93,8 @@ let weapons = group('weapons', weaponKits())
 let knives = group('knives', list.knives)
 let gloves = group('gloves', list.gloves)
 let agents = families.has('agents') ? list.agents.map(itemDef) : []
+const gear = families.has('replay') ? GEAR.map(itemDef) : []
+const baseAgents = families.has('replay') ? BASE_AGENTS : []
 
 const compmats = new Map()
 for (const file of FILES.keys()) if (file.endsWith('.vcompmat_c')) compmats.set(path.posix.basename(file), [...(compmats.get(path.posix.basename(file)) ?? []), strip(file)])
@@ -110,7 +114,7 @@ keepKits(gloves, 'vcompmat', findCompmat('gloves/paints/'))
 
 const statTrakModels = weapons.length || knives.length ? [...FILES.keys()].filter((file) => /stat_?trak[^/]*\.vmdl_c$/i.test(file)).map(strip) : []
 const nameTagModels = weapons.length || knives.length ? ['weapons/models/shared/nametag/nametag_module.vmdl'] : []
-const models = [...new Set([...[...knives, ...weapons, ...gloves].map(({ def }) => def.model_player), ...agents.map((agent) => agent.model_player), ...statTrakModels, ...nameTagModels])]
+const models = [...new Set([...[...knives, ...weapons, ...gloves].map(({ def }) => def.model_player), ...[...agents, ...baseAgents, ...gear].map((each) => each.model_player), ...statTrakModels, ...nameTagModels])]
 {
   const entries = extract(models.map((model) => ({ kind: 'model', path: model, out: path.join(GAME_ROOT, model.replace(/\.vmdl$/, '.json')) })), path.join(WORK, 'jobs-models'))
   const isGood = ({ name, model_player: model }) => {
@@ -453,9 +457,9 @@ writeJson('texture_average.json', Object.fromEntries([...averaged].sort().filter
 writeJson('stattrak.json', Object.fromEntries(statTrakModels.map((model) => [/knife/.test(model) ? 'knife' : 'weapon', { glb: glbPath(model), drawCalls: Object.values(meshDrawCalls(modelInfo(model))).flat() }])))
 for (const model of nameTagModels) writeJson('nametag.json', { glb: glbPath(model), drawCalls: Object.values(meshDrawCalls(modelInfo(model))).flat() })
 
-if (families.has('agents')) {
-  const all = { agents: [], models: {} }
-  for (const agent of agents) {
+function describeAgents(all) {
+  const found = { agents: [], models: {} }
+  for (const agent of all) {
     const body = glbPath(agent.model_player)
     const glb = body.replace(/\.glb$/, '.fp.glb')
     const key = path.basename(agent.model_player, '.vmdl')
@@ -463,11 +467,12 @@ if (families.has('agents')) {
       filterGlb(path.join(GAME_ROOT, body), insideRoot(EXTRACTED, path.join(GAME_ROOT, glb)), (name) => /\.firstperson_[^.]*$/.test(name))
     } catch (error) { fail(agent.name, null, 'first-person model', error); continue }
     const info = modelInfo(agent.model_player)
-    all.models[key] = { glb, body, skeleton: skeletonOf(info), drawCalls: meshDrawCalls(info) }
-    all.agents.push({ id: agent.name, index: agent.index, name: tr(agent.item_name), model: key, team: agent.used_by_classes?.terrorists ? 't' : 'ct' })
+    found.models[key] = { glb, body, skeleton: skeletonOf(info), drawCalls: meshDrawCalls(info) }
+    found.agents.push({ id: agent.name, index: agent.index, name: agent.item_name ? tr(agent.item_name) : '', model: key, team: agent.team ?? (agent.used_by_classes?.terrorists ? 't' : 'ct') })
   }
-  writeJson('agents.json', all)
+  return found
 }
+if (families.has('agents')) writeJson('agents.json', describeAgents(agents))
 
 if (families.has('animations')) {
   const write = (file, data) => writeJson(`firstperson/${file}`, data)
@@ -517,6 +522,23 @@ if (families.has('animations')) {
   write('weapon_binds.json', binds)
   write('arms_models.json', armsModels)
   write('arms.json', Object.values(armsModels)[0])
+}
+
+if (families.has('replay')) {
+  const things = Object.fromEntries(gear.map((def) => {
+    const info = modelInfo(def.model_player)
+    return [def.name, { index: def.index, glb: glbPath(def.model_player), meshes: meshDrawCalls(info), skeleton: skeletonOf(info) }]
+  }))
+  writeJson('replay/gear.json', { items: things, ...describeAgents(baseAgents) })
+  const settingsFile = (clip) => path.join(WORK, 'settings', clip + '.json')
+  const played = [...gear, ...Object.keys(list.knives).map(itemDef), ...Object.keys(WEAPONS).map(itemDef)].map((def) => [def.name, viewClips(FILES, def.name, def.model_player)])
+  const files = [...new Set(played.flatMap(([, clips]) => clips.map(([, file]) => file)))]
+  extract(files.map((file) => ({ kind: 'clip', path: file, out: workFile(file) })), path.join(WORK, 'jobs-replay'))
+  extract(files.map((file) => ({ kind: 'kv', path: file, out: settingsFile(file) })), path.join(WORK, 'jobs-replay-settings'))
+  for (const [name, clips] of played) {
+    const packed = packClips(clips.map(([short, file]) => [short, readClip(workFile(file), settingsFile(file))]))
+    if (writeIfChanged(insideRoot(EXTRACTED, path.join(VIEWER_DATA, 'replay/hands', `${name}.bin`)), packed)) rewritten++
+  }
 }
 
 saveCache()
