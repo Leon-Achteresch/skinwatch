@@ -125,13 +125,13 @@ const SURFACE = /* glsl */ `
   surface *= (1.0 + (wide - 0.5) * 0.6 + (marks.b - 0.5) * 0.3) * mix(vec3(1.035, 1.0, 0.95), vec3(0.965, 1.0, 1.05), wide);
   float foot = isWall * (1.0 - smoothstep(0.0, 6.0 + 46.0 * marks.b, height)) * (isSheet || ${isLayer('tiles')} ? 0.4 : 1.0);
   surface *= mix(vec3(1.0), vec3(0.6, 0.55, 0.49), foot * 0.72);
-  float streak = isWall * smoothstep(0.58, 0.8, marks.g) * smoothstep(0.42, 0.6, wide) * (isWood ? 0.4 : 1.0);
+  float streak = isWall * smoothstep(${CLOUD + 0.03}, ${CLOUD + 0.2}, texture(uDetail, vec3(vPlace.x / 330.0, vPlace.y / 2900.0, 1.0)).a) * smoothstep(0.4, 0.6, marks.g) * (isWood ? 0.4 : 1.0);
   surface *= mix(vec3(1.0), vec3(0.78, 0.8, 0.82), streak);
   float close = 1.0 - smoothstep(30.0, 300.0, vViewPosition.z);
   float fineness = close * (isSheet ? 0.25 : ${isLayer('tiles')} ? 0.15 : isWood ? 0.7 : 1.0);
   vec4 micro = texture(uDetail, vec3(vPlace / ${GRAIN_UNITS}.0 * (isWood ? vec2(0.2, 1.0) : ${isLayer('metal')} ? vec2(1.0, 0.2) : vec2(1.0)), ${layer('grain')}));
   surface *= 1.0 + (micro.b - 0.5) * 0.55 * fineness;
-  surface *= 1.0 - micro.a * 0.4 * fineness * smoothstep(0.45, 0.62, marks.b) * (isPlaster || ${isLayer('concrete', 'asphalt')} ? 1.0 : 0.0);
+  surface *= 1.0 - micro.a * 0.4 * fineness * smoothstep(0.45, 0.62, marks.g) * (isPlaster || ${isLayer('concrete', 'asphalt')} ? 1.0 : 0.0);
   diffuseColor.rgb = surface;
 `
 

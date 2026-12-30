@@ -221,7 +221,7 @@ export function paintSurfaces(): SurfaceData {
   const grain = noise(5, 2, 37)
   const fine = noise(6, 1, 41)
   const cracks = cells(5, 0.9, 67, mid, 30).rim
-  const setts = cells(26, 0.42, 71, lumps, 4)
+  const setts = cells(30, 0.42, 71, lumps, 4)
 
   const stones = courses(14, 0.5, 40, 84, 0, 6, 5)
   const bricks = courses(40, 0, SIZE / 12, SIZE / 12, 0.5, 1.5, 6)
@@ -304,8 +304,8 @@ export function paintSurfaces(): SurfaceData {
     cobbles: (_x, _y, index) => {
       const rim = setts.rim[index]!
       const own = setts.tone[index]!
-      const stone = ramp(0.9, 3, rim + (grain[index]! - 0.5))
-      const dome = ramp(0, 7, rim)
+      const stone = ramp(0.8, 2.6, rim + (grain[index]! - 0.5))
+      const dome = ramp(0, 4.5, rim)
       set(mix(0.62 + (grain[index]! - 0.5) * 0.1, 0.78 + (own - 0.5) * 0.16 + (lumps[index]! - 0.5) * 0.06 + (grain[index]! - 0.5) * 0.04 + dome * 0.04, stone), stone * (0.2 + dome * 0.24 + own * 0.05) + 0.2, mix(0.95, 0.72, stone * dome), ((own * 7.3) % 1 - 0.5) * 0.09 * stone)
     },
     boards: (x, y, index) => {
@@ -399,7 +399,7 @@ export function paintSurfaces(): SurfaceData {
       const size = 1.5 + pits.tone[index]! * 60
       const pit = pits.tone[index]! < 0.08 ? 1 - ramp(size * 0.4, size, pits.core[index]!) : 0
       color[to] = coded(patches[index]!) * 255
-      color[to + 1] = coded(clamp(0.5 + (at(calm, x * 12, y) - 0.5) * 0.7 + (at(calm, x * 20 + 91, y + 200) - 0.5) * 0.5)) * 255
+      color[to + 1] = coded(at(mid, y + 45, x + 280)) * 255
       color[to + 2] = coded(mottle[index]!) * 255
       color[to + 3] = choice[index]! * 255
       heights[index] = 0.5 + (sand[index]! - 0.5) * 0.5 - pit * 0.16
