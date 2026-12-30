@@ -48,7 +48,7 @@ function forearm(side: Outfit['side'], isMe: boolean, isLeft: boolean): BufferGe
     ring(8.6, 1.34, 1.62, glove, 0.4), ring(8.1, 1.48, 1.76, glove, 0.5), ring(8.06, 1.64, 1.92, glove), ring(8.3, 1.66, 1.94, glove), ring(9.3, 1.48, 1.76, glove, 0.9), ring(9.34, 1.58, 1.86, pad),
     ring(9.86, 1.5, 1.78, pad), ring(9.9, 1.4, 1.68, glove, 0.85), ring(10.5, 1.24, 1.56, glove, 0.8),
   ]
-  return new Sculpt().loft([...upper, ...lower], { sides: 20, ends: [false, true] }).loft(cuff, { sides: 16, ends: [false, true] }).build()
+  return new Sculpt().loft([...upper, ...lower], { sides: 18, ends: [false, true] }).loft(cuff, { sides: 14, ends: [false, true] }).build()
 }
 
 const geometries = new Map<string, BufferGeometry>()

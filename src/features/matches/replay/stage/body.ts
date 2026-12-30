@@ -162,7 +162,7 @@ function sculptBody({ side, isMe, helmet }: Outfit): BufferGeometry[] {
     whole(rings([[58.3, 3.3, 3.9, shirt, { shade: 0.8 }, -0.1], [59.4, 3.15, 3.3, shirt, {}, 0.1], [60.5, 3, 3.1, shirt, {}, 0.4], [60.6, 2.6, 2.7, shirt, { shade: 0.6 }, 0.4]], () => [2, 2, 0], true), { sides: 12, ends: [false, false] })
   }
 
-  const face: Tint = isT ? SKIN : (angle) => (Math.abs(angle) < 0.95 ? SKIN : mask)
+  const face: Tint = isT ? SKIN : helmet ? mask : (angle) => (Math.abs(angle) < 0.95 ? SKIN : mask)
   const brow: Tint = isT ? SKIN : mask
   const skull = (rows: readonly Row[], lofting: Lofting = {}) => put('head', rings(rows, () => [3, 3, 0], true), { sides: 12, axes: UPWARD, ...lofting })
   skull([

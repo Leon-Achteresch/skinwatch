@@ -1,5 +1,5 @@
 import type { Point3 } from '../world/rays'
-import { type Axes, orb, type Paint, type Ring, type Sculpt, strung, type Tint } from './sculpt'
+import { type Axes, orb, type Paint, type Ring, type Sculpt, strung, type Tint, UPWARD } from './sculpt'
 
 export type Curl = readonly [number, number, number]
 
@@ -40,10 +40,14 @@ export function sculptHand(s: Sculpt, side: 1 | -1, { fingers, thumb }: Grasp, {
   s.loft([palm(-0.3, 0.7, 1.3), palm(0.4, 0.78, 1.5), palm(1.5, 0.82, 1.66), palm(2.7, 0.78, 1.72, { shade: 0.92 }), palm(3.5, 0.68, 1.7, { shade: 0.8 }), palm(3.92, 0.5, 1.62, { shade: 0.8 })], { sides: isFine ? 12 : 6 })
   if (isFine) {
     s.loft(orb([1.25, 1.12 * side, -0.48], [1.3, 0.72, 0.62], glove, 3), { sides: 8, ends: [false, false] })
-    s.loft(orb([1.85, middle, 0.66], [1.2, 1.22, 0.3], pad, 2, undefined, { power: 3.4 }), { sides: 8, ends: [false, false] })
+    s.loft([[0.3, 1], [0.84, 1], [0.93, 0.8]].map(([z, grow]): Ring => ({ at: [1.85, middle, z!], half: [1.15 * grow!, 1.02 * grow!], paint: pad, power: 3 })), { sides: 8, axes: UPWARD, ends: [false, true] })
   }
   const cuff = (x: number, thick: number, wide: number, paint: Tint, shade = 1): Ring => ({ at: [x, middle, 0], half: [thick, wide], paint, power: 2.5, shade })
-  s.loft([cuff(0.7, 0.8, 1.45, glove), cuff(0.2, 1.16, 1.58, (angle) => (Math.abs(angle) < 0.7 ? accent : glove), 0.95), cuff(-0.3, 1.2, 1.56, glove, 0.85), cuff(-0.75, 1, 1.3, glove, 0.7), cuff(-0.95, 0.5, 0.7, glove, 0.6)], { sides: isFine ? 12 : 6, ends: [false, true] })
+  s.loft([cuff(0.9, 0.84, 1.5, (angle) => (Math.abs(angle) < 0.7 ? accent : glove)), cuff(0.3, 1.02, 1.5, glove, 0.9), cuff(-0.3, 1.06, 1.42, glove, 0.8), cuff(-0.75, 0.9, 1.2, glove, 0.7), cuff(-0.95, 0.45, 0.6, glove, 0.6)], { sides: isFine ? 12 : 6, ends: [false, true] })
+  if (isFine) {
+    const bar: Point3[] = [1.62, 1.22, 0.82, 0.42, 0.02, -0.38, -0.76, -1.14, -1.5].map((y) => [3.68, y * side, 0.3])
+    s.loft(strung(bar, (_, index) => ({ half: index % 2 ? [0.36, 0.56] : [0.2, 0.4], paint: pad })), { sides: 6, axes: [[0, 0, 1], [1, 0, 0]] })
+  }
   fingers.forEach((curl, finger) => {
     const y = PLACES[finger]! * side
     const size = SIZES[finger]!
@@ -74,7 +78,6 @@ export function sculptHand(s: Sculpt, side: 1 | -1, { fingers, thumb }: Grasp, {
       padded.push(false)
     }
     s.loft(strung(points, (_, index) => ({ half: [sizes[index]! * 0.94, sizes[index]!], paint: padded[index] ? (turn) => (Math.abs(turn) < 0.8 ? pad : glove) : glove, shade: index < 2 ? 0.8 : 1 })), { sides: around, ends: [false, true] })
-    if (isFine) s.loft(orb([3.7, y, 0.3], [size * 1.2, size * 1.02, size * 0.72], pad, 2), { sides: 6, ends: [false, false] })
   })
   const [root, joint, end] = thumb.map(([x, y, z]): Point3 => [x, y * side, z]) as [Point3, Point3, Point3]
   const reach = Math.hypot(end[0] - joint[0], end[1] - joint[1], end[2] - joint[2])
