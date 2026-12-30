@@ -21,7 +21,7 @@ export function Timeline({ from, to, tick, kills, clips, round, focus, report, o
 }) {
   const at = (value: number) => `${Math.min(100, Math.max(0, ((value - from) / Math.max(1, to - from)) * 100))}%`
   return (
-    <div className="flex items-end gap-3">
+    <div className="isolate flex items-end gap-3">
       <span className="money text-soft w-8 shrink-0 text-xs leading-4">{clock(Math.max(0, Math.floor(secondOf(round, tick))))}</span>
       <div className="relative h-9 min-w-0 flex-1">
         <div className="absolute inset-x-0 top-0 h-4">
