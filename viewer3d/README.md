@@ -2,7 +2,7 @@
 
 Zeigt jede Waffe, jedes Messer und jeden Handschuh aus Counter-Strike 2 drehbar im Browser, mit richtigem Muster und richtiger Abnutzung. Der Skinwatch-Server liefert die Dateien nur an angemeldete Geräte aus.
 
-Modelle, Texturen und Shader gehören Valve und sind nur für den privaten Gebrauch. Sie kommen nie ins Repo.
+Modelle, Texturen, Töne und Shader gehören Valve und sind nur für den privaten Gebrauch. Sie kommen nie ins Repo.
 
 | Ordner | Aufgabe |
 |---|---|
@@ -12,7 +12,7 @@ Modelle, Texturen und Shader gehören Valve und sind nur für den privaten Gebra
 
 ## Dateien bauen
 
-Voraussetzung: macOS, 45 GB frei, `node` ab 24, `bun`, `git`, `curl` und `cwebp` (`brew install webp`). Ein Steam-Konto oder das Spiel braucht es nicht.
+Voraussetzung: macOS, 45 GB frei, `node` ab 24, `bun`, `git`, `curl`, `cwebp` und `ffmpeg` (`brew install webp ffmpeg`). Ein Steam-Konto oder das Spiel braucht es nicht.
 
 1. `nice -n 15 viewer3d/build.sh`
 2. Etwa drei Stunden warten. Beim ersten Mal lädt es rund 11 GB, danach macht es nur Neues.
@@ -25,7 +25,7 @@ Alles landet in `viewer3d/work`. Mit `CS2_DIR=/anderer/ordner` liegt es woanders
 1. `cd viewer3d/pipeline && node maps.mjs` lädt etwa 100 MB und schreibt Wände und Übersichtsbilder nach `delivery/maps`. Das dauert wenige Minuten und braucht nur `node` und `cwebp`.
 2. `bun light.ts ../work/delivery/maps` rechnet Farben, Flächen und Licht jeder Karte vor und schreibt `<Karte>.v3.world`. Das dauert 1 bis 6 Minuten pro Karte. Einzelne Karten: `bun light.ts ../work/delivery/maps de_mirage de_nuke`. `WORKERS=3` begrenzt, wie viele Kerne rechnen.
 
-Fehlt diese Datei, baut das Gerät die Karte aus den Wänden selbst, mit gröberem Licht. Nach Änderungen an `src/features/matches/replay/world` (Flächen, Licht, Farben, Dateiformat) läuft Schritt 2 neu. Vorher in `src/features/matches/replay/world/name.ts` die Nummer im Dateinamen um eins erhöhen. So laden alle Geräte die neuen Dateien, und ältere Apps behalten ihre. Texturen, Himmel und Töne der Match-Ansicht rechnet die App selbst aus, dafür gibt es keine Dateien.
+Fehlt diese Datei, baut das Gerät die Karte aus den Wänden selbst, mit gröberem Licht. Nach Änderungen an `src/features/matches/replay/world` (Flächen, Licht, Farben, Dateiformat) läuft Schritt 2 neu. Vorher in `src/features/matches/replay/world/name.ts` die Nummer im Dateinamen um eins erhöhen. So laden alle Geräte die neuen Dateien, und ältere Apps behalten ihre. Texturen und Himmel der Match-Ansicht rechnet die App selbst aus, dafür gibt es keine Dateien.
 
 ## Figuren, Waffen und Bewegungen für Matches
 
@@ -42,6 +42,18 @@ Fehlt diese Datei, baut das Gerät die Karte aus den Wänden selbst, mit gröber
 
 Zusammen sind das etwa 18 MB. Die App lädt je Runde nur die Dateien der Waffen, die jemand trägt. Das Mündungsfeuer spielt `src/features/matches/replay/original/fire.ts` ab, jeder Schuss sieht beim Zurückspulen wieder gleich aus. `pack.mjs` nimmt die Dateien samt Modellen und Texturen mit, Körper höchstens mit 1024 Punkten Kantenlänge. Jede Textur gibt es zusätzlich klein unter `extracted/1024` und `extracted/512`, zusammen etwa 0,8 GB. Die Match-Ansicht lädt damit andere Spieler sofort und schärft nur die eigene Waffe nach. Fehlen sie, zeigt die Match-Ansicht ihre selbst gebauten Figuren und Waffen.
 
+## Töne für Matches
+
+`node sounds.mjs` läuft im ganzen Bau nach `build.mjs` und braucht dessen `replay/hands`. Es lädt etwa 110 MB und schreibt nach `extracted/viewer/replay`:
+
+| Datei | Inhalt |
+|---|---|
+| `sounds.json` | je Ton-Ereignis des Spiels Lautstärke, Tonhöhe, Hörweite, Hall, Wände und Folge-Töne, dazu Schuss und Magazin je Waffe und die Töne je Bewegung mit ihrer Zeit |
+| `sounds/world.bin` | Schritte, Treffer, Granaten, Bombe, Einschläge, Ansagen und alles, was mehrere Waffen teilen (etwa 10 MB) |
+| `sounds/<Waffe>.bin` | die Töne, die nur diese Waffe braucht |
+
+Eine `.bin` ist eine Reihe von MP3-Dateien, `packs` in `sounds.json` nennt Namen und Längen. Was im Spiel schon MP3 ist, bleibt unverändert, der Rest wird von `ffmpeg` mit bester Qualität umgewandelt. Wann welcher Ton kommt, steht in `src/features/matches/replay/original/score.ts`, das Abspielen in `voices.ts`. Den Untergrund für Schritte und Einschläge nimmt die App von der Fläche, die sie dort zeigt, weil sie die echten Karten nicht kennt.
+
 Der Server gibt die Karten erst heraus, wenn im selben Ordner auch die `index.html` aus dem ganzen Bau liegt.
 
 ## Auf den Server bringen
@@ -56,7 +68,7 @@ Geräte merken sich die Dateien ein Jahr lang. `pack.mjs` schreibt deshalb eine 
 
 ## Neue Skins nach einem Spiel-Update
 
-1. In `pipeline/fetch.mjs` die Zahl `MANIFEST` ersetzen: das neueste Manifest von Depot 2347770, zum Beispiel von SteamDB.
+1. In `pipeline/lib/depot.mjs` die Zahl `MANIFEST` ersetzen: das neueste Manifest von Depot 2347770, zum Beispiel von SteamDB.
 2. In `pipeline/lib/catalog.mjs` unter `PIN` den neuesten Commit von `ByMykel/CSGO-API` eintragen.
 3. `build.sh` noch einmal ausführen und den Ordner wieder kopieren.
 

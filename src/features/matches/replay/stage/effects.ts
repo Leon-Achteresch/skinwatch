@@ -691,7 +691,7 @@ export class Effects {
   }
 }
 
-const FUSE = 40 * 64
+export const FUSE = 40 * 64
 
 export function beepAt(index: number): number {
   let at = 0
@@ -699,7 +699,7 @@ export function beepAt(index: number): number {
   return at
 }
 
-const beepGap = (since: number) => Math.max(9, 64 * (1.05 - Math.min(1, since / FUSE) ** 0.7 * 0.93))
+const beepGap = (since: number) => 64 * Math.max(0.15, 1 - 0.9 * Math.min(1, since / FUSE))
 
 export function beepSince(since: number): number {
   let at = 0

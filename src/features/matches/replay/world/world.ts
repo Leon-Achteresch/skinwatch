@@ -1,7 +1,7 @@
 import { Box3, BufferAttribute, BufferGeometry, Color, DataArrayTexture, Group, InterleavedBuffer, InterleavedBufferAttribute, LinearFilter, LinearMipmapLinearFilter, type Material, Mesh, type MeshStandardMaterial, NoColorSpace, RepeatWrapping, RGBAFormat, type Scene, Sphere, SRGBColorSpace, Vector3 } from 'three'
 import { SunLight } from 'three/addons/lights/SunLight.js'
 import { LIGHT_SCALE } from './light'
-import { LAYERS, type Mood, moodOf } from './moods'
+import { type Layer, LAYERS, type Mood, moodOf } from './moods'
 import { type RayData, Rays } from './rays'
 import { Shade } from './shade'
 import { type Air, airOf, type Around, mapMaterial } from './shading'
@@ -13,6 +13,11 @@ export const SHADOW_REACH = 1_700
 const SHADOW_PIXELS = { large: 2_208, small: 1_104 } as const
 const PROBE = 96
 const HIGH = 100_000
+const LAYER = 15
+const STAIR = 24
+const TOUCH = 4
+const FLAT = 0.36
+const EDGE = 0.02
 
 function layered(data: Uint8Array<ArrayBuffer>, isColor: boolean, sharpness: number): DataArrayTexture {
   const texture = new DataArrayTexture(data, SURFACE_PIXELS, SURFACE_PIXELS, LAYERS.length)
@@ -130,6 +135,43 @@ export class World {
       cell[3]! += ((light[vertex * 4 + 3]! - 1) / 254) * weight
       cell[4]! += weight
     }
+  }
+
+  layerAt({ x, y, z }: Vector3, isFloor: boolean): Layer | null {
+    if (!this.shape) return null
+    const { position: p, skin, chunks } = this.shape
+    let nearest = isFloor ? STAIR : TOUCH
+    let found: Layer | null = null
+    for (const { index, low, high } of chunks) {
+      if (x < low[0] - TOUCH || x > high[0] + TOUCH || y < low[1] - TOUCH || y > high[1] + TOUCH || z < low[2] - nearest || z > high[2] + nearest) continue
+      for (let at = 0; at < index.length; at += 3) {
+        const a = index[at]! * 3
+        const b = index[at + 1]! * 3
+        const c = index[at + 2]! * 3
+        const ax = p[a]!
+        const ux = p[b]! - ax
+        const vx = p[c]! - ax
+        if (x < ax + Math.min(0, ux, vx) - TOUCH || x > ax + Math.max(0, ux, vx) + TOUCH) continue
+        const ay = p[a + 1]!
+        const uy = p[b + 1]! - ay
+        const vy = p[c + 1]! - ay
+        if (y < ay + Math.min(0, uy, vy) - TOUCH || y > ay + Math.max(0, uy, vy) + TOUCH) continue
+        const az = p[a + 2]!
+        const [uz, vz] = [p[b + 2]! - az, p[c + 2]! - az]
+        const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx]
+        const size = nx * nx + ny * ny + nz * nz
+        if (isFloor && nz * nz < size * FLAT) continue
+        const [wx, wy, wz] = [x - ax, y - ay, z - az]
+        const away = Math.abs(wx * nx + wy * ny + wz * nz) / Math.sqrt(size)
+        if (!(away < nearest)) continue
+        const right = ((wy * vz - wz * vy) * nx + (wz * vx - wx * vz) * ny + (wx * vy - wy * vx) * nz) / size
+        const up = ((uy * wz - uz * wy) * nx + (uz * wx - ux * wz) * ny + (ux * wy - uy * wx) * nz) / size
+        if (right < -EDGE || up < -EDGE || right + up > 1 + EDGE) continue
+        nearest = away
+        found = LAYERS[skin[(a / 3) * 4 + 3]! & LAYER]!
+      }
+    }
+    return found
   }
 
   around(x: number, y: number, z: number, into: Around, pace = 1) {

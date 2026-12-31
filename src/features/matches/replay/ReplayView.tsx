@@ -21,6 +21,8 @@ import { type Shelf, SkinsDialog } from './hud/Skins'
 import { chanceAt, jumpAt, Rounds, Timeline } from './hud/Timeline'
 import { Question } from './Question'
 import { type Phase, type Playlist, Reel, ReelEnd } from './Reel'
+import { Score } from './original/score'
+import { openBook } from './original/voices'
 import { Cues } from './stage/cues'
 import { Sound } from './stage/sound'
 import { type CameraMode, type Progress, Stage } from './stage/stage'
@@ -126,6 +128,7 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
   const bar = useRef<HTMLDivElement>(null)
   const stage = useRef<Stage | null>(null)
   const sound = useRef<Sound | null>(null)
+  const originals = useRef<Score | null>(null)
   const story = useMemo(() => new Story(recording, report), [recording, report])
   const [round, setRound] = useState(start.round)
   const shown = report.rounds[round - 1]!
@@ -178,15 +181,20 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
     sound.current = voice
     let next: Stage | null = null
     try {
-      next = new Stage(canvas.current!, story, card.me, isSmall)
-      void next.furnish(viewerPage)
+      const scene = (next = new Stage(canvas.current!, story, card.me, isSmall))
+      void scene.furnish(viewerPage).then(async () => {
+        const book = scene.things && (await openBook().catch(() => null))
+        if (!book || !scene.things || sound.current !== voice) return
+        const score = new Score(story, book, scene.things)
+        if ((await voice.equip(book)) && sound.current === voice) originals.current = score
+      })
     } catch {
       setFailed(true)
     }
     stage.current = next
     return () => {
       stage.current = null
-      sound.current = null
+      sound.current = originals.current = null
       next?.dispose()
       voice.dispose()
     }
@@ -242,7 +250,11 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
       const tick = clockRef.current
       const { current: scene } = stage
       const poses = scene ? scene.show({ round: round - 1, tick, mode, focus, seesThrough, foes, isHeld: !playing }) : report.players.map((_, player) => story.poseOf(round - 1, player, tick))
-      if (scene) sound.current?.play(cues.next(round - 1, tick, poses, scene.ears.at, scene.rays), scene.ears, mode === 'eyes' ? focus : null, scene.rays, tempo)
+      if (scene) {
+        const { ears, rays } = scene
+        const own = mode === 'eyes' ? focus : null
+        sound.current?.play(originals.current?.next(round - 1, tick, poses, own, ears.at, rays) ?? cues.next(round - 1, tick, poses, ears.at, rays), ears, own, rays, tempo)
+      }
       if (radar.current) {
         const sideAt = (player: number) => sideOf(report, round, player)
         const isTurning = mode === 'eyes' || mode === 'follow'

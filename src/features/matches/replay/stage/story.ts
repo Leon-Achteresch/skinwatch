@@ -18,6 +18,8 @@ const BLAST = 6
 const GLANCE = 0.5
 const GLANCES = 16
 
+export type Wound = NonNullable<Recording['hurts']>[number]
+
 export interface Hit {
   at: Vector3
   normal: Vector3
@@ -62,7 +64,7 @@ export class Story {
   readonly reloads: number[][]
   readonly plants: number[][]
   readonly throws: Flight[][]
-  readonly wounds: NonNullable<Recording['hurts']>[]
+  readonly wounds: Wound[][]
   private readonly known = new Map<number, Shot[]>()
   private knownRays: Rays | null = null
   private readonly lives = new Map<number, readonly [number, number]>()
@@ -103,14 +105,19 @@ export class Story {
     return most
   }
 
-  sourceOf(round: number, [at, by, victim, damage]: NonNullable<Recording['hurts']>[number]): readonly [number, number] | null {
+  blastOf(round: number, [at, by, victim, damage]: Wound): Flight | undefined {
     const pose = this.poseOf(round, victim, at)
-    const blast = this.recording.grenades.find(({ kind, by: thrower, burst, path }) => {
+    return this.recording.grenades.find(({ kind, by: thrower, burst, path }) => {
       if (thrower !== by || burst === null || at < burst || !path.length) return false
       if (kind === 'he') return at - burst < BLAST
       const [, x, y] = path.at(-1)!
       return kind === 'fire' && pose !== null && damage <= SCORCH.damage && at - burst < SCORCH.ticks && Math.hypot(x - pose.x, y - pose.y) < SCORCH.reach
     })
+  }
+
+  sourceOf(round: number, wound: Wound): readonly [number, number] | null {
+    const [at, by, victim] = wound
+    const blast = this.blastOf(round, wound)
     if (blast) return [blast.path.at(-1)![1], blast.path.at(-1)![2]]
     const foe = by === null || by === victim ? null : this.poseOf(round, by, at)
     return foe && [foe.x, foe.y]

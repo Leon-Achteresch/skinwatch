@@ -9,6 +9,7 @@ import { Blaze, type Grip } from '../original/blaze'
 import { Cast, type Outside } from '../original/cast'
 import { gripOf } from '../original/fire'
 import { FirstPerson, leanOf } from '../original/first'
+import type { Things } from '../original/score'
 import { type Piece, Wardrobe } from '../original/wardrobe'
 import { inWorld, newAround, newDyes, SOLID, thingMaterial } from '../world/shading'
 import { newSky } from '../world/sky'
@@ -559,6 +560,16 @@ export class Stage {
     const opened = await page().then((address) => Wardrobe.open(address, renderer, { light, warm }, this.isSmall)).catch(() => null)
     if (this.isGone) opened?.close()
     else this.wardrobe = opened
+  }
+
+  get things(): Things | null {
+    const { wardrobe, world } = this
+    if (!(wardrobe instanceof Wardrobe)) return null
+    return {
+      itemOf: (pose) => wardrobe.itemOf(heldOf(pose), pose.skin, pose.load),
+      itemBy: (index) => wardrobe.itemBy(index),
+      layerAt: (at, isFloor) => world.layerAt(at, isFloor),
+    }
   }
 
   private isDressed(tick: number) {

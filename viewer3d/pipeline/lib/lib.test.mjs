@@ -7,6 +7,7 @@ import { packClips } from './clippack.mjs'
 import { BLAST, blastOf, fireBook, groundFires, GROUNDS, holdsOf, lastsOf } from './fire.mjs'
 import { halve } from './halve.mjs'
 import { bodyClips, moveClips, sharedEnds } from './replay.mjs'
+import { SHARED, book, cuesOf, gunSounds, movesOf, sharesOf } from './sounds.mjs'
 import { stickerSpots } from './stickers.mjs'
 import { readVpk } from './vpk.mjs'
 
@@ -150,4 +151,30 @@ test('liest die Explosion mit ihren Glutfarben und lässt Unsichtbares weg', () 
   assert.deepEqual(systems[`${effect}_embers`].draw.map(({ ramp, alpha }) => [ramp, alpha]), [[2, undefined], [2, { of: 'age', map: [0, 0.375, 0.75, 0] }]])
   assert.deepEqual(ramps.map((ramp) => ramp[1][1]), [9, 1])
   assert.deepEqual(sheets, ['flame', 'heat', 'smoke'].map((sheet) => `materials/${sheet}.vtex`))
+})
+
+test('liest aus den Ton-Ereignissen nur, was die Ansicht braucht', () => {
+  const events = {
+    'gun.single': { volume: 1.1, mixgroup: 'Weapons', reverb_wet: 1, vsnd_files_track_01: ['sounds/gun/a.vsnd', 'sounds/gun/b.vsnd'], enable_child_events: true, soundevent_01: ['Gun.Far', ''], use_distance_volume_mapping_curve: true, distance_volume_mapping_curve: [[25, 0.8, 0.04, 0.04, 1, 1]], use_distance_unfiltered_stereo_mapping_curve: false, distance_unfiltered_stereo_mapping_curve: [[0, 1, 0, 0, 2, 3]], block_duration: 0, position_offset: [0, 0, 60] },
+    'gun.far': { volume: 0.5, vsnd_files_track_01: 'sounds/gun/far.vsnd', enable_child_events: false, soundevent_01: 'Gun.Single', pitch_random_min: -0.02, pitch_random_max: 0.02, block_duration: 0.1, block_match_entity: true },
+  }
+  const sounds = book(events, [{ mixgroup: 'Weapons', vol: 0.6, dsp: 0.5 }], [['weapon_gun', ['Gun.Single']]])
+  assert.deepEqual(JSON.parse(JSON.stringify(sounds)), {
+    'gun.single': { files: ['gun/a', 'gun/b'], volume: 0.66, pitch: 1, far: [[25, 0.8, 0.04, 0.04]], up: 60, room: 0.5, children: ['gun.far'] },
+    'gun.far': { files: ['gun/far'], volume: 0.5, pitch: 1, pitches: [-0.02, 0.02], gap: [0.1, 0, 1] },
+  })
+  assert.throws(() => book(events, [], [['weapon_gun', ['Gun.Reload']]]), /Gun\.Reload.*weapon_gun/)
+  assert.deepEqual(gunSounds({ weapon_gun: { m_iMaxClip1: 30, m_aShootSounds: { WEAPON_SOUND_SINGLE: 'Gun.Single', WEAPON_SOUND_RADIO_USE: 'Radio' } } }, ['weapon_gun']), { weapon_gun: { rounds: 30, sounds: { shot: 'gun.single' } } })
+})
+
+test('legt jeden Ton in genau ein Paket und gemeinsame Töne zu den gemeinsamen', () => {
+  const sounds = { hit: { files: ['hit'] }, draw: { files: ['draw'], children: ['hit'] }, shot: { files: ['b', 'a'] } }
+  assert.deepEqual([...sharesOf(sounds, [['knife', ['Draw']], ['gun', ['Shot', 'Hit']]])], [['gun', ['a', 'b']], ['knife', ['draw']], [SHARED, ['hit']]])
+})
+
+test('findet die Töne mit ihrer Zeit in einer Bewegungsdatei', () => {
+  const part = { skeleton: 'arm', bones: ['a'], parents: [-1], pos: [[0, 0, 0]], rot: [[0, 0, 0, 1]], tracks: [[[0, 0, 0], [0, 0, 0, 1]]] }
+  const moves = movesOf(packClips([['reload', { duration: 2, frames: 1, events: [[0.25, 'Sound', 'Gun.Out'], [0.5, 'Foot', 'left']], sync: [], speed: 0, parts: [part] }]]))
+  assert.deepEqual(JSON.parse(JSON.stringify(moves)), { reload: { duration: 2, cues: [[0.25, 'gun.out']] } })
+  assert.deepEqual(cuesOf(moves), ['gun.out'])
 })
