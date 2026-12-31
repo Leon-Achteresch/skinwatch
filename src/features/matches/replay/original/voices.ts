@@ -247,6 +247,7 @@ export class Voices {
     const { context, era } = this
     const now = context.currentTime
     const begin = (buffer: AudioBuffer) => {
+      if (event.own && note.player !== this.own) return
       this.sing(buffer, note, place, key)
       follow()
     }

@@ -136,7 +136,7 @@ export class Score {
       if (item) {
         const deeds = this.witness.deedsOf(round, player, pose, tick, factsOf(pose.weapon).hold === 'throw')
         for (const play of playsOf(this.movesOf(item), deeds)) for (const sound of soundsIn(play, (tick - from) / ticksPerSecond)) if (sound !== IDLE) say(sound, player, eyes)
-        if (item === 'weapon_molotov' && deeds.pin?.thrown === null) loops.push({ key: `idle/${player}`, sound: IDLE, player, at: eyes })
+        if (player === own && item === 'weapon_molotov' && deeds.pin?.thrown === null) loops.push({ key: `idle/${player}`, sound: IDLE, player, at: eyes })
       }
       for (const at of story.swings[player]!) if (isDue(at) && rays && !recording.hurts?.some(([when, by]) => by === player && when >= at && when <= at + KNIFE.after)) {
         const { ahead } = aimOf(pose.yaw, pose.pitch)
