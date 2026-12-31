@@ -117,9 +117,9 @@ export class Sound {
     else for (const cue of cues) this.sound(context, master, cue, ears.at, cue.player !== null && cue.player === own, rays, speed)
   }
 
-  private listen({ listener, currentTime: now }: AudioContext, { at: ear, ahead, up }: Ears) {
+  private listen({ listener }: AudioContext, { at: ear, ahead, up }: Ears) {
     if (listener.positionX) {
-      for (const [param, value] of [[listener.positionX, ear.x], [listener.positionY, ear.y], [listener.positionZ, ear.z], [listener.forwardX, ahead.x], [listener.forwardY, ahead.y], [listener.forwardZ, ahead.z], [listener.upX, up.x], [listener.upY, up.y], [listener.upZ, up.z]] as const) param.setTargetAtTime(value, now, 0.012)
+      for (const [param, value] of [[listener.positionX, ear.x], [listener.positionY, ear.y], [listener.positionZ, ear.z], [listener.forwardX, ahead.x], [listener.forwardY, ahead.y], [listener.forwardZ, ahead.z], [listener.upX, up.x], [listener.upY, up.y], [listener.upZ, up.z]] as const) param.value = value
     } else {
       listener.setPosition(ear.x, ear.y, ear.z)
       listener.setOrientation(ahead.x, ahead.y, ahead.z, up.x, up.y, up.z)

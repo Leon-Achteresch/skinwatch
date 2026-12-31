@@ -61,15 +61,17 @@ interface Voice extends Note {
   source: AudioBufferSourceNode
   gain: GainNode
   room: GainNode | null
-  direct: GainNode
-  around: GainNode
-  panner: PannerNode
-  tone: BiquadFilterNode
+  direct: GainNode | null
+  around: GainNode | null
+  panner: PannerNode | null
+  tone: BiquadFilterNode | null
 }
 
 const WORLD = 'world'
 const RING = 'flashbang.ring'
 const VOICES = 48
+const ROUND = 16
+const DULL = 12_000
 const SILENT = 0.004
 const KEPT = { small: 90, large: 260 } as const
 const OPEN = 20_000
@@ -195,7 +197,7 @@ export class Voices {
     }
     for (const loop of loops) {
       const voice = this.looping.get(loop.key)
-      if (voice) this.set(Object.assign(voice, { at: loop.at }), place)
+      if (voice) this.set(Object.assign(voice, { at: loop.at }), this.levels(loop, place))
       else this.start(loop, place, loop.key)
     }
   }
@@ -219,18 +221,17 @@ export class Voices {
     return { level: levelAt(far, away) * share, wide: at ? Math.min(1, wide ? levelAt(wide, away) : 0) : 1, tone: isHidden ? OPEN * (WALLED / OPEN) ** wall : OPEN / (1 + away / HAZE) }
   }
 
-  private set(voice: Voice, place: Place, isFirst = false) {
+  private set(voice: Voice, { level, wide, tone: cut }: ReturnType<Voices['levels']>, isFirst = false) {
     const { gain, room, direct, around, panner, tone, at, sound } = voice
-    const { level, wide, tone: cut } = this.levels(voice, place)
     const { room: wet = 0 } = this.book.sounds[sound]!
     const now = this.context.currentTime
     const to = (param: AudioParam, value: number) => (isFirst ? (param.value = value) : param.setTargetAtTime(value, now, 0.03))
     to(gain.gain, level)
-    to(direct.gain, wide)
-    to(around.gain, 1 - wide)
-    to(tone.frequency, cut)
+    if (direct) to(direct.gain, wide)
+    if (around) to(around.gain, 1 - wide)
+    if (tone) to(tone.frequency, cut)
     if (room) to(room.gain, wet * ECHO * Math.sqrt(level))
-    if (!at) return
+    if (!at || !panner) return
     if (panner.positionX) for (const [param, value] of [[panner.positionX, at.x], [panner.positionY, at.y], [panner.positionZ, at.z]] as const) to(param, value)
     else panner.setPosition(at.x, at.y, at.z)
   }
@@ -240,7 +241,8 @@ export class Voices {
     if (!event || (event.own && note.player !== place.own) || (!key && this.isBlocked(note))) return
     const { files, children = [] } = event
     const follow = () => children.forEach((child) => this.start({ ...note, sound: child }, place))
-    if (!files.length || this.levels(note, place).level * event.volume < SILENT) return key ? undefined : follow()
+    const levels = this.levels(note, place)
+    if (!files.length || levels.level * event.volume < SILENT) return key ? undefined : follow()
     if (this.playing.size >= VOICES && (note.player === null || note.player !== place.own)) return
     const wave = this.wave(files[Math.floor(chance(this.count++) * files.length)]!)
     if (!wave) return
@@ -248,7 +250,7 @@ export class Voices {
     const now = context.currentTime
     const begin = (buffer: AudioBuffer) => {
       if (event.own && note.player !== this.own) return
-      this.sing(buffer, note, place, key)
+      this.sing(buffer, note, levels, place.speed, key)
       follow()
     }
     if (!(wave instanceof Promise)) return begin(wave)
@@ -258,35 +260,38 @@ export class Voices {
     })
   }
 
-  private sing(buffer: AudioBuffer, note: Note, place: Place, key?: string) {
-    const { context } = this
+  private sing(buffer: AudioBuffer, note: Note, levels: ReturnType<Voices['levels']>, speed: number, key?: string) {
+    const { context, playing } = this
     const { volume, volumes = [0, 0], pitch, pitches = [0, 0], swell, delay = 0, room: wet, most } = this.book.sounds[note.sound]!
-    const { speed } = place
-    const same = [...this.playing].filter(({ sound, player }) => sound === note.sound && player === note.player)
+    const same = [...playing].filter(({ sound, player }) => sound === note.sound && player === note.player)
     if (most) for (const voice of same.slice(0, Math.max(0, same.length - most + 1))) this.stop(voice)
     const between = ([from, to]: Pair) => from + (to - from) * chance(this.count++)
     const isRing = note.sound.startsWith(RING)
     const source = new AudioBufferSourceNode(context, { buffer, loop: !!key, playbackRate: (pitch + between(pitches)) * (speed < 1 ? 0.55 + speed * 0.45 : 1) })
+    const isAround = !!key || levels.wide < 1
+    const isRound = !this.isSmall && [...playing].filter(({ panner }) => panner?.panningModel === 'HRTF').length < ROUND
     const voice: Voice = {
       ...note, source,
-      gain: new GainNode(context), direct: new GainNode(context), around: new GainNode(context), room: wet ? new GainNode(context) : null,
-      tone: new BiquadFilterNode(context, { type: 'lowpass', Q: 0.4 }),
-      panner: new PannerNode(context, { panningModel: this.isSmall ? 'equalpower' : 'HRTF', distanceModel: 'linear', rolloffFactor: 0 }),
+      gain: new GainNode(context), room: wet ? new GainNode(context) : null,
+      direct: key || levels.wide ? new GainNode(context) : null,
+      around: isAround ? new GainNode(context) : null,
+      tone: key || levels.tone < DULL ? new BiquadFilterNode(context, { type: 'lowpass', Q: 0.4 }) : null,
+      panner: isAround ? new PannerNode(context, { panningModel: isRound ? 'HRTF' : 'equalpower', distanceModel: 'linear', rolloffFactor: 0 }) : null,
     }
-    this.set(voice, place, true)
+    this.set(voice, levels, true)
     const begin = context.currentTime + ((note.after ?? 0) + delay) / speed
     const own = new GainNode(context, { gain: volume + between(volumes) })
     if (swell) this.swell(own.gain, own.gain.value, swell, begin)
     const to = isRing ? this.out : this.bus
-    const heard = source.connect(own).connect(voice.tone)
+    const heard = voice.tone ? source.connect(own).connect(voice.tone) : source.connect(own)
     const placed = heard.connect(voice.gain)
-    if (voice.direct.gain.value || key) placed.connect(voice.direct).connect(to)
-    if (voice.around.gain.value || key) placed.connect(voice.around).connect(voice.panner).connect(to)
+    if (voice.direct) placed.connect(voice.direct).connect(to)
+    if (voice.around && voice.panner) placed.connect(voice.around).connect(voice.panner).connect(to)
     if (voice.room) heard.connect(voice.room).connect(this.room)
     if (isRing) this.deafen(swell!.at(-1)![0], begin)
-    this.playing.add(voice)
+    playing.add(voice)
     if (key) this.looping.set(key, voice)
-    source.onended = () => void this.playing.delete(voice)
+    source.onended = () => void playing.delete(voice)
     source.start(begin)
     if (swell && !swell.at(-1)![1]) source.stop(begin + swell.at(-1)![0])
   }
