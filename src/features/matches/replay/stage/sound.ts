@@ -68,15 +68,18 @@ export class Sound {
     this.helper.postMessage({ orders: ordersFor(weapons), rate: this.context.sampleRate })
   }
 
-  equip(book: SoundBook) {
+  async equip(book: SoundBook): Promise<boolean> {
     const { context, room, out } = this
-    if (!context || !room || !out || context.state === 'closed') return
+    if (!context || !room || !out || context.state === 'closed') return false
     const limiter = new DynamicsCompressorNode(context, LIMIT)
+    const voices = new Voices(context, limiter, room, book, this.isSmall)
+    if (!(await voices.ready) || (context.state as string) === 'closed') return false
     limiter.connect(out)
     room.disconnect()
     room.connect(limiter)
-    this.voices = new Voices(context, limiter, room, book, this.isSmall)
+    this.voices = voices
     this.helper?.terminate()
+    return true
   }
 
   wake() {

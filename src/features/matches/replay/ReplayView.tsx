@@ -185,8 +185,8 @@ function Player({ details, recording, start, onClose }: { details: MatchDetails;
       void scene.furnish(viewerPage).then(async () => {
         const book = scene.things && (await openBook().catch(() => null))
         if (!book || !scene.things || sound.current !== voice) return
-        voice.equip(book)
-        originals.current = new Score(story, book, scene.things)
+        const score = new Score(story, book, scene.things)
+        if ((await voice.equip(book)) && sound.current === voice) originals.current = score
       })
     } catch {
       setFailed(true)

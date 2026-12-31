@@ -41,7 +41,7 @@ for (const file of settings.filter((each) => CLIPS.test(`${each}_c`))) {
   for (const { _class, m_name, m_relevance } of readJson(outOf(read, file)).m_events ?? []) if (_class === 'CNmSoundEvent') (m_relevance === 'ClientOnly' ? own : shared).add(m_name.toLowerCase())
 }
 
-const items = readdirSync(HANDS).map((file) => path.basename(file, '.bin'))
+const items = readdirSync(HANDS).filter((file) => file.endsWith('.bin')).map((file) => path.basename(file, '.bin'))
 const guns = gunSounds(readJson(outOf(read, WEAPONS)), items.filter((name) => !NO_GUNS.test(name)))
 const { SoundMixers: { Default_Mix: mix } } = parseKv3(readFileSync(outOf(read, MIXERS), 'utf8'))
 const moves = Object.fromEntries(items.map((item) => [item, movesOf(readFileSync(path.join(HANDS, `${item}.bin`)))]))

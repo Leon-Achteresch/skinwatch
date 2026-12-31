@@ -78,8 +78,10 @@ const HAZE = 2_600
 const BEHIND = 0.45
 const ECHO = 0.16
 const LATE = 0.25
+const MARGIN = 12
+const RETRY_MS = 5_000
 const CUT = 0.05
-const LOUD = 0.7
+const LOUD = 0.5
 const DEAF = { tone: 700, share: 0.3 } as const
 
 export const openBook = () => readData<SoundBook>('replay/sounds.json')
@@ -104,6 +106,10 @@ export class Voices {
   private readonly recent = new Map<string, { at: Vector3 | null; player: number | null; since: number }[]>()
   private readonly bus: BiquadFilterNode
   private readonly loud: GainNode
+  readonly ready: Promise<boolean>
+  private own: number | null = null
+  private clock = 0
+  private last = 0
   private count = 0
   private era = 0
   private kept = 0
@@ -116,20 +122,23 @@ export class Voices {
       let from = 0
       for (const [file, size] of files) this.spots.set(file, [pack, from, (from += size)])
     }
-    this.stock(WORLD)
+    this.ready = this.stock(WORLD)
   }
 
-  stock(item: string) {
-    if (this.packs.has(item) || !(item in this.book.packs)) return
+  private stock(item: string): Promise<boolean> {
     this.packs.set(item, null)
-    fetch(addressOf(`${VIEWER_DATA}replay/sounds/${item}.bin`))
+    return fetch(addressOf(`${VIEWER_DATA}replay/sounds/${item}.bin`))
       .then((answer) => (answer.ok ? answer.arrayBuffer() : Promise.reject(new Error(item))))
       .then((bytes) => {
         this.packs.set(item, bytes)
         const { shot, quiet } = this.book.guns[item]?.sounds ?? {}
         for (const name of [shot, quiet]) if (name) this.warm(name)
+        return true
       })
-      .catch(() => undefined)
+      .catch(() => {
+        setTimeout(() => this.packs.delete(item), RETRY_MS)
+        return false
+      })
   }
 
   private warm(name: string) {
@@ -171,7 +180,12 @@ export class Voices {
   }
 
   play({ notes, loops, items }: Notes, place: Place) {
-    for (const item of items) this.stock(item)
+    const { currentTime: now } = this.context
+    this.clock += (now - this.last) * place.speed
+    this.last = now
+    if (place.own !== this.own) this.recover()
+    this.own = place.own
+    for (const item of items) if (!this.packs.has(item) && item in this.book.packs) void this.stock(item)
     for (const note of notes) this.start(note, place)
     const wanted = new Set(loops.map(({ key }) => key))
     for (const [key, voice] of this.looping) {
@@ -186,20 +200,21 @@ export class Voices {
     }
   }
 
-  private isBlocked({ sound, player, at }: Note, now: number): boolean {
+  private isBlocked({ sound, player, at }: Note): boolean {
     const [seconds, reach, isPerPlayer] = this.book.sounds[sound]!.gap ?? [0, 0, 0]
     if (!seconds) return false
-    const before = (this.recent.get(sound) ?? []).filter(({ since }) => now - since < seconds)
+    const before = (this.recent.get(sound) ?? []).filter(({ since }) => this.clock - since < seconds)
     const isBlocked = before.some((each) => (reach && !isPerPlayer ? true : each.player === player) && (!reach || !at || !each.at || each.at.distanceTo(at) < reach))
-    if (!isBlocked) before.push({ at, player, since: now })
+    if (!isBlocked) before.push({ at, player, since: this.clock })
     this.recent.set(sound, before)
     return isBlocked
   }
 
   private levels({ sound, at }: Note, { ear, rays }: Place) {
     const { far, wide, wall = 0 } = this.book.sounds[sound]!
-    const away = at?.distanceTo(ear) ?? 0
-    const isHidden = wall > 0 && at !== null && away > 24 && !!rays?.between([ear.x, ear.y, ear.z], [at.x, at.y, at.z])
+    const way = at?.clone().sub(ear)
+    const away = way?.length() ?? 0
+    const isHidden = wall > 0 && !!way && away > 24 && !!rays && !rays.open(ear.x, ear.y, ear.z, way.x, way.y, way.z, 1 - MARGIN / away)
     const share = isHidden ? 1 - BEHIND * wall : 1
     return { level: levelAt(far, away) * share, wide: at ? Math.min(1, wide ? levelAt(wide, away) : 0) : 1, tone: isHidden ? OPEN * (WALLED / OPEN) ** wall : OPEN / (1 + away / HAZE) }
   }
@@ -222,30 +237,32 @@ export class Voices {
 
   private start(note: Note, place: Place, key?: string) {
     const event = this.book.sounds[note.sound]
-    if (!event || (event.own && note.player !== place.own)) return
-    const { context } = this
-    const now = context.currentTime
-    if (!key && this.isBlocked(note, now * place.speed)) return
-    for (const child of event.children ?? []) this.start({ ...note, sound: child }, place)
-    const { files, most } = event
-    const { level } = this.levels(note, place)
-    const same = [...this.playing].filter(({ sound, player }) => sound === note.sound && player === note.player)
-    if (!files.length || level * event.volume < SILENT || (!same.length && this.playing.size >= VOICES)) return
+    if (!event || (event.own && note.player !== place.own) || (!key && this.isBlocked(note))) return
+    const { files, children = [] } = event
+    const follow = () => children.forEach((child) => this.start({ ...note, sound: child }, place))
+    if (!files.length || this.levels(note, place).level * event.volume < SILENT) return key ? undefined : follow()
+    if (this.playing.size >= VOICES && (note.player === null || note.player !== place.own)) return
     const wave = this.wave(files[Math.floor(chance(this.count++) * files.length)]!)
     if (!wave) return
-    if (most) for (const voice of same.slice(0, Math.max(0, same.length - most + 1))) this.stop(voice)
-    if (!(wave instanceof Promise)) return this.sing(wave, note, place, key)
-    const { era } = this
+    const { context, era } = this
+    const now = context.currentTime
+    const begin = (buffer: AudioBuffer) => {
+      this.sing(buffer, note, place, key)
+      follow()
+    }
+    if (!(wave instanceof Promise)) return begin(wave)
     void wave.then((buffer) => {
       const isLate = !key && context.currentTime - now > LATE
-      if (buffer && era === this.era && !isLate && !(key && this.looping.has(key))) this.sing(buffer, note, place, key)
+      if (buffer && era === this.era && !isLate && !(key && this.looping.has(key))) begin(buffer)
     })
   }
 
   private sing(buffer: AudioBuffer, note: Note, place: Place, key?: string) {
     const { context } = this
-    const { volume, volumes = [0, 0], pitch, pitches = [0, 0], swell, delay = 0, room: wet } = this.book.sounds[note.sound]!
+    const { volume, volumes = [0, 0], pitch, pitches = [0, 0], swell, delay = 0, room: wet, most } = this.book.sounds[note.sound]!
     const { speed } = place
+    const same = [...this.playing].filter(({ sound, player }) => sound === note.sound && player === note.player)
+    if (most) for (const voice of same.slice(0, Math.max(0, same.length - most + 1))) this.stop(voice)
     const between = ([from, to]: Pair) => from + (to - from) * chance(this.count++)
     const isRing = note.sound.startsWith(RING)
     const source = new AudioBufferSourceNode(context, { buffer, loop: !!key, playbackRate: (pitch + between(pitches)) * (speed < 1 ? 0.55 + speed * 0.45 : 1) })
@@ -270,6 +287,7 @@ export class Voices {
     if (key) this.looping.set(key, voice)
     source.onended = () => void this.playing.delete(voice)
     source.start(begin)
+    if (swell && !swell.at(-1)![1]) source.stop(begin + swell.at(-1)![0])
   }
 
   private swell(param: AudioParam, volume: number, swell: Curve, begin: number) {
@@ -298,6 +316,11 @@ export class Voices {
     this.playing.clear()
     this.looping.clear()
     this.recent.clear()
+    this.recover()
+  }
+
+  private recover() {
+    for (const voice of this.playing) if (voice.sound.startsWith(RING)) this.stop(voice)
     for (const [param, value] of [[this.bus.frequency, OPEN], [this.loud.gain, LOUD]] as const) {
       param.cancelScheduledValues(0)
       param.value = value

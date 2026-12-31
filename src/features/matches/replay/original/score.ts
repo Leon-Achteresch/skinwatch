@@ -33,6 +33,7 @@ const KNIFE = { reach: 60, after: 2 } as const
 const LAST = 10
 const DEFUSED = 1.3
 const BURNT = 6.4
+const IDLE = 'molotov.idleloop'
 const RINGS = [[2, 'short'], [3, 'medium'], [Infinity, 'long']] as const
 const SURFACES: Partial<Record<Layer, string>> = { dirt: 'dirt', grain: 'dirt', boards: 'wood', metal: 'solidmetal', steel: 'solidmetal', tiles: 'tile' }
 const THROWN = { he: 'hegrenade', flash: 'flashbang', smoke: 'smokegrenade', decoy: 'flashbang' } as const
@@ -86,7 +87,7 @@ export class Score {
     const { recording } = story
     const { ticksPerSecond } = recording
     const notes: Note[] = []
-    const loops: Loop[] = this.loopsAt(round, tick)
+    const loops: Loop[] = tick === from ? [] : this.loopsAt(round, tick)
     for (const pose of poses) {
       for (const item of pose?.alive ? [things.itemOf(pose), ...pose.load.map(things.itemBy)] : []) if (item) items.add(item)
     }
@@ -133,8 +134,9 @@ export class Score {
       }
       if (pose.defusing && !old.defusing) sayAt('c4.disarmstart', player, feet)
       if (item) {
-        const plays = playsOf(this.movesOf(item), this.witness.deedsOf(round, player, pose, tick, factsOf(pose.weapon).hold === 'throw'))
-        for (const play of plays) for (const sound of soundsIn(play, (tick - from) / ticksPerSecond)) say(sound, player, eyes)
+        const deeds = this.witness.deedsOf(round, player, pose, tick, factsOf(pose.weapon).hold === 'throw')
+        for (const play of playsOf(this.movesOf(item), deeds)) for (const sound of soundsIn(play, (tick - from) / ticksPerSecond)) if (sound !== IDLE) say(sound, player, eyes)
+        if (item === 'weapon_molotov' && deeds.pin?.thrown === null) loops.push({ key: `idle/${player}`, sound: IDLE, player, at: eyes })
       }
       for (const at of story.swings[player]!) if (isDue(at) && rays && !recording.hurts?.some(([when, by]) => by === player && when >= at && when <= at + KNIFE.after)) {
         const { ahead } = aimOf(pose.yaw, pose.pitch)
@@ -153,23 +155,24 @@ export class Score {
       if (victim === own && isDue(at)) say(`flashbang.ring.${RINGS.find(([seconds]) => ticks / ticksPerSecond < seconds)![1]}`, victim, null)
     }
 
-    for (const flight of recording.grenades) {
+    for (const [index, flight] of recording.grenades.entries()) {
       const { kind, path, until } = flight
       const burst = burstOf(flight)
       if (!path.length || tick < path[0]![0] || from > (until ?? burst)) continue
       const spot = new Vector3(...path.at(-1)!.slice(1))
+      const thing = -1 - index
       const isBottle = kind === 'fire' && (flight.by === null || sideOf(report, round + 1, flight.by) === 't')
       const name = kind === 'fire' ? (isBottle ? 'molotov' : 'incgrenade') : THROWN[kind]
-      for (const [at, x, y, z] of bouncesOf(flight)) if (at < burst && isDue(at)) say(`${name}.bounce`, null, new Vector3(x, y, z))
+      for (const [at, x, y, z] of bouncesOf(flight)) if (at < burst && isDue(at)) say(`${name}.bounce`, thing, new Vector3(x, y, z))
       if (isDue(burst)) {
         const sound = kind === 'fire' ? `${name}.${until === null ? 'startfailed' : 'start'}` : BURSTS[kind]
-        if (sound) say(sound, null, spot)
-        if (kind === 'fire' && until !== null) say('inferno.fire.ignite', null, spot)
+        if (sound) say(sound, thing, spot)
+        if (kind === 'fire' && until !== null) say('inferno.fire.ignite', thing, spot)
       }
-      if (kind === 'fire' && until !== null && isDue(until)) say(until - burst < BURNT * ticksPerSecond ? 'molotov.extinguish' : 'inferno.fadeout', null, spot)
+      if (kind === 'fire' && until !== null && isDue(until)) say(until - burst < BURNT * ticksPerSecond ? 'molotov.extinguish' : 'inferno.fadeout', thing, spot)
       const beat = Math.floor(tick / 23)
       const { shot } = book.guns.weapon_glock?.sounds ?? {}
-      if (shot && kind === 'decoy' && until !== null && tick > burst && tick < until && beat !== Math.floor(from / 23) && chance(beat) > 0.55) say(shot, null, spot)
+      if (shot && kind === 'decoy' && until !== null && tick > burst && tick < until && beat !== Math.floor(from / 23) && chance(beat) > 0.55) say(shot, thing, spot)
     }
 
     this.bomb(round, tick, isDue, from, say, sayAt)
@@ -182,8 +185,8 @@ export class Score {
       if (flight.kind !== 'fire' || !flight.path.length || tick < flight.path[0]![0]) return []
       const burst = burstOf(flight)
       const isBottle = flight.by === null || sideOf(report, round + 1, flight.by) === 't'
-      if (tick < burst) return [{ key: `throw/${index}`, sound: `${isBottle ? 'molotov' : 'incgrenade'}.throw.loop`, player: null, at: spotOf(flight, tick) }]
-      return flight.until !== null && tick < flight.until ? [{ key: `fire/${index}`, sound: 'inferno.loop', player: null, at: spotOf(flight, burst) }] : []
+      if (tick < burst) return [{ key: `throw/${index}`, sound: `${isBottle ? 'molotov' : 'incgrenade'}.throw.loop`, player: -1 - index, at: spotOf(flight, tick) }]
+      return flight.until !== null && tick < flight.until ? [{ key: `fire/${index}`, sound: 'inferno.loop', player: -1 - index, at: spotOf(flight, burst) }] : []
     })
   }
 
