@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type Clip, type Motion, newPose, type Part, readMotion, type Rig, sample } from './motion'
-import { type Deeds, loading, perform, playsOf } from './script'
+import { type Deeds, loading, perform, playsOf, soundsIn } from './script'
 
 const CALM: Deeds = { time: 0, drawn: 9, ammo: 30, reserve: 90, shot: null, load: null, stab: null, pin: null, plant: null, isSilenced: true }
 const clip = (name: string, duration: number, sync: Clip['sync'] = []): Clip => ({ name, duration, frames: 2, isAdditive: false, speed: 0, cues: [], sync, parts: [] })
@@ -83,4 +83,17 @@ it('reads a pack and blends between its frames', () => {
   perform(motion, [{ clip: a, time: 0, weight: 1 }, { clip: a, time: 1, weight: 0.5 }], pose, spare)
   expect(pose[0]).toBeCloseTo(10)
   expect((a.parts[0] as Part).starts[1]).toBe(9)
+})
+
+it('plays the sounds of a movement once, and those of a shell for every shell', () => {
+  const heard = (moves: Clip, shells?: number) => {
+    const all: string[] = []
+    for (let since = 0; since < 14; since += 0.016) for (const name of soundsIn({ clip: moves, time: 0, weight: 1, since, shells }, 0.016)) all.push(`${name}@${since.toFixed(1)}`)
+    return all
+  }
+  const rifle = { ...clip('reload', 2), cues: [[0, 'Sound', 'out'], [0.5, 'Sound', 'in'], [0.5, 'Foot', 'left']] } as Clip
+  expect(heard(rifle)).toEqual(['out@0.0', 'in@1.0'])
+  expect(heard(rifle, 0)).toEqual(['out@0.0', 'in@1.0'])
+  const tube = { ...clip('reload', 10, [['WPN_RELOAD_INTRO', 0, 0.2], ['WPN_RELOAD_LOOP', 0.2, 0.2], ['WPN_RELOAD_OUTRO', 0.4, 0.6]]), cues: [[0.2, 'Sound', 'shell'], [0.5, 'Sound', 'pump']] } as Clip
+  expect(heard(tube, 3)).toEqual(['shell@2.0', 'shell@4.0', 'shell@6.0', 'pump@9.0'])
 })

@@ -46,6 +46,7 @@ static class Extract
                         "attachments" => WriteJson(output, Attachments(resource, loader)),
                         "clip" => WriteJson(output, Clip(resource, loader)),
                         "sheet" => Sheet((Texture)resource.DataBlock!, output),
+                        "sound" => Voice((Sound)resource.DataBlock!, output),
                         _ => throw new ArgumentException("unknown kind " + kind),
                     };
                 }
@@ -73,6 +74,13 @@ static class Extract
         package.ReadEntry(entry, out var bytes);
         File.WriteAllBytes(output, bytes);
         return output;
+    }
+
+    static string Voice(Sound sound, string output)
+    {
+        var path = Path.ChangeExtension(output, "." + sound.SoundType.ToString().ToLowerInvariant());
+        File.WriteAllBytes(path, sound.GetSound());
+        return path;
     }
 
     static string Picture(Resource resource, string output)

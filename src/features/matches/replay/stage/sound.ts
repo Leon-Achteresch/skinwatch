@@ -1,4 +1,5 @@
 import type { Vector3 } from 'three'
+import { type Notes, type SoundBook, Voices } from '../original/voices'
 import type { Rays } from '../world/rays'
 import { chance } from './chance'
 import type { Cue, SoundName } from './cues'
@@ -6,6 +7,7 @@ import { factsOf } from './guns'
 import { type Order, roomOf, SOUNDS, variantsOf, type Wave, waveOf } from './synth'
 
 const VOLUME = 0.62
+const LIMIT = { threshold: -5, knee: 4, ratio: 14, attack: 0.001, release: 0.12 } as const
 const VOICES = 40
 const WALL = { cut: 780, share: 0.5 }
 const SILENT = 0.012
@@ -34,6 +36,8 @@ export class Sound {
   private readonly context: AudioContext | null
   private readonly master: GainNode | null = null
   private readonly room: ConvolverNode | null = null
+  private readonly out: GainNode | null = null
+  private voices: Voices | null = null
   private readonly waves = new Map<string, AudioBuffer>()
   private readonly playing = new Set<AudioBufferSourceNode>()
   private helper: Worker | null = null
@@ -46,7 +50,8 @@ export class Sound {
     if (!context) return
     this.master = new GainNode(context, { gain: VOLUME })
     const limiter = new DynamicsCompressorNode(context, { threshold: -14, knee: 10, ratio: 6, attack: 0.002, release: 0.16 })
-    this.master.connect(limiter).connect(context.destination)
+    this.out = new GainNode(context)
+    this.master.connect(limiter).connect(this.out).connect(context.destination)
     this.room = new ConvolverNode(context)
     const [left, right] = roomOf(context.sampleRate)
     const buffer = context.createBuffer(2, left.length, context.sampleRate)
@@ -63,6 +68,17 @@ export class Sound {
     this.helper.postMessage({ orders: ordersFor(weapons), rate: this.context.sampleRate })
   }
 
+  equip(book: SoundBook) {
+    const { context, room, out } = this
+    if (!context || !room || !out || context.state === 'closed') return
+    const limiter = new DynamicsCompressorNode(context, LIMIT)
+    limiter.connect(out)
+    room.disconnect()
+    room.connect(limiter)
+    this.voices = new Voices(context, limiter, room, book, this.isSmall)
+    this.helper?.terminate()
+  }
+
   wake() {
     if (this.context?.state === 'suspended') void this.context.resume().catch(() => undefined)
   }
@@ -70,12 +86,13 @@ export class Sound {
   turn(isOn: boolean) {
     this.isOn = isOn
     if (isOn) this.wake()
-    this.master?.gain.setTargetAtTime(isOn ? VOLUME : 0, this.context!.currentTime, 0.03)
+    this.out?.gain.setTargetAtTime(isOn ? 1 : 0, this.context!.currentTime, 0.03)
   }
 
   hush() {
     for (const source of this.playing) source.stop()
     this.playing.clear()
+    this.voices?.hush()
   }
 
   private keep(order: Order, wave: Wave): AudioBuffer {
@@ -89,18 +106,21 @@ export class Sound {
     return this.waves.get(keyOf(order)) ?? this.keep(order, waveOf(order, this.context!.sampleRate))
   }
 
-  play(cues: readonly Cue[], { at: ear, ahead, up }: Ears, own: number | null, rays: Rays | null, speed: number) {
+  play(cues: readonly Cue[] | Notes, ears: Ears, own: number | null, rays: Rays | null, speed: number) {
     const { context, master } = this
     if (!context || !master || !this.isOn || context.state !== 'running') return
-    const { listener } = context
+    this.listen(context, ears)
+    if ('notes' in cues) this.voices?.play(cues, { ear: ears.at, own, rays, speed })
+    else for (const cue of cues) this.sound(context, master, cue, ears.at, cue.player !== null && cue.player === own, rays, speed)
+  }
+
+  private listen({ listener, currentTime: now }: AudioContext, { at: ear, ahead, up }: Ears) {
     if (listener.positionX) {
-      const now = context.currentTime
       for (const [param, value] of [[listener.positionX, ear.x], [listener.positionY, ear.y], [listener.positionZ, ear.z], [listener.forwardX, ahead.x], [listener.forwardY, ahead.y], [listener.forwardZ, ahead.z], [listener.upX, up.x], [listener.upY, up.y], [listener.upZ, up.z]] as const) param.setTargetAtTime(value, now, 0.012)
     } else {
       listener.setPosition(ear.x, ear.y, ear.z)
       listener.setOrientation(ahead.x, ahead.y, ahead.z, up.x, up.y, up.z)
     }
-    for (const cue of cues) this.sound(context, master, cue, ear, cue.player !== null && cue.player === own, rays, speed)
   }
 
   private sound(context: AudioContext, master: GainNode, { sound, weapon = '', at, loud, near, rate }: Cue, ear: Vector3, isOwn: boolean, rays: Rays | null, speed: number) {

@@ -4,6 +4,8 @@ export interface Play {
   clip: Clip
   time: number
   weight: number
+  since?: number
+  shells?: number
 }
 
 export interface Deeds {
@@ -27,18 +29,26 @@ interface Manner {
   out?: number
   at?: number
   long?: number
+  shells?: number
 }
 
 const UNDERHAND = 0.34
+const NEAT = 1e-4
 
 const section = ({ sync }: Clip, name: string) => sync.find(([each]) => each === `WPN_RELOAD_${name}`)
 
-export function loading(clip: Clip, since: number, shells: number) {
+function partsOf(clip: Clip, shells: number) {
   const [intro, loop, outro] = [section(clip, 'INTRO'), section(clip, 'LOOP'), section(clip, 'OUTRO')]
-  if (!intro || !loop || !outro) return { at: since, long: clip.duration }
+  if (!intro || !loop || !outro) return null
   const parts = [intro]
   for (let left = shells; left > 0; left--) parts.push(section(clip, `${left}SHELL${left > 1 ? 'S' : ''}`) ?? loop)
   parts.push(outro)
+  return parts
+}
+
+export function loading(clip: Clip, since: number, shells: number) {
+  const parts = partsOf(clip, shells)
+  if (!parts) return { at: since, long: clip.duration }
   const long = parts.reduce((sum, [, , share]) => sum + share, 0) * clip.duration
   let left = since / clip.duration
   for (const [, from, share] of parts) {
@@ -48,13 +58,27 @@ export function loading(clip: Clip, since: number, shells: number) {
   return { at: clip.duration, long }
 }
 
+export function soundsIn({ clip, since = -1, shells }: Play, passed: number): string[] {
+  const names: string[] = []
+  let before = 0
+  for (const [, from, share] of (shells === undefined ? null : partsOf(clip, shells)) ?? [['', 0, 2] as const]) {
+    for (const [at, kind, name] of clip.cues) {
+      const inside = at + NEAT - from
+      const seconds = (before + at - from) * clip.duration
+      if (kind === 'Sound' && inside >= 0 && inside < share && seconds > since - passed && seconds <= since) names.push(name)
+    }
+    before += share
+  }
+  return names
+}
+
 export function playsOf({ clips }: Pick<Motion, 'clips'>, { time, drawn, ammo, reserve, shot, load, stab, pin, plant, isSilenced }: Deeds): Play[] {
   const pick = (...names: string[]) => names.map((name) => clips.get(name)).find((clip) => clip !== undefined)
   const plays: (Play & { since: number })[] = []
-  const play = (clip: Clip | undefined, since: number, { into = 0, lead = 0, out = 0.2, at = since, long = clip?.duration ?? 0 }: Manner = {}) => {
+  const play = (clip: Clip | undefined, since: number, { into = 0, lead = 0, out = 0.2, at = since, long = clip?.duration ?? 0, shells }: Manner = {}) => {
     if (!clip || since < 0) return
     const weight = Math.min(1, into ? since / into : 1, 1 - (since - long + lead) / out)
-    if (weight > 0) plays.push({ clip, time: Math.min(at, clip.duration), weight, since })
+    if (weight > 0) plays.push({ clip, time: Math.min(at, clip.duration), weight, since, shells })
   }
   const isBare = ammo === 0
   const isKnife = clips.has('light_miss1')
@@ -64,7 +88,7 @@ export function playsOf({ clips }: Pick<Motion, 'clips'>, { time, drawn, ammo, r
 
   if (load && load.since <= drawn && !(shot && shot.since <= load.since)) {
     const clip = pick(...(load.wasEmpty ? ['reload_empty', 'empty_reload'] : []), 'reload')
-    if (clip) play(clip, load.since, { into: 0.2, out: 0.3, ...loading(clip, load.since, load.shells) })
+    if (clip) play(clip, load.since, { into: 0.2, out: 0.3, shells: load.shells, ...loading(clip, load.since, load.shells) })
   }
 
   if (shot && shot.since <= drawn) {

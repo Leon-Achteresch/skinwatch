@@ -7,7 +7,7 @@ export CS2_TOOLS="${CS2_TOOLS:-$CS2_DIR/tools}"
 export DOTNET_ROOT="$CS2_TOOLS/dotnet" DOTNET_CLI_HOME="$CS2_TOOLS/dotnet-home" NUGET_PACKAGES="$CS2_TOOLS/nuget-packages"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 
-for tool in node npm bun git curl cwebp; do
+for tool in node npm bun git curl cwebp ffmpeg; do
   command -v "$tool" >/dev/null || { echo "$tool fehlt" >&2; exit 1; }
 done
 mkdir -p "$CS2_TOOLS/vrf-feed"
@@ -40,6 +40,7 @@ node convert-shaders.mjs
 node build.mjs --plan "$CS2_DIR/textures.txt"
 node fetch.mjs "$CS2_DIR/textures.txt"
 node build.mjs
+node sounds.mjs
 node agentposes.mjs
 npm ci --prefix ../viewer --no-audit --no-fund
 npm run build --prefix ../viewer
